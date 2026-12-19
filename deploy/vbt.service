@@ -1,0 +1,18 @@
+# systemd *user* service (no sudo needed). Installed to ~/.config/systemd/user/vbt.service
+# by server_setup.sh and refreshed on every deploy by the post-receive hook.
+[Unit]
+Description=NTUEE volleyball team site (gunicorn)
+After=network-online.target
+
+[Service]
+EnvironmentFile=%h/vbt/vbt.env
+WorkingDirectory=%h/vbt/app
+# One worker: the scheduler runs inside the web process and SQLite likes a single writer.
+ExecStart=%h/vbt/venv/bin/gunicorn app:app --bind ${VBT_BIND} --workers 1 --threads 8 --timeout 120 --forwarded-allow-ips=${VBT_PROXY_IPS}
+Restart=always
+RestartSec=3
+StandardOutput=append:%h/vbt/logs/app.log
+StandardError=append:%h/vbt/logs/app.log
+
+[Install]
+WantedBy=default.target

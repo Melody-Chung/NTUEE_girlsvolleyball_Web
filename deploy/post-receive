@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+# Runs on eeinfo after every `git push eeinfo main`.
+# Checks out the pushed commit, installs new requirements, backs up the database,
+# restarts the site and rolls back automatically if it does not come up healthy.
+set -uo pipefail
+unset GIT_DIR GIT_WORK_TREE
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+
+BASE="$HOME/vbt"
+REPO="$BASE/repo.git"
+APP="$BASE/app"
+VENV="$BASE/venv"
+DATA="$BASE/data"
+STATE="$BASE/deployed_rev"
+set -a; . "$BASE/vbt.env"; set +a
+HEALTH="http://${VBT_BIND}/healthz"
+
+g() { git --git-dir="$REPO" --work-tree="$APP" "$@"; }
+
+checkout() {
+    g checkout -f -q "$1" && g clean -fdq >/dev/null 2>&1
+    find "$APP" -name __pycache__ -type d -prune -exec rm -rf {} + 2>/dev/null
+}
+
+install_requirements() {
+    echo "==> 安裝 / 更新 Python 套件"
+    "$VENV/bin/pip" install --no-cache-dir -q -r "$APP/requirements.txt"
+}
+
+restart_and_check() {
+    mkdir -p "$HOME/.config/systemd/user" "$BASE/logs"
+    cp "$APP/deploy/vbt.service" "$HOME/.config/systemd/user/vbt.service"
+    systemctl --user daemon-reload
+    systemctl --user enable -q vbt
+    systemctl --user restart vbt
+    for _ in $(seq 1 30); do
+        sleep 1
+        if curl -fsS -m 3 "$HEALTH" >/dev/null 2>&1; then return 0; fi
+    done
+    return 1
+}
+
+backup_db() {
+    [ -f "$DATA/vbt.db" ] || return 0
+    mkdir -p "$BASE/backups"
+    "$VENV/bin/python" - "$DATA/vbt.db" "$BASE/backups/pre-deploy-$(date +%Y%m%d-%H%M%S).db" <<'PY'
+import sqlite3, sys
+src, dst = sqlite3.connect(sys.argv[1]), sqlite3.connect(sys.argv[2])
+src.backup(dst)
+dst.close(); src.close()
+PY
+    ls -1t "$BASE"/backups/pre-deploy-*.db 2>/dev/null | tail -n +6 | xargs -r rm -f   # keep 5
+}
+
+while read -r old new ref; do
+    if [ "$ref" != "refs/heads/main" ]; then
+        echo "（只部署 main，略過 $ref）"
+        continue
+    fi
+    prev="$(cat "$STATE" 2>/dev/null || true)"
+    echo "==> 部署 ${new:0:7}（上一版 ${prev:0:7}）"
+    checkout "$new" || { echo "!! checkout 失敗"; exit 1; }
+
+    if [ -z "$prev" ] || ! g diff --quiet "$prev" "$new" -- requirements.txt 2>/dev/null; then
+        install_requirements || { echo "!! 套件安裝失敗，還原上一版"; [ -n "$prev" ] && checkout "$prev"; exit 1; }
+    fi
+    if ! "$VENV/bin/python" -m compileall -q "$APP/vbt" "$APP/app.py" >/dev/null; then
+        echo "!! Python 語法錯誤，沒有重新啟動，還原上一版"
+        [ -n "$prev" ] && checkout "$prev"
+        exit 1
+    fi
+    backup_db
+
+    if restart_and_check; then
+        echo "$new" > "$STATE"
+        echo "==> 上線完成 ✔  ${new:0:7}"
+        # keep the log from filling the (small) disk
+        [ "$(stat -c %s "$BASE/logs/app.log" 2>/dev/null || echo 0)" -gt 20000000 ] && tail -c 5000000 "$BASE/logs/app.log" > "$BASE/logs/app.log.tmp" && mv "$BASE/logs/app.log.tmp" "$BASE/logs/app.log"
+        # the hook updates itself from the repo
+        cp "$APP/deploy/post-receive" "$REPO/hooks/post-receive" && chmod +x "$REPO/hooks/post-receive"
+    else
+        echo "!! 新版沒有正常啟動，最後幾行紀錄："
+        tail -n 25 "$BASE/logs/app.log"
+        if [ -n "$prev" ]; then
+            echo "==> 自動還原到 ${prev:0:7}"
+            checkout "$prev"
+            [ -n "$(g diff --name-only "$prev" "$new" -- requirements.txt 2>/dev/null)" ] && install_requirements
+            restart_and_check && echo "==> 已還原，網站仍在跑上一版" || echo "!! 還原後也起不來，請 ssh eeinfo 看 ~/vbt/logs/app.log"
+        fi
+        exit 1
+    fi
+done

@@ -1,5 +1,7 @@
 # 部署指南（資訊部 server）
 
+> **eeinfo（沒有 Docker / sudo）請看 [DEPLOY_EEINFO.md](DEPLOY_EEINFO.md)**：用 `git push eeinfo main` 一鍵上線。本文件是有 Docker 的主機用的。
+
 這個網站是單一 Docker 容器：Flask + gunicorn + SQLite。所有會變動的東西都在 `/data`（資料庫、上傳的照片、自動產生的金鑰），只要備份這個資料夾就能完整搬家。
 
 ```
