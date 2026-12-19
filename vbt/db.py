@@ -1,0 +1,290 @@
+"""SQLite storage layer.
+
+Exposes a tiny query API (select / insert / upsert / update / delete with simple
+filters) so the rest of the app never builds SQL strings by hand.
+"""
+from __future__ import annotations
+
+import json
+import re
+import sqlite3
+import threading
+from typing import Any, Iterable
+
+from . import config
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT UNIQUE NOT NULL,
+    password TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT 'member',
+    status TEXT NOT NULL DEFAULT 'pending',
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    last_login_at TEXT
+);
+CREATE TABLE IF NOT EXISTS system_data (key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS court_status (month_id TEXT PRIMARY KEY, content TEXT);
+CREATE TABLE IF NOT EXISTS court_status_history (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    month_id TEXT NOT NULL,
+    content TEXT NOT NULL,
+    source TEXT DEFAULT 'system',
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS lottery_bids (month_id TEXT PRIMARY KEY, content TEXT);
+CREATE TABLE IF NOT EXISTS lottery_bids_history (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    month_id TEXT NOT NULL,
+    content TEXT NOT NULL,
+    source TEXT DEFAULT 'manual',
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS video_sections (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    title TEXT NOT NULL,
+    notes_content TEXT DEFAULT '[]',
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS videos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    url TEXT NOT NULL,
+    title TEXT,
+    section_id INTEGER,
+    added_date TEXT DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS menu_drills (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    focuses TEXT NOT NULL DEFAULT '[]',
+    people_count INTEGER NOT NULL DEFAULT 0,
+    court_modes TEXT NOT NULL DEFAULT '[]',
+    complexities TEXT NOT NULL DEFAULT '[]',
+    fatigue_levels TEXT NOT NULL DEFAULT '[]',
+    difficulty_levels TEXT NOT NULL DEFAULT '[]',
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS gallery (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    filename TEXT NOT NULL,
+    uploaded_by TEXT,
+    uploaded_date TEXT DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS matches (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    title TEXT NOT NULL DEFAULT '',
+    opponent TEXT NOT NULL DEFAULT '',
+    match_date TEXT,
+    status TEXT NOT NULL DEFAULT 'live',
+    content TEXT NOT NULL DEFAULT '{}',
+    created_by TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS job_runs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    job TEXT NOT NULL,
+    status TEXT NOT NULL,
+    message TEXT,
+    started_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    finished_at TEXT
+);
+CREATE TABLE IF NOT EXISTS audit_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT,
+    action TEXT NOT NULL,
+    detail TEXT,
+    ip TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_videos_section ON videos(section_id);
+CREATE INDEX IF NOT EXISTS idx_job_runs_job ON job_runs(job, id);
+"""
+
+# Columns added after the first schema version: (table, column, ddl)
+MIGRATIONS = [
+    ("users", "created_at", "TEXT"),
+    ("users", "last_login_at", "TEXT"),
+]
+
+_IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+_local = threading.local()
+_init_lock = threading.Lock()
+_initialized = False
+
+
+def _ident(name: str) -> str:
+    name = name.strip()
+    if not _IDENT.match(name):
+        raise ValueError(f"Invalid identifier: {name!r}")
+    return name
+
+
+def _columns(columns: str) -> str:
+    if columns.strip() == "*":
+        return "*"
+    return ", ".join(_ident(col) for col in columns.split(","))
+
+
+def connect() -> sqlite3.Connection:
+    conn = getattr(_local, "conn", None)
+    if conn is None:
+        conn = sqlite3.connect(str(config.DB_PATH), timeout=30, check_same_thread=False)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA foreign_keys=ON")
+        conn.execute("PRAGMA busy_timeout=30000")
+        _local.conn = conn
+    return conn
+
+
+def init_schema() -> None:
+    global _initialized
+    with _init_lock:
+        if _initialized:
+            return
+        conn = connect()
+        conn.executescript(SCHEMA)
+        for table, column, ddl in MIGRATIONS:
+            existing = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
+            if column not in existing:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+        conn.commit()
+        _initialized = True
+
+
+def _where(filters: Iterable[tuple] | None) -> tuple[str, list]:
+    clauses, params = [], []
+    for operator, column, value in filters or []:
+        column = _ident(column)
+        if operator == "eq":
+            clauses.append(f"{column} = ?")
+            params.append(value)
+        elif operator == "neq":
+            clauses.append(f"({column} IS NULL OR {column} != ?)")
+            params.append(value)
+        elif operator == "is":
+            if value in (None, "null"):
+                clauses.append(f"{column} IS NULL")
+            else:
+                clauses.append(f"{column} IS ?")
+                params.append(value)
+        elif operator == "in":
+            values = list(value or [])
+            if not values:
+                clauses.append("0")
+            else:
+                clauses.append(f"{column} IN ({', '.join('?' for _ in values)})")
+                params.extend(values)
+        elif operator in {"gt", "gte", "lt", "lte"}:
+            symbol = {"gt": ">", "gte": ">=", "lt": "<", "lte": "<="}[operator]
+            clauses.append(f"{column} {symbol} ?")
+            params.append(value)
+        else:
+            raise ValueError(f"Unsupported filter operator: {operator}")
+    return (" WHERE " + " AND ".join(clauses)) if clauses else "", params
+
+
+def _rows(cursor) -> list[dict]:
+    return [dict(row) for row in cursor.fetchall()]
+
+
+def select(table, columns="*", filters=None, order_by=None, desc=False, limit=None) -> list[dict]:
+    sql = f"SELECT {_columns(columns)} FROM {_ident(table)}"
+    where, params = _where(filters)
+    sql += where
+    if order_by:
+        sql += f" ORDER BY {_ident(order_by)} {'DESC' if desc else 'ASC'}"
+    if limit is not None:
+        sql += " LIMIT ?"
+        params.append(int(limit))
+    return _rows(connect().execute(sql, params))
+
+
+def select_one(table, columns="*", filters=None, order_by=None, desc=False) -> dict | None:
+    rows = select(table, columns, filters, order_by, desc, limit=1)
+    return rows[0] if rows else None
+
+
+def insert(table, payload) -> list[dict]:
+    items = payload if isinstance(payload, list) else [payload]
+    conn = connect()
+    inserted = []
+    with conn:
+        for item in items:
+            cols = [_ident(col) for col in item.keys()]
+            sql = f"INSERT INTO {_ident(table)} ({', '.join(cols)}) VALUES ({', '.join('?' for _ in cols)})"
+            cursor = conn.execute(sql, list(item.values()))
+            row = conn.execute(f"SELECT * FROM {_ident(table)} WHERE rowid = ?", (cursor.lastrowid,)).fetchone()
+            inserted.append(dict(row) if row else dict(item))
+    return inserted
+
+
+def upsert(table, payload, on_conflict) -> list[dict]:
+    items = payload if isinstance(payload, list) else [payload]
+    conflict = _ident(on_conflict)
+    conn = connect()
+    with conn:
+        for item in items:
+            cols = [_ident(col) for col in item.keys()]
+            updates = ", ".join(f"{col}=excluded.{col}" for col in cols if col != conflict)
+            sql = (
+                f"INSERT INTO {_ident(table)} ({', '.join(cols)}) VALUES ({', '.join('?' for _ in cols)}) "
+                f"ON CONFLICT({conflict}) DO " + (f"UPDATE SET {updates}" if updates else "NOTHING")
+            )
+            conn.execute(sql, list(item.values()))
+    return items
+
+
+def update(table, values: dict, filters=None) -> list[dict]:
+    where, params = _where(filters)
+    conn = connect()
+    with conn:
+        matched = _rows(conn.execute(f"SELECT rowid AS _rid FROM {_ident(table)}{where}", params))
+        if not matched:
+            return []
+        sets = ", ".join(f"{_ident(col)} = ?" for col in values)
+        conn.execute(f"UPDATE {_ident(table)} SET {sets}{where}", list(values.values()) + params)
+        ids = [row["_rid"] for row in matched]
+        placeholders = ", ".join("?" for _ in ids)
+        return _rows(conn.execute(f"SELECT * FROM {_ident(table)} WHERE rowid IN ({placeholders})", ids))
+
+
+def delete(table, filters=None) -> list[dict]:
+    where, params = _where(filters)
+    conn = connect()
+    with conn:
+        rows = _rows(conn.execute(f"SELECT * FROM {_ident(table)}{where}", params))
+        if rows:
+            conn.execute(f"DELETE FROM {_ident(table)}{where}", params)
+    return rows
+
+
+# ---------------------------------------------------------------------------
+# system_data JSON helpers
+# ---------------------------------------------------------------------------
+
+def get_json(key: str, default: Any) -> Any:
+    row = select_one("system_data", "value", [("eq", "key", key)])
+    if not row or row.get("value") in (None, ""):
+        return default
+    try:
+        return json.loads(row["value"])
+    except (TypeError, json.JSONDecodeError):
+        return default
+
+
+def set_json(key: str, value: Any) -> None:
+    upsert("system_data", {"key": key, "value": json.dumps(value, ensure_ascii=False)}, on_conflict="key")
+
+
+def delete_key(key: str) -> None:
+    delete("system_data", [("eq", "key", key)])
+
+
+def audit(username: str | None, action: str, detail: str = "", ip: str = "") -> None:
+    try:
+        insert("audit_log", {"username": username, "action": action, "detail": detail[:2000], "ip": ip})
+    except sqlite3.Error:
+        pass

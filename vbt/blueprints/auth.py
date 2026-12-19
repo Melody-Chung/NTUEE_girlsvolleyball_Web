@@ -1,0 +1,211 @@
+"""Site accounts: register / login / logout / password / approval / roles."""
+from __future__ import annotations
+
+from datetime import datetime
+
+from flask import Blueprint, jsonify, request
+from werkzeug.security import check_password_hash, generate_password_hash
+
+from .. import config, db
+from ..security import (
+    audit,
+    captain_required,
+    clear_failures,
+    csrf_token,
+    current_user,
+    is_throttled,
+    login_required,
+    login_user,
+    logout_user,
+    record_failure,
+    validate_new_password,
+)
+from ..team_config import get_config
+
+bp = Blueprint("auth", __name__)
+GENERIC_LOGIN_ERROR = "帳號或密碼錯誤。"
+# Pre-computed hash so failed lookups take as long as real password checks.
+_DUMMY_HASH = generate_password_hash("dummy-password-for-timing")
+
+
+def _hash(password: str) -> str:
+    return generate_password_hash(password)
+
+
+def has_any_captain() -> bool:
+    return bool(db.select_one("users", "id", [("eq", "role", "captain"), ("eq", "status", "approved")]))
+
+
+def ensure_bootstrap_admin():
+    """Optional env-provided first captain (VBT_BOOTSTRAP_ADMIN_*)."""
+    username, password = config.BOOTSTRAP_ADMIN_USERNAME, config.BOOTSTRAP_ADMIN_PASSWORD
+    if not username or not password or password == "change-me":
+        return
+    if not db.select_one("users", "id", [("eq", "username", username)]):
+        db.insert("users", {"username": username, "password": _hash(password), "role": "captain",
+                            "status": "approved"})
+
+
+def user_payload(user):
+    if not user:
+        return None
+    return {"id": user["id"], "username": user["username"], "role": user["role"]}
+
+
+@bp.route("/api/me", methods=["GET"])
+def me():
+    return jsonify({
+        "user": user_payload(current_user()),
+        "csrf_token": csrf_token(),
+        "needs_setup": not has_any_captain(),
+        "registration_open": get_config()["security"]["registration_open"],
+    })
+
+
+@bp.route("/api/register", methods=["POST"])
+def register():
+    data = request.json or {}
+    username = str(data.get("username") or "").strip()
+    password = str(data.get("password") or "")
+    if not username or not password:
+        return jsonify({"error": "請輸入姓名與密碼。"}), 400
+    if len(username) > 40:
+        return jsonify({"error": "名稱太長了。"}), 400
+    first_captain = not has_any_captain()
+    if not first_captain and not get_config()["security"]["registration_open"]:
+        return jsonify({"error": "目前未開放註冊，請聯絡隊長。"}), 403
+    problem = validate_new_password(password)
+    if problem:
+        return jsonify({"error": problem}), 400
+    if db.select_one("users", "id", [("eq", "username", username)]):
+        return jsonify({"error": "這個名稱已經有人使用。"}), 400
+    db.insert("users", {
+        "username": username,
+        "password": _hash(password),
+        # The very first account of a fresh install becomes the captain.
+        "role": "captain" if first_captain else "member",
+        "status": "approved" if first_captain else "pending",
+        "created_at": datetime.now().isoformat(timespec="seconds"),
+    })
+    db.audit(username, "register", "first captain" if first_captain else "")
+    if first_captain:
+        return jsonify({"status": "success", "first_captain": True, "message": "已建立管理員（隊長）帳號，請登入。"})
+    return jsonify({"status": "success", "message": "註冊成功，等待隊長審核。"})
+
+
+@bp.route("/api/login", methods=["POST"])
+def login():
+    data = request.json or {}
+    username = str(data.get("username") or "").strip()
+    password = str(data.get("password") or "")
+    remember = bool(data.get("remember", True))
+    if is_throttled(username):
+        return jsonify({"error": "嘗試次數過多，請 15 分鐘後再試。"}), 429
+
+    user = db.select_one("users", "id, username, password, role, status", [("eq", "username", username)])
+    if not user or not check_password_hash(user["password"], password):
+        if not user:
+            check_password_hash(_DUMMY_HASH, password)
+        record_failure(username)
+        db.audit(username, "login_failed", "", request.remote_addr or "")
+        return jsonify({"error": GENERIC_LOGIN_ERROR}), 401
+    if user["status"] == "pending":
+        return jsonify({"error": "帳號尚在等待隊長審核。"}), 403
+    if user["status"] != "approved":
+        return jsonify({"error": "帳號申請未通過。"}), 403
+
+    clear_failures(username)
+    # Transparently upgrade old hashes to the current algorithm.
+    if not user["password"].startswith("scrypt:"):
+        db.update("users", {"password": _hash(password)}, [("eq", "id", user["id"])])
+    db.update("users", {"last_login_at": datetime.now().isoformat(timespec="seconds")}, [("eq", "id", user["id"])])
+    login_user(user, remember, get_config()["security"]["session_days"])
+    db.audit(username, "login", "", request.remote_addr or "")
+    return jsonify({"status": "success", "user": user_payload(user), "role": user["role"], "username": username,
+                    "csrf_token": csrf_token()})
+
+
+@bp.route("/api/logout", methods=["POST"])
+def logout():
+    logout_user()
+    return jsonify({"status": "success", "csrf_token": csrf_token()})
+
+
+@bp.route("/api/change_password", methods=["POST"])
+@login_required
+def change_password():
+    data = request.get_json() or {}
+    old_password = str(data.get("old_password") or "")
+    new_password = str(data.get("new_password") or "")
+    user = db.select_one("users", "id, username, password, role, status", [("eq", "id", current_user()["id"])])
+    if not check_password_hash(user["password"], old_password):
+        return jsonify({"error": "目前密碼不正確。"}), 401
+    problem = validate_new_password(new_password)
+    if problem:
+        return jsonify({"error": problem}), 400
+    db.update("users", {"password": _hash(new_password)}, [("eq", "id", user["id"])])
+    # Other devices are signed out (their session stamp no longer matches).
+    login_user(user, True, get_config()["security"]["session_days"])
+    audit("change_password")
+    return jsonify({"message": "密碼已更新。", "csrf_token": csrf_token()})
+
+
+@bp.route("/api/pending_users", methods=["GET"])
+@captain_required
+def pending_users():
+    rows = db.select("users", "id, username, role, created_at", [("eq", "status", "pending")])
+    return jsonify(rows)
+
+
+@bp.route("/api/approve_user", methods=["POST"])
+@captain_required
+def approve_user():
+    data = request.json or {}
+    user_id, action = data.get("user_id"), data.get("action")
+    if not user_id or action not in {"approve", "reject"}:
+        return jsonify({"error": "Invalid data."}), 400
+    db.update("users", {"status": "approved" if action == "approve" else "rejected"}, [("eq", "id", user_id)])
+    audit(f"user_{action}", str(user_id))
+    return jsonify({"status": "success"})
+
+
+@bp.route("/api/team_members", methods=["GET"])
+@login_required
+def team_members():
+    filters = [("eq", "status", "approved")]
+    if config.BOOTSTRAP_ADMIN_USERNAME:
+        filters.append(("neq", "username", config.BOOTSTRAP_ADMIN_USERNAME))
+    rows = db.select("users", "id, username, role, last_login_at", filters, order_by="username")
+    return jsonify(rows)
+
+
+def _would_remove_last_captain(user_id) -> bool:
+    captains = db.select("users", "id", [("eq", "role", "captain"), ("eq", "status", "approved")])
+    return len(captains) <= 1 and any(str(c["id"]) == str(user_id) for c in captains)
+
+
+@bp.route("/api/update_role", methods=["POST"])
+@captain_required
+def update_role():
+    data = request.json or {}
+    user_id, new_role = data.get("user_id"), data.get("new_role")
+    if not user_id or new_role not in {"member", "captain"}:
+        return jsonify({"error": "Invalid data."}), 400
+    if new_role == "member" and _would_remove_last_captain(user_id):
+        return jsonify({"error": "至少需要保留一位隊長。"}), 400
+    db.update("users", {"role": new_role}, [("eq", "id", user_id)])
+    audit("update_role", f"{user_id}->{new_role}")
+    return jsonify({"status": "success"})
+
+
+@bp.route("/api/delete_user", methods=["POST"])
+@captain_required
+def delete_user():
+    user_id = (request.json or {}).get("user_id")
+    if not user_id:
+        return jsonify({"error": "Invalid data."}), 400
+    if _would_remove_last_captain(user_id):
+        return jsonify({"error": "至少需要保留一位隊長。"}), 400
+    db.delete("users", [("eq", "id", user_id)])
+    audit("delete_user", str(user_id))
+    return jsonify({"status": "success"})
