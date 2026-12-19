@@ -1,11 +1,8 @@
-window.addEventListener('load', initPracticeWeekdayListeners);
-window.addEventListener('load', initPracticeMenuTouchDrag);
 
 const menuState = {
     rows: [],
     editingId: null,
     editorOpen: false,
-    builderOpen: true,
     practiceMenu: {
         first_half: [],
         second_half: [],
@@ -22,23 +19,7 @@ const menuState = {
     }
 };
 
-let menuBuilderDragOpenTimer = null;
-const PRACTICE_MENU_TOUCH_HOLD_MS = 240;
-const PRACTICE_MENU_TOUCH_MOVE_TOLERANCE = 12;
 const DEFAULT_MENU_AUTO_EXCLUDES = ['體能'];
-const practiceMenuTouchDrag = {
-    pointerId: null,
-    holdTimer: null,
-    dragging: false,
-    payload: null,
-    sourceElement: null,
-    activeZone: null,
-    startX: 0,
-    startY: 0,
-    lastX: 0,
-    lastY: 0,
-    suppressClickUntil: 0
-};
 
 const PRACTICE_WEEKDAY_NAMES = ['日', '一', '二', '三', '四', '五', '六'];
 
@@ -270,20 +251,20 @@ function selectAutoMenuRows(targetCount, targetCourtMode, filters, usedIds = new
 async function autoGeneratePracticeMenu() {
     if (currentRole() !== 'captain') return;
     if (!menuState.rows.length) {
-        alert('目前沒有可用的菜單資料庫。');
+        showToast('項目庫是空的，請先匯入或新增項目。', 'error');
         return;
     }
 
-    const nextPractice = getNextPracticeInfo(menuState.practiceMenu.weekdays || []);
+    const nextPractice = getNextPracticeInfo();
     if (!nextPractice.date) {
-        alert('請先設定本週練球星期，才能自動生成菜單。');
+        showToast('近期沒有排練球，請先在首頁的練球日曆排練球日。', 'error');
         return;
     }
 
     const firstCount = getAutoMenuCount('menu-auto-first-count', 3);
     const secondCount = getAutoMenuCount('menu-auto-second-count', 3);
     if (firstCount === 0 && secondCount === 0) {
-        alert('請至少設定一個上半或下半菜單數量。');
+        showToast('前半或後半至少要排 1 項。', 'error');
         return;
     }
 
@@ -307,16 +288,15 @@ async function autoGeneratePracticeMenu() {
         name: row.name || '未命名訓練'
     }));
 
+    renderPracticeMenuBoard();
     await savePracticeMenu();
-    await loadPracticeMenu();
 
     const fixedExcludeLabel = readMenuAutoExcludeItems().join('、');
     if (firstRows.length < firstCount || secondRows.length < secondCount) {
-        alert(`已自動生成菜單。上半套用 ${firstMode} 並排除 ${fixedExcludeLabel}，實際 ${firstRows.length}/${firstCount}；下半套用 ${secondMode} 並排除 ${fixedExcludeLabel}，實際 ${secondRows.length}/${secondCount}。系統已優先使用完全符合的菜單，並從最接近條件的候選補齊，若資料庫不足則會少於設定數量。`);
+        showToast(`已自動排好，但項目庫不夠：前半 ${firstRows.length}/${firstCount}、後半 ${secondRows.length}/${secondCount}（${firstMode}／${secondMode}，排除${fixedExcludeLabel}）。`, 'info', 7000);
         return;
     }
-
-    alert(`已自動生成菜單。上半套用 ${firstMode}、下半套用 ${secondMode}，並固定排除 ${fixedExcludeLabel}。`);
+    showToast(`已自動排好：前半${firstMode}、後半${secondMode}，排除${fixedExcludeLabel}。可以再拖曳調整。`, 'success', 5000);
 }
 
 function getMenuCourtRank(courtModes) {
@@ -345,102 +325,6 @@ function sortMenuRows(rows) {
     });
 }
 
-function createPracticeMenuSourceItem(row, sourceLabel, sourceType) {
-    const encodedName = encodeURIComponent(row.name || '');
-    const isCaptain = currentRole() === 'captain';
-    return `
-        <article class="menu-source-item" draggable="true" data-practice-drag-kind="source" data-source-type="${escapeHtml(sourceType)}" data-source-id="${Number(row.id || 0)}" data-source-name="${encodedName}" ondragstart="handlePracticeMenuDragStart(event, '${escapeHtml(sourceType)}', ${Number(row.id || 0)}, decodeURIComponent('${encodedName}'))" ondragend="handlePracticeMenuDragEnd()">
-            <div class="menu-source-item__main">
-                <div class="menu-source-item__title">${escapeHtml(row.name)}</div>
-                <div class="menu-source-item__meta">${escapeHtml((row.court_modes || []).join(' / ') || '-')} &middot; ${escapeHtml(String(row.people_count || '-'))} 人 &middot; ${escapeHtml((row.difficulty_levels || []).join(' / ') || '-')}</div>
-            </div>
-            <div class="menu-source-item__actions">
-                <span class="menu-source-item__badge">${escapeHtml(sourceLabel)}</span>
-                ${isCaptain ? `<button type="button" class="court-btn" onclick="addPracticeMenuItem('${sourceType}', ${Number(row.id || 0)}, decodeURIComponent('${encodedName}'), 'first_half')">+ 上半</button>` : ''}
-                ${isCaptain ? `<button type="button" class="court-btn" onclick="addPracticeMenuItem('${sourceType}', ${Number(row.id || 0)}, decodeURIComponent('${encodedName}'), 'second_half')">+ 下半</button>` : ''}
-            </div>
-        </article>
-    `;
-}
-
-function renderPlanSources() {
-    const resultContainer = document.getElementById('menu-result');
-    if (!resultContainer) return;
-    const isCaptain = currentRole() === 'captain';
-
-    if (!menuState.rows.length) {
-        resultContainer.innerHTML = '<div class="menu-empty-state">找不到菜單資料庫，請確認 CSV 已成功匯入。</div>';
-        return;
-    }
-
-    const generated = menuState.generatedRows || [];
-    const matching = menuState.matchingRows || [];
-    if (!generated.length && !matching.length) {
-        resultContainer.innerHTML = '<div class="menu-empty-state">請先產生菜單或顯示符合項目，再拖曳到下方編排區。</div>';
-        return;
-    }
-
-    resultContainer.innerHTML = `
-        ${generated.length ? `
-            <div class="menu-result-summary">
-                <div>
-                    <h4>系統建議菜單</h4>
-                    ${isCaptain ? `<p>${escapeHtml(String(generated.length))} 個項目可拖曳</p>` : ''}
-                </div>
-            </div>
-            <div class="menu-source-grid">
-                ${generated.map((row) => createPracticeMenuSourceItem(row, '建議', 'generated')).join('')}
-            </div>
-        ` : ''}
-        ${matching.length ? `
-            <div class="menu-result-summary" style="margin-top:18px;">
-                <div>
-                    <h4>符合條件項目</h4>
-                    ${isCaptain ? `<p>${escapeHtml(String(matching.length))} 個項目可拖曳</p>` : ''}
-                </div>
-            </div>
-            <div class="menu-source-grid">
-                ${matching.map((row) => createPracticeMenuSourceItem(row, '符合', 'match')).join('')}
-            </div>
-        ` : ''}
-    `;
-}
-
-function createPracticeMenuBoardItem(item, halfKey, index) {
-    const isCaptain = currentRole() === 'captain';
-    return `
-        <div class="practice-menu-item practice-menu-board__item" ${isCaptain ? `draggable="true" data-half-key="${halfKey}" data-index="${index}" ondragstart="handlePracticeMenuExistingDragStart(event, '${halfKey}', ${index})" ondragend="handlePracticeMenuDragEnd()"` : ''}>
-            <span>${escapeHtml(item.name || '未命名訓練')}</span>
-            ${isCaptain ? `<button type="button" class="practice-menu-item__remove" onclick="removePracticeMenuItem('${halfKey}', ${index})">&times;</button>` : ''}
-        </div>
-    `;
-}
-
-function getNextPracticeInfo(weekdays) {
-    const normalized = (weekdays || []).map((value) => Number(value)).filter((value) => Number.isInteger(value) && value >= 0 && value <= 6);
-    if (!normalized.length) return { date: '', weekday: '' };
-    const today = new Date();
-    const currentDay = today.getDay();
-    let bestOffset = null;
-    let bestDay = null;
-    normalized.forEach((day) => {
-        let offset = (day - currentDay + 7) % 7;
-        if (bestOffset === null || offset < bestOffset) {
-            bestOffset = offset;
-            bestDay = day;
-        }
-    });
-    const nextDate = new Date(today);
-    nextDate.setDate(today.getDate() + (bestOffset || 0));
-    const yyyy = nextDate.getFullYear();
-    const mm = String(nextDate.getMonth() + 1).padStart(2, '0');
-    const dd = String(nextDate.getDate()).padStart(2, '0');
-    return {
-        date: `${yyyy}-${mm}-${dd}`,
-        weekday: Number.isInteger(bestDay) ? PRACTICE_WEEKDAY_NAMES[bestDay] : ''
-    };
-}
-
 function formatPracticeCourtLabel(slotData) {
     const label = String(slotData?.line1 || '').replace(/\s+/g, '').trim();
     return label || '沒場';
@@ -459,81 +343,6 @@ function getPracticeCourtSummary(dateValue) {
         const value = formatPracticeCourtLabel(targetRow?.[slot.key]);
         return { key: slot.key, label: slot.label, value, hasCourt: value !== '沒場' };
     });
-}
-
-function renderPracticeWeekdayControls(weekdays) {
-    const isCaptain = currentRole() === 'captain';
-    if (!isCaptain) return '';
-    const selected = new Set((weekdays || []).map((value) => Number(value)));
-    const nextPractice = getNextPracticeInfo([...selected]);
-    const labels = [...selected].sort((a, b) => a - b).map((value) => PRACTICE_WEEKDAY_NAMES[value]).join(', ');
-    const controls = PRACTICE_WEEKDAY_NAMES.map((label, index) => `
-        <label class="court-weekday-option ${isCaptain ? '' : 'menu-weekday-option--readonly'}">
-            <input type="checkbox" data-practice-weekday="${index}" ${selected.has(index) ? 'checked' : ''} ${isCaptain ? '' : 'disabled'}>
-            ${label}
-        </label>
-    `).join('');
-    return `
-        <div class="practice-menu-board__controls">
-            <div class="court-weekday-filter practice-weekday-filter">
-                <span class="court-weekday-filter__label">星期</span>
-                ${controls}
-            </div>
-        </div>
-    `;
-}
-
-function renderPracticeWeekdayCard() {
-    const container = document.getElementById('menu-practice-weekdays');
-    if (!container) return;
-    container.innerHTML = renderPracticeWeekdayControls(menuState.practiceMenu.weekdays || []);
-}
-
-function renderPracticeMenuBoard() {
-    const container = document.getElementById('menu-practice-board');
-    if (!container) return;
-    const firstHalf = menuState.practiceMenu.first_half || [];
-    const secondHalf = menuState.practiceMenu.second_half || [];
-    const updatedAt = menuState.practiceMenu.updated_at || '';
-    const weekdays = menuState.practiceMenu.weekdays || [];
-    const nextPractice = getNextPracticeInfo(weekdays);
-    const titleSuffix = nextPractice.date ? ` ${nextPractice.date.slice(5)}${nextPractice.weekday ? `(${nextPractice.weekday})` : ''}` : '';
-    const courtSummary = getPracticeCourtSummary(nextPractice.date);
-    const courtBadges = nextPractice.date
-        ? `<div class="practice-menu-board__court-badges">${courtSummary.map((item) => `
-            <span class="practice-menu-board__court-badge${item.hasCourt ? ' is-booked' : ' is-empty'}">${escapeHtml(item.label)}: ${escapeHtml(item.value)}</span>
-        `).join('')}</div>`
-        : '';
-
-    container.innerHTML = `
-        <div class="practice-menu-board" data-practice-menu-export="true">
-            <div class="strategy-panel-header practice-menu-board__summary">
-                <div>
-                    <div class="practice-menu-board__title-row">
-                        <h4 class="strategy-panel-title">本週菜單${escapeHtml(titleSuffix)}</h4>
-                        ${courtBadges}
-                    </div>
-                    <p>${updatedAt ? `更新日期：${escapeHtml(updatedAt)}` : '請在下方編排並發布本週練球菜單。'}</p>
-                </div>
-                <div class="practice-menu-board__actions">
-                    <button type="button" class="court-btn" onclick="downloadPracticeMenuBoardAsPng()">下載 PNG</button>
-                </div>
-            </div>
-            <div class="practice-menu-board__halves">
-                <section class="practice-menu-board__half">
-                    <div class="practice-menu-board__list practice-menu-drop-zone" data-half-key="first_half" ondragover="handlePracticeMenuDragOver(event)" ondragleave="handlePracticeMenuDragLeave(event)" ondrop="handlePracticeMenuDrop(event, 'first_half')">
-                        ${firstHalf.length ? firstHalf.map((item, index) => createPracticeMenuBoardItem(item, 'first_half', index)).join('') : '<div class="menu-empty-state" style="margin-top:0;">目前沒有訓練。</div>'}
-                    </div>
-                </section>
-                <section class="practice-menu-board__half">
-                    <div class="practice-menu-board__list practice-menu-drop-zone" data-half-key="second_half" ondragover="handlePracticeMenuDragOver(event)" ondragleave="handlePracticeMenuDragLeave(event)" ondrop="handlePracticeMenuDrop(event, 'second_half')">
-                        ${secondHalf.length ? secondHalf.map((item, index) => createPracticeMenuBoardItem(item, 'second_half', index)).join('') : '<div class="menu-empty-state" style="margin-top:0;">目前沒有訓練。</div>'}
-                    </div>
-                </section>
-            </div>
-        </div>
-    `;
-    renderPracticeMenuDropZones();
 }
 
 function generateMenu() {
@@ -576,235 +385,6 @@ function toggleMenuEditor(forceState) {
     if (icon) icon.textContent = nextState ? '▴' : '▾';
 }
 
-function syncMenuBuilderVisibility() {
-    const card = document.getElementById('menu-builder-card');
-    const body = document.getElementById('menu-builder-body');
-    const toggle = document.getElementById('menu-builder-toggle');
-    if (!card || !body || !toggle) return;
-
-    card.classList.toggle('is-open', menuState.builderOpen);
-    card.classList.toggle('is-collapsed', !menuState.builderOpen);
-    body.style.display = menuState.builderOpen ? 'block' : 'none';
-    toggle.setAttribute('aria-expanded', String(menuState.builderOpen));
-    toggle.title = menuState.builderOpen ? '\u6536\u5408\u83dc\u55ae\u7de8\u6392' : '\u986f\u793a\u83dc\u55ae\u7de8\u6392';
-}
-
-function toggleMenuBuilder(forceState) {
-    menuState.builderOpen = typeof forceState === 'boolean' ? forceState : !menuState.builderOpen;
-    syncMenuBuilderVisibility();
-}
-
-function setMenuBuilderDragState(isDragging) {
-    window.clearTimeout(menuBuilderDragOpenTimer);
-    const card = document.getElementById('menu-builder-card');
-    document.body.classList.toggle('dragging-menu-item', Boolean(isDragging));
-    if (!card) return;
-    card.classList.toggle('is-dragging', Boolean(isDragging));
-}
-
-function clearPracticeMenuTouchHold() {
-    window.clearTimeout(practiceMenuTouchDrag.holdTimer);
-    practiceMenuTouchDrag.holdTimer = null;
-}
-
-function resetPracticeMenuTouchDrag() {
-    clearPracticeMenuTouchHold();
-    if (practiceMenuTouchDrag.sourceElement) {
-        practiceMenuTouchDrag.sourceElement.classList.remove('is-touch-dragging');
-    }
-    practiceMenuTouchDrag.pointerId = null;
-    practiceMenuTouchDrag.dragging = false;
-    practiceMenuTouchDrag.payload = null;
-    practiceMenuTouchDrag.sourceElement = null;
-    practiceMenuTouchDrag.activeZone = null;
-}
-
-function getPracticeMenuTouchPayload(target) {
-    const sourceItem = target.closest('.menu-source-item');
-    if (sourceItem) {
-        return {
-            payload: {
-                drag_kind: 'source',
-                source_type: sourceItem.dataset.sourceType || '',
-                source_id: Number(sourceItem.dataset.sourceId || 0) || null,
-                name: decodeURIComponent(sourceItem.dataset.sourceName || '')
-            },
-            sourceElement: sourceItem
-        };
-    }
-
-    const existingItem = target.closest('.menu-drop-zone__item, .practice-menu-board__item');
-    if (existingItem) {
-        const halfKey = existingItem.dataset.halfKey || '';
-        const index = Number(existingItem.dataset.index || -1);
-        const item = (menuState.practiceMenu[halfKey] || [])[index];
-        if (!item) return null;
-        return {
-            payload: {
-                drag_kind: 'existing',
-                from_half: halfKey,
-                from_index: index,
-                item
-            },
-            sourceElement: existingItem
-        };
-    }
-
-    return null;
-}
-
-function updatePracticeMenuTouchDropTarget(clientX, clientY) {
-    const target = document.elementFromPoint(clientX, clientY);
-    const zone = target ? target.closest('.menu-drop-zone, .practice-menu-drop-zone') : null;
-    if (!zone) {
-        practiceMenuTouchDrag.activeZone = null;
-        clearPracticeMenuDropIndicators();
-        return;
-    }
-
-    practiceMenuTouchDrag.activeZone = zone;
-    const insertIndex = getPracticeMenuInsertIndex(zone, clientY);
-    updatePracticeMenuDropIndicator(zone, insertIndex);
-}
-
-async function performPracticeMenuDropFromPayload(payload, halfKey, zone, clientY) {
-    const insertIndex = getPracticeMenuInsertIndex(zone, clientY);
-    if (payload.drag_kind === 'existing') {
-        const fromHalf = payload.from_half;
-        const fromIndex = Number(payload.from_index);
-        const sourceItems = [...(menuState.practiceMenu[fromHalf] || [])];
-        const [movedItem] = sourceItems.splice(fromIndex, 1);
-        if (!movedItem) return;
-        const targetItems = fromHalf === halfKey ? sourceItems : [...(menuState.practiceMenu[halfKey] || [])];
-        const adjustedIndex = fromHalf === halfKey && fromIndex < insertIndex ? insertIndex - 1 : insertIndex;
-        const normalizedIndex = Math.max(0, Math.min(adjustedIndex, targetItems.length));
-        targetItems.splice(normalizedIndex, 0, movedItem);
-        menuState.practiceMenu[fromHalf] = sourceItems;
-        menuState.practiceMenu[halfKey] = targetItems;
-        await savePracticeMenu();
-        await loadPracticeMenu();
-        return;
-    }
-
-    const nextItems = [...(menuState.practiceMenu[halfKey] || [])];
-    const normalizedIndex = Math.max(0, Math.min(insertIndex, nextItems.length));
-    nextItems.splice(normalizedIndex, 0, {
-        source_type: payload.source_type,
-        source_id: payload.source_id || null,
-        name: payload.name || '?芸??蝺?'
-    });
-    menuState.practiceMenu[halfKey] = nextItems;
-    await savePracticeMenu();
-    await loadPracticeMenu();
-}
-
-function initPracticeMenuTouchDrag() {
-    if (!window.PointerEvent) return;
-
-    document.addEventListener('pointerdown', (event) => {
-        if (event.pointerType !== 'touch' || !event.isPrimary) return;
-        if (event.target.closest('button, input, textarea, select, a, label')) return;
-
-        const match = getPracticeMenuTouchPayload(event.target);
-        if (!match) return;
-
-        clearPracticeMenuTouchHold();
-        practiceMenuTouchDrag.pointerId = event.pointerId;
-        practiceMenuTouchDrag.dragging = false;
-        practiceMenuTouchDrag.payload = match.payload;
-        practiceMenuTouchDrag.sourceElement = match.sourceElement;
-        practiceMenuTouchDrag.activeZone = null;
-        practiceMenuTouchDrag.startX = event.clientX;
-        practiceMenuTouchDrag.startY = event.clientY;
-        practiceMenuTouchDrag.lastX = event.clientX;
-        practiceMenuTouchDrag.lastY = event.clientY;
-        practiceMenuTouchDrag.holdTimer = window.setTimeout(() => {
-            practiceMenuTouchDrag.dragging = true;
-            practiceMenuTouchDrag.suppressClickUntil = Date.now() + 400;
-            setMenuBuilderDragState(true);
-            toggleMenuBuilder(true);
-            if (practiceMenuTouchDrag.sourceElement) {
-                practiceMenuTouchDrag.sourceElement.classList.add('is-touch-dragging');
-            }
-            updatePracticeMenuTouchDropTarget(practiceMenuTouchDrag.lastX, practiceMenuTouchDrag.lastY);
-        }, PRACTICE_MENU_TOUCH_HOLD_MS);
-    }, { passive: true });
-
-    document.addEventListener('pointermove', (event) => {
-        if (event.pointerId !== practiceMenuTouchDrag.pointerId) return;
-
-        practiceMenuTouchDrag.lastX = event.clientX;
-        practiceMenuTouchDrag.lastY = event.clientY;
-
-        if (!practiceMenuTouchDrag.dragging) {
-            const distanceX = Math.abs(event.clientX - practiceMenuTouchDrag.startX);
-            const distanceY = Math.abs(event.clientY - practiceMenuTouchDrag.startY);
-            if (distanceX > PRACTICE_MENU_TOUCH_MOVE_TOLERANCE || distanceY > PRACTICE_MENU_TOUCH_MOVE_TOLERANCE) {
-                resetPracticeMenuTouchDrag();
-            }
-            return;
-        }
-
-        event.preventDefault();
-        updatePracticeMenuTouchDropTarget(event.clientX, event.clientY);
-    }, { passive: false });
-
-    document.addEventListener('pointerup', async (event) => {
-        if (event.pointerId !== practiceMenuTouchDrag.pointerId) return;
-
-        const wasDragging = practiceMenuTouchDrag.dragging;
-        const payload = practiceMenuTouchDrag.payload;
-        const zone = practiceMenuTouchDrag.activeZone;
-        const clientY = practiceMenuTouchDrag.lastY;
-        resetPracticeMenuTouchDrag();
-
-        if (!wasDragging || !payload || !zone) {
-            handlePracticeMenuDragEnd();
-            return;
-        }
-
-        const halfKey = zone.dataset.halfKey || '';
-        if (!halfKey) {
-            handlePracticeMenuDragEnd();
-            return;
-        }
-
-        try {
-            await performPracticeMenuDropFromPayload(payload, halfKey, zone, clientY);
-        } catch (error) {
-            console.error('Failed to drop practice menu item via touch', error);
-        } finally {
-            handlePracticeMenuDragEnd();
-        }
-    }, { passive: false });
-
-    document.addEventListener('pointercancel', (event) => {
-        if (event.pointerId !== practiceMenuTouchDrag.pointerId) return;
-        resetPracticeMenuTouchDrag();
-        handlePracticeMenuDragEnd();
-    });
-
-    document.addEventListener('click', (event) => {
-        if (Date.now() > practiceMenuTouchDrag.suppressClickUntil) return;
-        if (!event.target.closest('.menu-source-item, .menu-drop-zone__item, .menu-drop-zone, .practice-menu-board__item, .practice-menu-drop-zone')) return;
-        event.preventDefault();
-        event.stopPropagation();
-    }, true);
-}
-
-function renderPracticeMenuDropZoneItems(halfKey) {
-    const items = menuState.practiceMenu[halfKey] || [];
-    if (!items.length) {
-        return '<div class="menu-drop-zone__empty">把菜單拖曳到這裡，或手動新增。</div>';
-    }
-    return items.map((item, index) => `
-        <div class="menu-drop-zone__item" draggable="true" data-practice-drag-kind="existing" data-half-key="${halfKey}" data-index="${index}" ondragstart="handlePracticeMenuExistingDragStart(event, '${halfKey}', ${index})" ondragend="handlePracticeMenuDragEnd()">
-            <span>${escapeHtml(item.name || '未命名訓練')}</span>
-            <button type="button" onclick="removePracticeMenuItem('${halfKey}', ${index})">&times;</button>
-        </div>
-    `).join('');
-}
-
 function getTeamResourceKind(url) {
     const normalized = String(url || '').toLowerCase();
     if (normalized.includes('notion.so') || normalized.includes('notion.site')) {
@@ -840,207 +420,6 @@ function renderTeamResourceCard(item, sectionId) {
             </a>
         </div>
     `;
-}
-
-function renderPracticeMenuDropZones() {
-    const firstZone = document.getElementById('menu-first-half-zone');
-    const secondZone = document.getElementById('menu-second-half-zone');
-    if (firstZone) firstZone.innerHTML = renderPracticeMenuDropZoneItems('first_half');
-    if (secondZone) secondZone.innerHTML = renderPracticeMenuDropZoneItems('second_half');
-    clearPracticeMenuDropIndicators();
-}
-
-async function savePracticeMenu() {
-    await fetch('/api/practice_menu', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(menuState.practiceMenu)
-    });
-}
-
-async function loadPracticeMenu() {
-    try {
-        const response = await fetch('/api/practice_menu');
-        const data = await response.json();
-        menuState.practiceMenu = {
-            first_half: Array.isArray(data.first_half) ? data.first_half : [],
-            second_half: Array.isArray(data.second_half) ? data.second_half : [],
-            weekdays: Array.isArray(data.weekdays) ? data.weekdays : [],
-            updated_at: data.updated_at || ''
-        };
-        renderPracticeMenuBoard();
-        renderPracticeWeekdayCard();
-    } catch (error) {
-        console.error('Failed to load practice menu', error);
-    }
-}
-
-async function addPracticeMenuItem(sourceType, sourceId, sourceName, halfKey) {
-    const item = {
-        source_type: sourceType,
-        source_id: sourceId || null,
-        name: sourceName || '未命名訓練'
-    };
-    menuState.practiceMenu[halfKey] = [...(menuState.practiceMenu[halfKey] || []), item];
-    await savePracticeMenu();
-    await loadPracticeMenu();
-}
-
-async function addManualPracticeMenuItem(halfKey) {
-    const input = document.getElementById(halfKey === 'first_half' ? 'menu-first-half-manual' : 'menu-second-half-manual');
-    const value = input?.value?.trim();
-    if (!value) return;
-    await addPracticeMenuItem('manual', null, value, halfKey);
-    if (input) input.value = '';
-}
-
-async function removePracticeMenuItem(halfKey, index) {
-    if (currentRole() !== 'captain') return;
-    const nextItems = [...(menuState.practiceMenu[halfKey] || [])];
-    nextItems.splice(index, 1);
-    menuState.practiceMenu[halfKey] = nextItems;
-    await savePracticeMenu();
-    await loadPracticeMenu();
-}
-
-async function updatePracticeWeekdays() {
-    const selected = Array.from(document.querySelectorAll('input[data-practice-weekday]:checked')).map((input) => Number(input.dataset.practiceWeekday));
-    menuState.practiceMenu.weekdays = selected;
-    await savePracticeMenu();
-    await loadPracticeMenu();
-}
-
-function handlePracticeMenuDragStart(event, sourceType, sourceId, sourceName) {
-    setMenuBuilderDragState(true);
-    menuBuilderDragOpenTimer = window.setTimeout(() => {
-        toggleMenuBuilder(true);
-    }, 120);
-    event.dataTransfer.setData('text/plain', JSON.stringify({
-        drag_kind: 'source',
-        source_type: sourceType,
-        source_id: sourceId || null,
-        name: sourceName || '未命名訓練'
-    }));
-}
-
-function handlePracticeMenuExistingDragStart(event, halfKey, index) {
-    const item = (menuState.practiceMenu[halfKey] || [])[index];
-    if (!item) return;
-    setMenuBuilderDragState(true);
-    menuBuilderDragOpenTimer = window.setTimeout(() => {
-        toggleMenuBuilder(true);
-    }, 120);
-    event.dataTransfer.setData('text/plain', JSON.stringify({
-        drag_kind: 'existing',
-        from_half: halfKey,
-        from_index: index,
-        item
-    }));
-}
-
-function handlePracticeMenuDragEnd() {
-    setMenuBuilderDragState(false);
-    clearPracticeMenuDropIndicators();
-}
-
-function handlePracticeMenuDragOver(event) {
-    event.preventDefault();
-    const zone = event.currentTarget;
-    if (!zone) return;
-    const insertIndex = getPracticeMenuInsertIndex(zone, event.clientY);
-    updatePracticeMenuDropIndicator(zone, insertIndex);
-}
-
-async function handlePracticeMenuDrop(event, halfKey) {
-    event.preventDefault();
-    try {
-        const zone = event.currentTarget;
-        const insertIndex = getPracticeMenuInsertIndex(zone, event.clientY);
-        const payload = JSON.parse(event.dataTransfer.getData('text/plain'));
-        return await performPracticeMenuDropFromPayload(payload, halfKey, zone, event.clientY);
-        if (payload.drag_kind === 'existing') {
-            const fromHalf = payload.from_half;
-            const fromIndex = Number(payload.from_index);
-            const sourceItems = [...(menuState.practiceMenu[fromHalf] || [])];
-            const [movedItem] = sourceItems.splice(fromIndex, 1);
-            if (!movedItem) return;
-            const targetItems = fromHalf === halfKey ? sourceItems : [...(menuState.practiceMenu[halfKey] || [])];
-            const adjustedIndex = fromHalf === halfKey && fromIndex < insertIndex ? insertIndex - 1 : insertIndex;
-            const normalizedIndex = Math.max(0, Math.min(adjustedIndex, targetItems.length));
-            targetItems.splice(normalizedIndex, 0, movedItem);
-            menuState.practiceMenu[fromHalf] = sourceItems;
-            menuState.practiceMenu[halfKey] = targetItems;
-            await savePracticeMenu();
-            await loadPracticeMenu();
-            return;
-        }
-        const nextItems = [...(menuState.practiceMenu[halfKey] || [])];
-        const normalizedIndex = Math.max(0, Math.min(insertIndex, nextItems.length));
-        nextItems.splice(normalizedIndex, 0, {
-            source_type: payload.source_type,
-            source_id: payload.source_id || null,
-            name: payload.name || '未命名訓練'
-        });
-        menuState.practiceMenu[halfKey] = nextItems;
-        await savePracticeMenu();
-        await loadPracticeMenu();
-    } catch (error) {
-        console.error('Failed to drop practice menu item', error);
-    } finally {
-        handlePracticeMenuDragEnd();
-    }
-}
-
-function getPracticeMenuInsertIndex(zone, clientY) {
-    if (!zone) return 0;
-    const items = Array.from(zone.querySelectorAll('.menu-drop-zone__item, .practice-menu-board__item'));
-    for (const item of items) {
-        const rect = item.getBoundingClientRect();
-        if (clientY < rect.top + (rect.height / 2)) {
-            return Number(item.dataset.index || 0);
-        }
-    }
-    return items.length;
-}
-
-function clearPracticeMenuDropIndicators() {
-    document.querySelectorAll('.menu-drop-zone__item.drop-before, .menu-drop-zone__item.drop-after, .practice-menu-board__item.drop-before, .practice-menu-board__item.drop-after').forEach((item) => {
-        item.classList.remove('drop-before', 'drop-after');
-    });
-    document.querySelectorAll('.menu-drop-zone.is-drop-target-empty, .practice-menu-drop-zone.is-drop-target-empty').forEach((zone) => {
-        zone.classList.remove('is-drop-target-empty');
-    });
-}
-
-function updatePracticeMenuDropIndicator(zone, insertIndex) {
-    clearPracticeMenuDropIndicators();
-    if (!zone) return;
-    const items = Array.from(zone.querySelectorAll('.menu-drop-zone__item, .practice-menu-board__item'));
-    if (!items.length) {
-        zone.classList.add('is-drop-target-empty');
-        return;
-    }
-    if (insertIndex >= items.length) {
-        items[items.length - 1].classList.add('drop-after');
-        return;
-    }
-    items[insertIndex].classList.add('drop-before');
-}
-
-function handlePracticeMenuDragLeave(event) {
-    const zone = event.currentTarget;
-    const relatedTarget = event.relatedTarget;
-    if (zone && relatedTarget && zone.contains(relatedTarget)) return;
-    clearPracticeMenuDropIndicators();
-}
-
-function initPracticeWeekdayListeners() {
-    document.addEventListener('change', async (event) => {
-        const target = event.target;
-        if (target && target.matches('input[data-practice-weekday]')) {
-            await updatePracticeWeekdays();
-        }
-    });
 }
 
 function menuValuesToText(values) {
@@ -1242,9 +621,7 @@ async function ensureTrainingMenu() {
 
 async function initTrainingMenu() {
     const resultContainer = document.getElementById('menu-result');
-    syncMenuBuilderVisibility();
     await loadPracticeMenu();
-    toggleMenuBuilder(true);
     ensureMenuEditorActionsPlacement();
     if (resultContainer) {
         resultContainer.innerHTML = '<div class="menu-empty-state">菜單資料庫載入中...</div>';
@@ -1254,7 +631,6 @@ async function initTrainingMenu() {
         const data = await refreshMenuData(false);
         resetMenuEditor();
         toggleMenuEditor(false);
-        toggleMenuBuilder(true);
         initMenuFilterAutoRefresh();
 
         if (!menuState.rows.length && resultContainer) {

@@ -1,13 +1,61 @@
 <div id="menu" class="training-menu-block">
     <h4 class="subsection-title">訓練菜單</h4>
+    <div class="card menu-card mb-card">
+        <div id="menu-practice-board"></div>
+    </div>
+    <div class="card menu-card mb-library-card">
+        <div class="mb-library-card__head">
+            <h4 class="strategy-panel-title">項目庫</h4>
+            <p class="strategy-note captain-only auth-only">按「+ 前半／+ 後半」加入本週菜單，或按住左邊把手拖進去。</p>
+        </div>
+        <div class="menu-toolbar mb-filters">
+            <label class="menu-inline-field menu-inline-field--compact">
+                <span>可用人數</span>
+                <input type="number" id="menu-players" min="1" max="12" value="6">
+            </label>
+            <label class="menu-inline-field menu-inline-field--compact">
+                <span>場地</span>
+                <select id="menu-court-mode">
+                    <option value="">不限</option>
+                    <option value="有場">有場</option>
+                    <option value="沒場">沒場</option>
+                </select>
+            </label>
+            <div class="menu-toolbar-actions">
+                <button type="button" class="link-btn" onclick="resetMenuFilters()">清除篩選</button>
+            </div>
+        </div>
+        <details class="mb-filter-more">
+            <summary>更多篩選：訓練重點、複雜度、累度、難度</summary>
+            <div class="menu-filter-sections">
+                <div class="menu-filter-group">
+                    <div class="menu-filter-title">訓練重點</div>
+                    <div id="menu-focus-grid" class="checkbox-grid menu-chip-grid"></div>
+                </div>
+                <div class="menu-filter-group">
+                    <div class="menu-filter-title">複雜度</div>
+                    <div id="menu-complexity-grid" class="checkbox-grid menu-chip-grid"></div>
+                </div>
+                <div class="menu-filter-group">
+                    <div class="menu-filter-title">累度</div>
+                    <div id="menu-fatigue-grid" class="checkbox-grid menu-chip-grid"></div>
+                </div>
+                <div class="menu-filter-group">
+                    <div class="menu-filter-title">難度</div>
+                    <div id="menu-difficulty-grid" class="checkbox-grid menu-chip-grid"></div>
+                </div>
+            </div>
+        </details>
+        <div id="menu-result" class="result-container"></div>
+    </div>
     <div class="card menu-card captain-only auth-only">
         <button type="button" class="menu-editor-toggle" onclick="toggleMenuEditor()">
-            <span>編輯菜單資料庫</span>
+            <span><i class="fas fa-database"></i> 編輯項目庫（新增、修改、匯入 CSV）</span>
             <span id="menu-editor-toggle-icon">▾</span>
         </button>
         <div id="menu-editor-panel" class="menu-editor-panel" style="display:none;">
             <div class="video-control-block__header">
-                <h4 style="margin: 0;">編輯菜單資料庫</h4>
+                <h4 style="margin: 0;">編輯項目庫</h4>
             </div>
             <div class="menu-import-panel">
                 <div class="menu-import-panel__copy">
@@ -71,110 +119,4 @@
             </div>
         </div>
     </div>
-    <div class="card menu-card">
-        <div id="menu-practice-board"></div>
-    </div>
-    <div class="card menu-card captain-only auth-only">
-        <div class="strategy-panel-header">
-            <div>
-                <h4 class="strategy-panel-title">練球日</h4>
-            </div>
-        </div>
-        <div id="menu-practice-weekdays"></div>
-    </div>
-    <div class="card menu-card">
-        <div class="strategy-panel-header">
-            <div>
-                <h4 class="strategy-panel-title">菜單篩選</h4>
-            </div>
-        </div>
-        <div class="menu-toolbar">
-            <label class="menu-inline-field">
-                <span>可用人數</span>
-                <input type="number" id="menu-players" min="1" max="12" value="6">
-            </label>
-            <label class="menu-inline-field">
-                <span>場地</span>
-                <select id="menu-court-mode">
-                    <option value="">不限</option>
-                    <option value="有場">有場</option>
-                    <option value="沒場">沒場</option>
-                </select>
-            </label>
-            <label class="menu-inline-field">
-                <span>菜單數量</span>
-                <select id="menu-plan-size">
-                    <option value="4">4 個菜單</option>
-                    <option value="5" selected>5 個菜單</option>
-                    <option value="6">6 個菜單</option>
-                    <option value="8">8 個菜單</option>
-                </select>
-            </label>
-            <div class="menu-toolbar-actions">
-                <button type="button" class="court-btn" onclick="showAllMenuMatches()">顯示全部符合項目</button>
-                <button type="button" class="court-btn" onclick="selectAllMenuFilters()">全選</button>
-                <button type="button" class="court-btn" onclick="resetMenuFilters()">重設</button>
-            </div>
-        </div>
-        <div class="menu-filter-sections">
-            <div class="menu-filter-group">
-                <div class="menu-filter-title">訓練重點</div>
-                <div id="menu-focus-grid" class="checkbox-grid"></div>
-            </div>
-            <div class="menu-filter-group">
-                <div class="menu-filter-title">複雜度</div>
-                <div id="menu-complexity-grid" class="checkbox-grid menu-chip-grid"></div>
-            </div>
-            <div class="menu-filter-group">
-                <div class="menu-filter-title">累度</div>
-                <div id="menu-fatigue-grid" class="checkbox-grid menu-chip-grid"></div>
-            </div>
-            <div class="menu-filter-group">
-                <div class="menu-filter-title">難度</div>
-                <div id="menu-difficulty-grid" class="checkbox-grid menu-chip-grid"></div>
-            </div>
-        </div>
-    </div>
-    <div class="card menu-card captain-only auth-only">
-        <div class="menu-builder-auto-tools">
-            <button type="button" class="court-btn menu-builder-auto-tools__generate-btn" onclick="autoGeneratePracticeMenu()">&#x81EA;&#x52D5;&#x751F;&#x6210;&#x83DC;&#x55AE;</button>
-            <label class="menu-inline-field menu-inline-field--compact">
-                <span>&#x4E0A;&#x534A;&#x83DC;&#x55AE;&#x6578;</span>
-                <input type="number" id="menu-auto-first-count" min="0" max="12" value="3">
-            </label>
-            <label class="menu-inline-field menu-inline-field--compact">
-                <span>&#x4E0B;&#x534A;&#x83DC;&#x55AE;&#x6578;</span>
-                <input type="number" id="menu-auto-second-count" min="0" max="12" value="3">
-            </label>
-        </div>
-    </div>
-    <div class="card menu-card captain-only auth-only menu-builder-card" id="menu-builder-card">
-        <div class="strategy-panel-header">
-            <div class="menu-builder-card__title-wrap">
-                <button type="button" class="menu-builder-toggle" id="menu-builder-toggle" onclick="toggleMenuBuilder()" aria-expanded="true" aria-controls="menu-builder-body" title="&#x6536;&#x5408;&#x83DC;&#x55AE;&#x7DE8;&#x6392;">
-                    <i class="fas fa-columns"></i>
-                </button>
-                <h4 class="strategy-panel-title">&#x83DC;&#x55AE;&#x7DE8;&#x6392;</h4>
-            </div>
-        </div>
-        <div class="menu-builder-body" id="menu-builder-body" style="display:block;">
-            <div class="menu-builder-layout">
-                <div class="menu-builder-half">
-                    <div id="menu-first-half-zone" class="menu-drop-zone" data-half-key="first_half" ondragover="handlePracticeMenuDragOver(event)" ondragleave="handlePracticeMenuDragLeave(event)" ondrop="handlePracticeMenuDrop(event, 'first_half')"></div>
-                    <div class="menu-manual-add">
-                        <input type="text" id="menu-first-half-manual" placeholder="&#x8F38;&#x5165;&#x83DC;&#x55AE;&#x540D;&#x7A31;...">
-                        <button type="button" class="court-btn" onclick="addManualPracticeMenuItem('first_half')">&#x52A0;&#x5165;</button>
-                    </div>
-                </div>
-                <div class="menu-builder-half">
-                    <div id="menu-second-half-zone" class="menu-drop-zone" data-half-key="second_half" ondragover="handlePracticeMenuDragOver(event)" ondragleave="handlePracticeMenuDragLeave(event)" ondrop="handlePracticeMenuDrop(event, 'second_half')"></div>
-                    <div class="menu-manual-add">
-                        <input type="text" id="menu-second-half-manual" placeholder="&#x8F38;&#x5165;&#x83DC;&#x55AE;&#x540D;&#x7A31;...">
-                        <button type="button" class="court-btn" onclick="addManualPracticeMenuItem('second_half')">&#x52A0;&#x5165;</button>
-                    </div>
-                </div>
-            </div>
-        </div>
-    </div>
-    <div id="menu-result" class="result-container"></div>
 </div>
