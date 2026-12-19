@@ -432,6 +432,11 @@ function updateAccountPlanCell(monthId, rowDate, slotKey, court, value) {
     renderIndependentAccountPlanSection();
 }
 
+function resetAccountAssignments(monthId) {
+    localStorage.removeItem(accountAssignmentStorageKey(monthId));
+    renderIndependentAccountPlanSection();
+}
+
 function clearAccountPlanRows(monthId) {
     saveAccountPlanRows(monthId, buildZeroLotteryRows(monthId));
     renderIndependentAccountPlanSection();
@@ -462,6 +467,10 @@ function importStrategyToAccountPlan() {
     renderIndependentAccountPlanSection();
 }
 
+function slotOrderIndex(time) {
+    return Math.max(0, slotIndexOf(time));
+}
+
 function buildAccountAssignmentsFromRows(rows) {
     const accountState = LOTTERY_ACCOUNT_NAMES.map((account) => ({
         account,
@@ -489,42 +498,89 @@ function buildAccountAssignmentsFromRows(rows) {
         });
     });
 
-    requests.sort((a, b) => b.tickets - a.tickets || a.date.localeCompare(b.date) || a.time.localeCompare(b.time) || LOTTERY_COURTS.indexOf(a.court) - LOTTERY_COURTS.indexOf(b.court));
-    const unassigned = [];
-
-    requests.forEach((request) => {
-        const slotKey = `${request.date}|${request.time}`;
-        const courtKey = request.court;
-        const eligible = accountState
-            .filter((account) => account.ticketsUsed < ACCOUNT_CAPACITY)
-            .sort((a, b) =>
-                (b.courtCounts[courtKey] || 0) - (a.courtCounts[courtKey] || 0)
-                || (a.slotCounts[slotKey] || 0) - (b.slotCounts[slotKey] || 0)
-                || a.ticketsUsed - b.ticketsUsed
-                || a.account.localeCompare(b.account)
-            );
-        const assigned = eligible.slice(0, request.tickets);
-        assigned.forEach((account) => {
-            account.ticketsUsed += 1;
-            account.slotCounts[slotKey] = (account.slotCounts[slotKey] || 0) + 1;
-            account.courtCounts[courtKey] = (account.courtCounts[courtKey] || 0) + 1;
-            account.assignments.push({
-                date: request.date,
-                weekday: request.weekday,
-                time: request.time,
-                court: request.court,
+    // Hand-submission friendly packing:
+    //  1. Each court is split into "lanes": lane k holds the k-th ticket of every pool of that court,
+    //     so a lane never repeats a pool (copies of one pool must go to different accounts).
+    //  2. Walking the lanes date by date, each court is cut into account-sized pieces
+    //     (one court, consecutive dates, 上半/下半 of a day together, no repeated pool).
+    //  3. Pieces are placed largest first: into an empty account while one is left, otherwise into the
+    //     account whose free room fits best; only a piece that fits nowhere is split ticket by ticket.
+    //  4. Accounts are finally ordered by court and date, so A holds the first court.
+    const byDateTime = (a, b) => a.date.localeCompare(b.date) || slotOrderIndex(a.time) - slotOrderIndex(b.time);
+    const poolKey = (item) => `${item.date}|${item.time}|${item.court}`;
+    const pieces = [];
+    LOTTERY_COURTS.forEach((court) => {
+        const courtRequests = requests.filter((request) => request.court === court).sort(byDateTime);
+        const lanes = Math.max(0, ...courtRequests.map((request) => request.tickets));
+        let pending = [];
+        for (let lane = 0; lane < lanes; lane += 1) {
+            courtRequests.filter((request) => request.tickets > lane).forEach((request) => pending.push(request));
+        }
+        while (pending.length) {
+            const piece = [];
+            const used = new Set();
+            const rest = [];
+            pending.forEach((request) => {
+                if (piece.length < ACCOUNT_CAPACITY && !used.has(poolKey(request))) {
+                    piece.push(request);
+                    used.add(poolKey(request));
+                } else {
+                    rest.push(request);
+                }
             });
-        });
-        if (assigned.length < request.tickets) {
-            unassigned.push({
-                ...request,
-                unassignedCount: request.tickets - assigned.length,
-            });
+            pieces.push(piece);
+            pending = rest;
         }
     });
+    pieces.sort((a, b) => b.length - a.length);
+
+    const bins = accountState.map(() => []);
+    const room = (bin) => ACCOUNT_CAPACITY - bin.length;
+    const fitsWhole = (bin, piece) => room(bin) >= piece.length
+        && !piece.some((request) => bin.some((item) => poolKey(item) === poolKey(request)));
+    const unassignedCounts = new Map();
+    pieces.forEach((piece) => {
+        const empty = bins.find((bin) => bin.length === 0);
+        const best = empty || bins
+            .filter((bin) => fitsWhole(bin, piece))
+            .sort((a, b) => room(a) - room(b))[0];
+        if (best) {
+            best.push(...piece);
+            return;
+        }
+        piece.forEach((request) => {
+            const target = bins
+                .filter((bin) => room(bin) > 0 && !bin.some((item) => poolKey(item) === poolKey(request)))
+                .sort((a, b) => Number(b.some((item) => item.court === request.court)) - Number(a.some((item) => item.court === request.court))
+                    || room(b) - room(a))[0];
+            if (target) target.push(request);
+            else unassignedCounts.set(request, (unassignedCounts.get(request) || 0) + 1);
+        });
+    });
+
+    const binOrder = (bin) => {
+        const first = [...bin].sort((a, b) => LOTTERY_COURTS.indexOf(a.court) - LOTTERY_COURTS.indexOf(b.court) || byDateTime(a, b))[0];
+        return first ? [LOTTERY_COURTS.indexOf(first.court), first.date, slotOrderIndex(first.time)] : [Infinity, '', 0];
+    };
+    bins.sort((a, b) => {
+        const [ca, da, ta] = binOrder(a);
+        const [cb, db, tb] = binOrder(b);
+        return ca - cb || da.localeCompare(db) || ta - tb;
+    });
+    bins.forEach((bin, index) => {
+        const account = accountState[index];
+        bin.forEach((request) => {
+            account.ticketsUsed += 1;
+            const slotKey = `${request.date}|${request.time}`;
+            account.slotCounts[slotKey] = (account.slotCounts[slotKey] || 0) + 1;
+            account.courtCounts[request.court] = (account.courtCounts[request.court] || 0) + 1;
+            account.assignments.push({ date: request.date, weekday: request.weekday, time: request.time, court: request.court });
+        });
+    });
+    const unassigned = [...unassignedCounts.entries()].map(([request, count]) => ({ ...request, unassignedCount: count }));
 
     accountState.forEach((account) => {
-        account.assignments.sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time) || LOTTERY_COURTS.indexOf(a.court) - LOTTERY_COURTS.indexOf(b.court));
+        account.assignments.sort((a, b) => LOTTERY_COURTS.indexOf(a.court) - LOTTERY_COURTS.indexOf(b.court) || byDateTime(a, b));
     });
 
     return { accounts: accountState, unassigned };
@@ -1371,6 +1427,7 @@ function renderIndependentAccountPlanSection() {
             </div>
             <div class="strategy-weight-controls">
                 <button class="court-btn" type="button" onclick="importStrategyToAccountPlan()">一鍵帶入策略分析結果</button>
+                <button class="court-btn" type="button" onclick="resetAccountAssignments('${monthId}')" title="丟掉手動拖曳的調整，依「同場地 → 日期順序」重新分配">重新自動分配</button>
                 <button class="court-btn" type="button" onclick="clearAccountPlanRows('${monthId}')">全部清空</button>
             </div>
         </div>
@@ -1388,7 +1445,7 @@ function renderIndependentAccountPlanSection() {
         </div>
         <div class="strategy-note">獨立投籤草稿 ｜ 目標月份：${escapeHtml(monthId)} ｜ 目前總籤數：<strong>${totalTickets}</strong></div>
         ${renderAccountPlanEditorTable(monthId, visibleRows)}
-        <p class="strategy-note">每個帳號最多 ${ACCOUNT_CAPACITY} 張。同帳號內拖到另一張籤可調整順序，拖到空白處可移到最後。跨帳號拖到空白處可移轉，拖到另一張籤上可交換；也可點選籤再點選目的地（鍵盤 Enter／空白鍵選取，Esc 取消）。調整會自動儲存並同步到伺服器（給「送出投籤小幫手」使用）。修改上方籤數或帶入新的策略後會重新分配。</p>
+        <p class="strategy-note">每個帳號最多 ${ACCOUNT_CAPACITY} 張。同帳號內拖到另一張籤可調整順序，拖到空白處可移到最後。跨帳號拖到空白處可移轉，拖到另一張籤上可交換；也可點選籤再點選目的地（鍵盤 Enter／空白鍵選取，Esc 取消）。調整會自動儲存並同步到伺服器（給「送出投籤小幫手」使用）。修改上方籤數或帶入新的策略後會重新分配。<br>自動分配規則：同一個帳號盡量只投同一個場地，依日期順序排列（同一天的上半／下半會在一起）；同一個時段的多張籤會分到不同帳號。</p>
     `;
 
     html += '<div class="court-dashboard-container"><div class="probability-matrix"><table class="court-table probability-table account-plan-table"><thead><tr><th>帳號</th><th>已用</th><th>投籤位置</th></tr></thead><tbody>';
@@ -1396,6 +1453,7 @@ function renderIndependentAccountPlanSection() {
         const assignments = account.assignments.length > 0
             ? `<div class="account-assignment-list">${account.assignments.map((item, index) => `
                 <div draggable="true" tabindex="0" data-account="${account.account}" data-ticket-index="${index}" aria-label="${escapeHtml(`${account.account}: ${item.date} ${item.time} ${item.court}`)}" class="account-assignment-item account-assignment-item--${escapeHtml(item.court.toLowerCase().replace(/\s+/g, '-'))}">
+                    ${slotHalfLabel(item.time) ? `<span class="account-assignment-half account-assignment-half--${slotOrderIndex(item.time)}">${escapeHtml(slotHalfLabel(item.time))}</span>` : ''}
                     <div class="account-assignment-main">
                         <span class="account-assignment-date">${escapeHtml(item.date)} (${escapeHtml(item.weekday)})</span>
                         <span class="account-assignment-time">${escapeHtml(item.time)}</span>
@@ -1508,7 +1566,7 @@ async function loadSubmissionHelper(monthId) {
                         <li>點書籤列上的小工具：<a class="bookmarklet" href="${escapeHtml(account.helper_script)}" onclick="event.preventDefault(); showToast('請把這個按鈕拖到瀏覽器書籤列，再到台大場地系統頁面上點它', 'info')">勾選 ${escapeHtml(account.label)} 的 ${account.tickets.length} 張籤</a></li>
                         <li>確認勾選結果後，按網站上的送出，再登出換下一個帳號</li>
                     </ol>
-                    <details><summary>籤位明細</summary><ul class="submission-card__tickets">${account.tickets.map((t) => `<li>${escapeHtml(t.date)} ${escapeHtml(t.time)} ${escapeHtml(courtShortLabel(t.court))}</li>`).join('')}</ul></details>
+                    <details><summary>籤位明細</summary><ul class="submission-card__tickets">${account.tickets.map((t) => `<li><strong class="submission-half">${escapeHtml(slotHalfLabel(t.time))}</strong> ${escapeHtml(courtShortLabel(t.court))}　${escapeHtml(t.date)}　<span class="strategy-note">${escapeHtml(t.time)}</span></li>`).join('')}</ul></details>
                 ` : '<p class="muted">這個帳號沒有分配到籤。</p>'}
             </div>
         `).join('');

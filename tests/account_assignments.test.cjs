@@ -104,5 +104,42 @@ vm.runInContext(`
     const capacity = buildAccountAssignmentsFromRows(fifty);
     assert.equal(capacity.unassigned.length, 0);
     assert(capacity.accounts.every(account => account.ticketsUsed === 10));
-    console.log('PASS: move, swap, same-account reorder, persistence, month isolation, reset, duplicate protection, capacity');
+    // Packing: one court per account where possible, dates in order, a pool never twice in one account.
+    const mixed = buildZeroLotteryRows(month);
+    [0, 1, 2, 3, 4, 5].forEach((i) => { mixed[i].slot1['Court 5'] = 2; });
+    [0, 1, 2].forEach((i) => { mixed[i].slot2['Court 5'] = 1; mixed[i].slot1['Court 6'] = 1; });
+    const packed = buildAccountAssignmentsFromRows(mixed);
+    assert.equal(packed.unassigned.length, 0);
+    // Court 5: 9 distinct pools (6 上半 + 3 下半) -> a piece of 9 and a piece of 6. Court 6: 3.
+    // With spare accounts every piece gets its own account, so each account holds a single court.
+    const sizes = packed.accounts.map((account) => account.ticketsUsed);
+    assert.equal(sizes.join(','), '9,6,3,0,0');
+    assert.equal(packed.accounts[0].assignments.filter((item) => item.court === 'Court 5').length, 9);
+    assert(packed.accounts.filter((account) => account.ticketsUsed > 0)
+        .every((account) => new Set(account.assignments.map((item) => item.court)).size === 1));
+
+    // When accounts run out, small courts are combined instead of spreading one court around.
+    const tight = buildZeroLotteryRows(month);
+    for (let i = 0; i < 10; i++) { tight[i].slot1['Court 5'] = 1; tight[i].slot2['Court 5'] = 1; }
+    for (let i = 0; i < 10; i++) { tight[i].slot1['Court 6'] = 1; tight[i].slot2['Court 6'] = 1; }
+    for (let i = 0; i < 5; i++) { tight[i].slot1['Court 4'] = 1; tight[i].slot1['Court 7'] = 1; }
+    const tightPlan = buildAccountAssignmentsFromRows(tight);
+    assert.equal(tightPlan.unassigned.length, 0);
+    const courtSets = tightPlan.accounts.map((account) => [...new Set(account.assignments.map((item) => item.court))].join('+'));
+    assert.equal(courtSets.join(' | '), 'Court 4+Court 7 | Court 5 | Court 5 | Court 6 | Court 6');
+    packed.accounts.forEach((account) => {
+        const courts = account.assignments.map((item) => item.court);
+        assert.deepEqual(courts, [...courts].sort(), 'grouped by court');
+        LOTTERY_COURTS.forEach((court) => {
+            const dates = account.assignments.filter((item) => item.court === court).map((item) => item.date);
+            assert.deepEqual(dates, [...dates].sort(), 'dates in order within a court');
+        });
+    });
+    packed.accounts.forEach((account) => {
+        const keys = account.assignments.map((item) => item.date + '|' + item.time + '|' + item.court);
+        assert.equal(new Set(keys).size, keys.length, 'no repeated pool in one account');
+    });
+    assert.equal(slotHalfLabel('18:00-20:00'), '上半');
+    assert.equal(slotHalfLabel('slot2'), '下半');
+    console.log('PASS: move, swap, same-account reorder, persistence, month isolation, reset, duplicate protection, capacity, court-grouped packing');
 `, context);

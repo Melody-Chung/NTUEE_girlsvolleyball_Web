@@ -112,6 +112,26 @@ function slotLabel(slotKey) {
     return configSlots().find((slot) => slot.key === slotKey)?.label || slotKey;
 }
 
+function slotIndexOf(timeOrKey) {
+    const slots = configSlots();
+    const compact = (value) => String(value || '').replace(/\s+/g, '');
+    let index = slots.findIndex((slot) => slot.key === timeOrKey || compact(slot.label) === compact(timeOrKey));
+    if (index < 0) {
+        const key = slotKeyForTime(String(timeOrKey || ''));
+        index = slots.findIndex((slot) => slot.key === key);
+    }
+    return index;
+}
+
+// 上半 / 下半 for two practice slots, 第 N 段 otherwise. Accepts a slot label ("18:00-20:00") or key.
+function slotHalfLabel(timeOrKey) {
+    const slots = configSlots();
+    const index = slotIndexOf(timeOrKey);
+    if (index < 0) return '';
+    if (slots.length === 2) return index === 0 ? '上半' : '下半';
+    return `第${index + 1}段`;
+}
+
 function configLotteryCourts() {
     const courts = APP_CONFIG.venue?.lottery_courts;
     return Array.isArray(courts) && courts.length ? courts : ['Court 4', 'Court 5', 'Court 6', 'Court 7'];
