@@ -253,6 +253,10 @@ async function loadTeamMembers() {
                         <div><strong>${escapeHtml(user.username)}${isSelf ? '（你）' : ''}</strong><small>${user.last_login_at ? `最近登入 ${escapeHtml(String(user.last_login_at).slice(0, 10))}` : '尚未登入過'}</small></div>
                     </div>
                     <div class="member-row__actions">
+                        <select onchange="changeMemberType(${Number(user.id)}, this.value)" aria-label="隊員身分">
+                            <option value="active" ${user.member_type !== 'retired' ? 'selected' : ''}>現役</option>
+                            <option value="retired" ${user.member_type === 'retired' ? 'selected' : ''}>退休</option>
+                        </select>
                         <select onchange="changeUserRole(${Number(user.id)}, this.value)" aria-label="角色">
                             <option value="member" ${isMember}>隊員</option>
                             <option value="captain" ${isCaptain}>隊長</option>
@@ -267,6 +271,17 @@ async function loadTeamMembers() {
         
     } catch (error) {
         container.innerHTML = '<p style="text-align:center; color:var(--danger-color);">名單載入失敗。</p>';
+    }
+}
+
+async function changeMemberType(userId, memberType) {
+    try {
+        await apiJson('/api/update_member_type', { method: 'POST', body: { user_id: userId, member_type: memberType } });
+        showToast(memberType === 'retired' ? '已設為退休隊員。' : '已設為現役隊員。', 'success');
+        if (userId === AppSession.user?.id) AppSession.user.member_type = memberType;
+    } catch (error) {
+        showToast(error.message || '更新失敗。', 'error');
+        loadTeamMembers();
     }
 }
 

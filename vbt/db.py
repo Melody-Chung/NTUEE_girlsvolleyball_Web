@@ -98,6 +98,27 @@ CREATE TABLE IF NOT EXISTS audit_log (
     ip TEXT,
     created_at TEXT DEFAULT CURRENT_TIMESTAMP
 );
+CREATE TABLE IF NOT EXISTS attendance (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT NOT NULL,
+    date TEXT NOT NULL,
+    slot_key TEXT NOT NULL,
+    status TEXT NOT NULL,
+    reason TEXT NOT NULL DEFAULT '',
+    private INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(username, date, slot_key)
+);
+CREATE TABLE IF NOT EXISTS board_posts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT NOT NULL,
+    body TEXT NOT NULL,
+    parent_id INTEGER,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_attendance_date ON attendance(date);
+CREATE INDEX IF NOT EXISTS idx_board_parent ON board_posts(parent_id, id);
 CREATE INDEX IF NOT EXISTS idx_videos_section ON videos(section_id);
 CREATE INDEX IF NOT EXISTS idx_job_runs_job ON job_runs(job, id);
 """
@@ -106,6 +127,7 @@ CREATE INDEX IF NOT EXISTS idx_job_runs_job ON job_runs(job, id);
 MIGRATIONS = [
     ("users", "created_at", "TEXT"),
     ("users", "last_login_at", "TEXT"),
+    ("users", "member_type", "TEXT NOT NULL DEFAULT 'active'"),
 ]
 
 _IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")

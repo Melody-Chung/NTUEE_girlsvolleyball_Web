@@ -604,26 +604,29 @@ function transformCourtData(rawData) {
     return Object.values(grouped).sort((a, b) => a.date.localeCompare(b.date));
 }
 
+// Fetch one month of court results into courtStatusCache (no rendering). Used by the schedule page
+// and by the member home panel ("有場沒場").
+async function loadCourtMonthRows(monthId, options = {}) {
+    if (!options.force && courtStatusCache[monthId]) return getCourtRowsForMonth(monthId, false);
+    const response = await fetch(`/api/court_status/${monthId}`);
+    const responseData = await response.json();
+    let rawData = responseData.drawresult || responseData.data || responseData;
+
+    if (rawData.content && typeof rawData.content === 'string') {
+        try { rawData = JSON.parse(rawData.content); } catch (e) {}
+    } else if (typeof rawData === 'string') {
+        try { rawData = JSON.parse(rawData); } catch (e) {}
+    }
+
+    const formattedData = transformCourtData(rawData);
+    const completedData = buildCourtCalendarRowsWithWeekdays(monthId, formattedData, getDefaultCourtWeekdays());
+    setCourtCache(monthId, completedData);
+    return getCourtRowsForMonth(monthId, false);
+}
+
 async function fetchAndDisplayCourt(monthId, elementId) {
     try {
-        const response = await fetch(`/api/court_status/${monthId}`);
-        const responseData = await response.json();
-        let rawData = responseData.drawresult || responseData.data || responseData;
-
-        if (rawData.content && typeof rawData.content === 'string') {
-            try { rawData = JSON.parse(rawData.content); } catch (e) {}
-        } else if (typeof rawData === 'string') {
-            try { rawData = JSON.parse(rawData); } catch (e) {}
-        }
-
-        const formattedData = transformCourtData(rawData);
-        console.log(`[court_status] ${monthId}`, {
-            rawCount: Array.isArray(rawData) ? rawData.length : 0,
-            formattedCount: formattedData.length,
-            sample: formattedData.slice(0, 3)
-        });
-        const completedData = buildCourtCalendarRowsWithWeekdays(monthId, formattedData, getDefaultCourtWeekdays());
-        setCourtCache(monthId, completedData);
+        await loadCourtMonthRows(monthId, { force: true });
         renderCourtTable(monthId, elementId);
     } catch (error) {
         console.error(`Failed to load court status for ${monthId}`, error);

@@ -49,7 +49,8 @@ def ensure_bootstrap_admin():
 def user_payload(user):
     if not user:
         return None
-    return {"id": user["id"], "username": user["username"], "role": user["role"]}
+    return {"id": user["id"], "username": user["username"], "role": user["role"],
+            "member_type": user.get("member_type") or "active"}
 
 
 @bp.route("/api/me", methods=["GET"])
@@ -175,7 +176,7 @@ def team_members():
     filters = [("eq", "status", "approved")]
     if config.BOOTSTRAP_ADMIN_USERNAME:
         filters.append(("neq", "username", config.BOOTSTRAP_ADMIN_USERNAME))
-    rows = db.select("users", "id, username, role, last_login_at", filters, order_by="username")
+    rows = db.select("users", "id, username, role, member_type, last_login_at", filters, order_by="username")
     return jsonify(rows)
 
 
@@ -195,6 +196,18 @@ def update_role():
         return jsonify({"error": "至少需要保留一位隊長。"}), 400
     db.update("users", {"role": new_role}, [("eq", "id", user_id)])
     audit("update_role", f"{user_id}->{new_role}")
+    return jsonify({"status": "success"})
+
+
+@bp.route("/api/update_member_type", methods=["POST"])
+@captain_required
+def update_member_type():
+    data = request.json or {}
+    user_id, member_type = data.get("user_id"), data.get("member_type")
+    if not user_id or member_type not in {"active", "retired"}:
+        return jsonify({"error": "Invalid data."}), 400
+    db.update("users", {"member_type": member_type}, [("eq", "id", user_id)])
+    audit("update_member_type", f"{user_id}->{member_type}")
     return jsonify({"status": "success"})
 
 

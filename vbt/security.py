@@ -37,7 +37,7 @@ def load_current_user():
     user_id = session.get("uid")
     if not user_id:
         return
-    row = db.select_one("users", "id, username, role, status", [("eq", "id", user_id)])
+    row = db.select_one("users", "id, username, role, status, member_type", [("eq", "id", user_id)])
     # Session is revoked as soon as the account is removed, rejected or its
     # password changes (pw_stamp mismatch).
     if not row or row["status"] != "approved" or session.get("pw") != password_stamp(user_id):
