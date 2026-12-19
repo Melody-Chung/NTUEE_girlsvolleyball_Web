@@ -1283,7 +1283,7 @@ function renderStrategyPoolMatrix(candidatePools, tabKey) {
                     ? '<div class="strategy-fallback-note">無歷史・模型推估</div>'
                     : '';
                 html += `
-                    <td>
+                    <td class="${recommendedTickets > 0 ? 'strategy-cell--active' : 'strategy-cell--idle'}">
                         <div class="strategy-pool-cell">
                             ${renderStrategyMetricChip('競爭', `約 ${pool.posterior_mean_base_tickets}`, 'base')}
                             ${renderStrategyRecommendedEditor(pool, tabKey)}

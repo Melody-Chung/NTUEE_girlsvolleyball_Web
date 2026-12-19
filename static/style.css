@@ -673,7 +673,7 @@ body.dragging-menu-item {
 }
 
 .dropdown-item:hover {
-    background: #f5f9fc;
+    background: #faf9f6;
     transform: translateY(-1px);
 }
 
@@ -688,7 +688,7 @@ body.dragging-menu-item {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    background: linear-gradient(180deg, #edf4fb 0%, #e3edf7 100%);
+    background: linear-gradient(180deg, #ece8e1 0%, #ece8e1 100%);
     color: #294155;
     font-size: 0.95rem;
     flex-shrink: 0;
@@ -1377,7 +1377,7 @@ select:focus, input:focus {
 .menu-inline-field input,
 .menu-inline-field select {
     padding: 10px 12px;
-    border: 1px solid #d7e0e7;
+    border: 1px solid #dcd6cc;
     border-radius: 10px;
     background: #fff;
     color: #22313f;
@@ -1397,9 +1397,9 @@ select:focus, input:focus {
 
 .menu-filter-group {
     padding: 16px 18px;
-    border: 1px solid #e1e8ef;
+    border: 1px solid #dcd6cc;
     border-radius: 16px;
-    background: linear-gradient(180deg, #fbfdff 0%, #f6f9fc 100%);
+    background: linear-gradient(180deg, #faf9f6 0%, #faf9f6 100%);
 }
 
 .menu-filter-group .checkbox-grid {
@@ -1418,18 +1418,18 @@ select:focus, input:focus {
 .menu-empty-state {
     margin-top: 18px;
     padding: 18px 20px;
-    border: 1px dashed #d7e0e7;
+    border: 1px dashed #dcd6cc;
     border-radius: 16px;
-    background: #f8fbfd;
+    background: #faf9f6;
     color: #607181;
 }
 
 .menu-result-summary {
     margin-top: 18px;
     padding: 18px 20px;
-    border: 1px solid #dfe7ee;
+    border: 1px solid #dcd6cc;
     border-radius: 18px;
-    background: linear-gradient(135deg, #f6fbff 0%, #eef5fb 100%);
+    background: linear-gradient(135deg, #faf9f6 0%, #ece8e1 100%);
 }
 
 .menu-result-summary__eyebrow,
@@ -1461,7 +1461,7 @@ select:focus, input:focus {
 
 .menu-result-card {
     padding: 18px 20px;
-    border: 1px solid #d9e3eb;
+    border: 1px solid #dcd6cc;
     border-radius: 18px;
     background: #fff;
     box-shadow: 0 10px 22px rgba(32, 52, 68, 0.05);
@@ -1487,8 +1487,8 @@ select:focus, input:focus {
     align-items: center;
     padding: 6px 10px;
     border-radius: 999px;
-    background: #eef4f9;
-    border: 1px solid #d6e0e8;
+    background: #ece8e1;
+    border: 1px solid #dcd6cc;
     color: #4a6174;
     font-size: 0.82rem;
     font-weight: 700;
@@ -1523,9 +1523,9 @@ select:focus, input:focus {
     justify-content: space-between;
     align-items: center;
     padding: 14px 16px;
-    border: 1px solid #d9e3eb;
+    border: 1px solid #dcd6cc;
     border-radius: 16px;
-    background: linear-gradient(180deg, #fbfdff 0%, #f4f8fb 100%);
+    background: linear-gradient(180deg, #faf9f6 0%, #faf9f6 100%);
     color: #233647;
     font-size: 1rem;
     font-weight: 800;
@@ -1539,9 +1539,9 @@ select:focus, input:focus {
 .menu-import-panel {
     margin-bottom: 18px;
     padding: 16px 18px;
-    border: 1px solid #d9e3eb;
+    border: 1px solid #dcd6cc;
     border-radius: 16px;
-    background: linear-gradient(180deg, #f9fcff 0%, #f3f8fc 100%);
+    background: linear-gradient(180deg, #faf9f6 0%, #faf9f6 100%);
     display: grid;
     gap: 12px;
 }
@@ -1630,7 +1630,7 @@ select:focus, input:focus {
 .menu-editor-item {
     width: 100%;
     text-align: left;
-    border: 1px solid #d9e3eb;
+    border: 1px solid #dcd6cc;
     border-radius: 14px;
     background: #fff;
     padding: 12px 14px;
@@ -1653,7 +1653,7 @@ select:focus, input:focus {
 
 .menu-editor-item.active {
     border-color: var(--interactive-color);
-    background: #f3f9fe;
+    background: #faf9f6;
     box-shadow: 0 6px 14px var(--interactive-soft);
 }
 
@@ -1882,10 +1882,10 @@ select:focus, input:focus {
     display: inline-flex;
     align-items: center;
     gap: 8px;
-    border: 1px solid #d6e2eb;
+    border: 1px solid #dcd6cc;
     border-radius: 999px;
     padding: 7px 12px;
-    background: #f6fbff;
+    background: #faf9f6;
     color: #365268;
     cursor: pointer;
 }
@@ -1898,9 +1898,9 @@ select:focus, input:focus {
 .menu-builder-toggle {
     width: 40px;
     height: 40px;
-    border: 1px solid #d5e0e8;
+    border: 1px solid #dcd6cc;
     border-radius: 12px;
-    background: linear-gradient(180deg, #fbfdff 0%, #f1f6fb 100%);
+    background: linear-gradient(180deg, #faf9f6 0%, #faf9f6 100%);
     color: #365268;
     display: inline-flex;
     align-items: center;
@@ -1980,7 +1980,7 @@ select:focus, input:focus {
     border: 1.5px solid #9fb8cd;
     border-radius: 18px;
     padding: 10px;
-    background: #eef5fb;
+    background: #ece8e1;
     gap: 8px;
     position: relative;
     z-index: 1;
@@ -2028,7 +2028,7 @@ select:focus, input:focus {
     align-items: center;
     gap: 10px;
     padding: 12px 14px;
-    border: 1px solid #d8e2ea;
+    border: 1px solid #dcd6cc;
     border-radius: 14px;
     background: #fff;
 }
@@ -2051,7 +2051,7 @@ select:focus, input:focus {
     border: 1.5px dashed #a9c0d4;
     border-radius: 16px;
     padding: 8px;
-    background: #f3f8fc;
+    background: #faf9f6;
     min-height: 96px;
     max-height: 24vh;
     overflow-y: auto;
@@ -2074,7 +2074,7 @@ select:focus, input:focus {
 
 .menu-manual-add input {
     padding: 9px 12px;
-    border: 1px solid #d7e0e7;
+    border: 1px solid #dcd6cc;
     border-radius: 10px;
     min-width: 0;
 }
@@ -2167,8 +2167,8 @@ select:focus, input:focus {
     display: inline-flex;
     padding: 5px 9px;
     border-radius: 999px;
-    background: #eef4f9;
-    border: 1px solid #d6e0e8;
+    background: #ece8e1;
+    border: 1px solid #dcd6cc;
     color: #4a6174;
     font-size: 0.78rem;
     font-weight: 700;
@@ -2414,7 +2414,7 @@ select:focus, input:focus {
 
 .video-preview {
     height: 180px;
-    background: #dfe6e9;
+    background: #dcd6cc;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -2513,9 +2513,9 @@ select:focus, input:focus {
 .video-frame-dashboard__field input[type="file"] {
     width: 100%;
     padding: 10px 12px;
-    border: 1.5px dashed #cfd9e2;
+    border: 1.5px dashed #dcd6cc;
     border-radius: 12px;
-    background: #f8fbfd;
+    background: #faf9f6;
     color: #425666;
 }
 
@@ -2531,9 +2531,9 @@ select:focus, input:focus {
     width: var(--frame-analysis-viewer-width, 100%);
     max-width: 100%;
     margin: 0 auto;
-    border: 1px solid #d9e3eb;
+    border: 1px solid #dcd6cc;
     border-radius: 18px;
-    background: linear-gradient(180deg, #fbfdff 0%, #f4f8fb 100%);
+    background: linear-gradient(180deg, #faf9f6 0%, #faf9f6 100%);
     overflow: hidden;
     aspect-ratio: 16 / 9;
 }
@@ -2558,7 +2558,7 @@ select:focus, input:focus {
     text-align: center;
     color: #708292;
     font-weight: 700;
-    background: linear-gradient(135deg, #f8fbfe 0%, #eef4f9 100%);
+    background: linear-gradient(135deg, #faf9f6 0%, #ece8e1 100%);
 }
 
 .video-frame-dashboard__video,
@@ -2691,7 +2691,7 @@ select:focus, input:focus {
     width: 100%;
     min-height: 120px;
     padding: 14px 16px;
-    border: 1.5px solid #d7e0e7;
+    border: 1.5px solid #dcd6cc;
     border-radius: 14px;
     background: #fbfdfe;
     color: #253645;
@@ -2767,7 +2767,7 @@ html[data-theme-mode="dark"] .frame-analysis-notes-field span {
 .video-control-input {
     width: 100%;
     padding: 12px 14px;
-    border: 1.5px solid #dbe4ec;
+    border: 1.5px solid #dcd6cc;
     border-radius: 12px;
     font-size: 0.95rem;
     background: #fff;
@@ -2822,7 +2822,7 @@ html[data-theme-mode="dark"] .frame-analysis-notes-field span {
 .video-section-card {
     background: #fff;
     border-radius: 18px;
-    border: 1px solid #dde5ec;
+    border: 1px solid #dcd6cc;
     box-shadow: var(--shadow);
     overflow: hidden;
     position: relative;
@@ -2834,7 +2834,7 @@ html[data-theme-mode="dark"] .frame-analysis-notes-field span {
     justify-content: space-between;
     gap: 16px;
     padding: 18px 22px;
-    border-bottom: 1px solid #edf2f6;
+    border-bottom: 1px solid #ece8e1;
 }
 
 .video-section-card__title {
@@ -2857,8 +2857,8 @@ html[data-theme-mode="dark"] .frame-analysis-notes-field span {
     gap: 8px;
     padding: 8px 12px;
     border-radius: 999px;
-    border: 1px solid #d8e2ea;
-    background: #f8fbfd;
+    border: 1px solid #dcd6cc;
+    background: #faf9f6;
     color: #466073;
     cursor: pointer;
     font-weight: 700;
@@ -2896,16 +2896,16 @@ html[data-theme-mode="dark"] .frame-analysis-notes-field span {
     justify-content: center;
     width: 36px;
     height: 36px;
-    border: 1px solid #d8e2ea;
+    border: 1px solid #dcd6cc;
     border-radius: 10px;
-    background: #f8fbfd;
+    background: #faf9f6;
     color: #556f81;
     cursor: pointer;
     transition: all 0.2s ease;
 }
 
 .video-section-card__icon-btn:hover {
-    background: #eaf2f7;
+    background: #ece8e1;
     color: #243746;
 }
 
@@ -2915,9 +2915,9 @@ html[data-theme-mode="dark"] .frame-analysis-notes-field span {
     justify-content: center;
     width: 34px;
     height: 34px;
-    border: 1px solid #d8e2ea;
+    border: 1px solid #dcd6cc;
     border-radius: 10px;
-    background: #f8fbfd;
+    background: #faf9f6;
     color: #5b7385;
     cursor: grab;
     flex: 0 0 auto;
@@ -2957,7 +2957,7 @@ html[data-theme-mode="dark"] .frame-analysis-notes-field span {
     align-items: center;
     padding: 8px 12px;
     border-radius: 999px;
-    background: #eef5f9;
+    background: #ece8e1;
     color: #4f6779;
     font-size: 0.8rem;
     font-weight: 700;
@@ -2966,7 +2966,7 @@ html[data-theme-mode="dark"] .frame-analysis-notes-field span {
 
 .video-section-card__delete {
     border: none;
-    background: #eef3f7;
+    background: #ece8e1;
     color: #556a7c;
     border-radius: 999px;
     padding: 8px 14px;
@@ -2975,7 +2975,7 @@ html[data-theme-mode="dark"] .frame-analysis-notes-field span {
 }
 
 .video-section-card__delete:hover {
-    background: #e0e8ef;
+    background: #dcd6cc;
     color: #243746;
 }
 
@@ -3085,7 +3085,7 @@ html[data-theme-mode="dark"] .frame-analysis-notes-field span {
 }
 
 .video-note-row {
-    border: 1px solid #dde6ed;
+    border: 1px solid #dcd6cc;
     border-radius: 16px;
     padding: 16px;
     background: #fbfdfe;
@@ -3104,7 +3104,7 @@ html[data-theme-mode="dark"] .frame-analysis-notes-field span {
 .video-note-row textarea {
     width: 100%;
     padding: 10px 12px;
-    border: 1px solid #d7e0e7;
+    border: 1px solid #dcd6cc;
     border-radius: 10px;
     font-size: 0.92rem;
     background: #fff;
@@ -3117,7 +3117,7 @@ html[data-theme-mode="dark"] .frame-analysis-notes-field span {
 
 .video-note-row__remove {
     border: none;
-    background: #eef3f7;
+    background: #ece8e1;
     color: #556a7c;
     border-radius: 999px;
     padding: 8px 12px;
@@ -3289,9 +3289,9 @@ body:not(.role-captain) .captain-only { display: none !important; }
 
 /* 自訂「選擇檔案」按鈕的樣式 */
 .secondary-btn-sm {
-    background: #f1f3f5;
+    background: #faf9f6;
     color: var(--primary-color);
-    border: 1px solid #dee2e6;
+    border: 1px solid #dcd6cc;
     padding: 4px 12px;
     border-radius: 6px;
     font-weight: 600;
@@ -3304,8 +3304,8 @@ body:not(.role-captain) .captain-only { display: none !important; }
 }
 
 .secondary-btn-sm:hover {
-    background: #e9ecef;
-    border-color: #ced4da;
+    background: #ece8e1;
+    border-color: #dcd6cc;
 }
 
 .file-status {
@@ -3666,10 +3666,10 @@ html, body, .app-container {
 }
 
 .showcase-crop-modal__stage-wrap {
-    border: 1px solid #d7e0e7;
+    border: 1px solid #dcd6cc;
     border-radius: 18px;
     overflow: hidden;
-    background: linear-gradient(180deg, #edf3f8 0%, #e6edf4 100%);
+    background: linear-gradient(180deg, #ece8e1 0%, #ece8e1 100%);
 }
 
 .showcase-crop-stage {
@@ -3744,9 +3744,9 @@ html, body, .app-container {
 .showcase-crop-nudge__btn {
     width: 36px;
     height: 36px;
-    border: 1px solid #d6dde5;
+    border: 1px solid #dcd6cc;
     border-radius: 10px;
-    background: #f7f9fb;
+    background: #faf9f6;
     color: #334454;
     font-size: 1rem;
     font-weight: 700;
@@ -3754,7 +3754,7 @@ html, body, .app-container {
 }
 
 .showcase-crop-nudge__btn:hover {
-    background: #eef3f7;
+    background: #ece8e1;
 }
 
 .showcase-crop-nudge__btn--up {
@@ -3816,16 +3816,16 @@ html, body, .app-container {
 
     /* 🌟 終極解法：把外層的 2px 深色邊框寫在這裡，並拔掉 padding！ */
     padding: 0; 
-    border: 1px solid #d1d8e0;
+    border: 1px solid #dcd6cc;
     overflow: hidden; /* 確保裡面的表格不會凸出圓角邊框 */
 }
 
 .court-history-manager {
     margin-bottom: 20px;
     padding: 14px 16px;
-    border: 1px solid #d9e2ea;
+    border: 1px solid #dcd6cc;
     border-radius: 14px;
-    background: #f8fbfd;
+    background: #faf9f6;
 }
 
 .court-history-manager__header {
@@ -3855,7 +3855,7 @@ html, body, .app-container {
     gap: 10px;
     padding: 8px 10px 8px 14px;
     border-radius: 999px;
-    border: 1px solid #d5dee7;
+    border: 1px solid #dcd6cc;
     background: #ffffff;
     color: #32485a;
     box-shadow: 0 1px 2px rgba(44, 62, 80, 0.06);
@@ -3867,7 +3867,7 @@ html, body, .app-container {
 
 .court-history-chip button {
     border: none;
-    background: #eef3f7;
+    background: #ece8e1;
     color: #5b6f81;
     border-radius: 999px;
     padding: 5px 10px;
@@ -3877,7 +3877,7 @@ html, body, .app-container {
 }
 
 .court-history-chip button:hover {
-    background: #e1e9f0;
+    background: #dcd6cc;
     color: #223748;
 }
 
@@ -3983,9 +3983,9 @@ html, body, .app-container {
     display: grid;
     gap: 12px;
     padding: 16px 18px;
-    border: 1px solid #d9e4ec;
+    border: 1px solid #dcd6cc;
     border-radius: 24px;
-    background: linear-gradient(180deg, #fcfdff 0%, #f6faff 100%);
+    background: linear-gradient(180deg, #fcfdff 0%, #faf9f6 100%);
     box-shadow: 0 10px 24px rgba(38, 63, 87, 0.06);
 }
 
@@ -4002,7 +4002,7 @@ html, body, .app-container {
     min-height: 42px;
     width: 100%;
     padding: 8px 18px;
-    border: 1px solid #d6dde5;
+    border: 1px solid #dcd6cc;
     border-radius: 999px;
     background: #ffffff;
     color: #2c3e50;
@@ -4025,8 +4025,8 @@ html, body, .app-container {
     gap: 8px;
     padding: 7px 12px;
     border-radius: 999px;
-    border: 1px solid #d6e2eb;
-    background: #f6fbff;
+    border: 1px solid #dcd6cc;
+    background: #faf9f6;
     color: #365268;
     font-size: 0.88rem;
     font-weight: 700;
@@ -4111,9 +4111,9 @@ html, body, .app-container {
     align-items: center;
     gap: 6px;
     padding: 7px 12px;
-    border: 1px solid #d6dde5;
+    border: 1px solid #dcd6cc;
     border-radius: 999px;
-    background: #f8fafc;
+    background: #faf9f6;
     color: #34495e;
     cursor: pointer;
     user-select: none;
@@ -4280,7 +4280,7 @@ html, body, .app-container {
 .court-btn--ghost {
     background: #ffffff;
     color: #486071;
-    border: 1px solid #d4dde5;
+    border: 1px solid #dcd6cc;
     box-shadow: none;
 }
 
@@ -4334,7 +4334,7 @@ html, body, .app-container {
 .strategy-range-controls input,
 .strategy-weight-controls input {
     padding: 9px 10px;
-    border: 1px solid #d6dde5;
+    border: 1px solid #dcd6cc;
     border-radius: 10px;
     min-width: 140px;
 }
@@ -4390,7 +4390,7 @@ html, body, .app-container {
 
 .strategy-date-manager__field input {
     padding: 9px 10px;
-    border: 1px solid #d6dde5;
+    border: 1px solid #dcd6cc;
     border-radius: 10px;
     min-width: 160px;
 }
@@ -4403,9 +4403,9 @@ html, body, .app-container {
 
 .strategy-date-manager__list {
     padding: 12px 14px;
-    border: 1px solid #d9e2ea;
+    border: 1px solid #dcd6cc;
     border-radius: 14px;
-    background: #f8fbfd;
+    background: #faf9f6;
 }
 
 .strategy-date-manager__title {
@@ -4428,7 +4428,7 @@ html, body, .app-container {
     gap: 8px;
     padding: 6px 10px;
     border-radius: 999px;
-    border: 1px solid #d5dee7;
+    border: 1px solid #dcd6cc;
     background: #ffffff;
     color: #32485a;
     font-size: 0.82rem;
@@ -4474,9 +4474,9 @@ html, body, .app-container {
     align-items: center;
     gap: 12px;
     padding: 10px 14px;
-    border: 1px solid #d6dde5;
+    border: 1px solid #dcd6cc;
     border-radius: 12px;
-    background: #f8fafc;
+    background: #faf9f6;
     color: #334454;
 }
 
@@ -4499,7 +4499,7 @@ html, body, .app-container {
     gap: 12px;
     padding: 8px 10px;
     border-radius: 10px;
-    background: #f8fafc;
+    background: #faf9f6;
     font-size: 0.95rem;
 }
 
@@ -4598,7 +4598,7 @@ html, body, .app-container {
 .lottery-edit-row select {
     width: 100%;
     padding: 6px 8px;
-    border: 1px solid #d6dde5;
+    border: 1px solid #dcd6cc;
     border-radius: 8px;
     text-align: center;
 }
@@ -4645,8 +4645,8 @@ html, body, .app-container {
     margin-bottom: 14px;
     padding: 10px 14px;
     border-radius: 12px;
-    background: #f4f8fb;
-    border: 1px solid #d8e4ec;
+    background: #faf9f6;
+    border: 1px solid #dcd6cc;
     color: #415463;
     font-size: 0.92rem;
     font-weight: 600;
@@ -4688,7 +4688,7 @@ html, body, .app-container {
     align-items: center;
     padding: 8px 12px;
     border-radius: 12px;
-    background: #edf4fb;
+    background: #ece8e1;
     color: #1f5f8b;
     font-size: 1rem;
     font-weight: 800;
@@ -4701,8 +4701,8 @@ html, body, .app-container {
     justify-content: center;
     padding: 8px 12px;
     border-radius: 999px;
-    background: #f3f7f9;
-    border: 1px solid #d7e0e7;
+    background: #faf9f6;
+    border: 1px solid #dcd6cc;
     color: #435565;
     font-size: 0.92rem;
     font-weight: 700;
@@ -4723,10 +4723,10 @@ html, body, .app-container {
     align-items: center;
     gap: 12px;
     padding: 12px 14px;
-    border: 1px solid #dce5ec;
+    border: 1px solid #dcd6cc;
     border-left: 6px solid #9fb3c8;
     border-radius: 14px;
-    background: linear-gradient(135deg, #fcfdff 0%, #f4f8fb 100%);
+    background: linear-gradient(135deg, #fcfdff 0%, #faf9f6 100%);
     box-shadow: 0 6px 16px rgba(52, 73, 94, 0.06);
 }
 
@@ -4847,24 +4847,24 @@ html, body, .app-container {
     font-weight: 700;
     border: 1px solid rgba(77, 102, 124, 0.14);
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5);
-    background: #f3f6f9;
+    background: #faf9f6;
     color: #314454;
 }
 
 .strategy-bid--level-1 {
-    background: #f3f6f9;
+    background: #faf9f6;
     border-color: rgba(77, 102, 124, 0.16);
     color: #5c7082;
 }
 
 .strategy-bid--level-2 {
-    background: #e6edf3;
+    background: #ece8e1;
     border-color: rgba(77, 102, 124, 0.2);
     color: #53697c;
 }
 
 .strategy-bid--level-3 {
-    background: #d8e4ee;
+    background: #dcd6cc;
     border-color: rgba(77, 102, 124, 0.24);
     color: #476074;
 }
@@ -4908,7 +4908,7 @@ html, body, .app-container {
 }
 
 .strategy-split-stack .strategy-split-half + .strategy-split-half {
-    border-top: 1px solid #e4ebf1;
+    border-top: 1px solid #ece8e1;
     background: transparent;
 }
 
