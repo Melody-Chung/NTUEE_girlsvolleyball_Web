@@ -1,0 +1,22 @@
+<nav class="sidebar" aria-label="主選單">
+    <div class="sidebar-brand">
+        <span class="sidebar-brand__logo"><i class="fas fa-volleyball-ball"></i></span>
+        <span class="sidebar-brand__name" data-team-name>{{ app_config.team.name }}</span>
+    </div>
+    <ul class="menu-list">
+        <li data-section="home" onclick="showSection('home')" class="active"><i class="fas fa-home"></i><span>首頁總覽</span></li>
+        <li data-section="schedule" onclick="showSection('schedule')"><i class="fas fa-calendar-alt"></i><span>場地狀態</span></li>
+        <li data-section="matches" onclick="showSection('matches')" class="auth-only"><i class="fas fa-clipboard-list"></i><span>比賽記錄</span></li>
+        <li data-section="strategy" onclick="showSection('strategy')" class="captain-only auth-only"><i class="fas fa-dice"></i><span>投籤、機率與策略</span></li>
+        <li data-section="menu" onclick="showSection('menu')" class="auth-only"><i class="fas fa-dumbbell"></i><span>訓練菜單</span></li>
+        <li data-section="videos" onclick="showSection('videos')" class="auth-only"><i class="fas fa-film"></i><span>影片與動作分析</span></li>
+        <li data-section="team-data" onclick="showSection('team-data')" class="auth-only"><i class="fas fa-folder-open"></i><span>球隊資料</span></li>
+        <li data-section="approval" onclick="showSection('approval')" class="captain-only auth-only"><i class="fas fa-user-check"></i><span>帳號審核</span></li>
+        <li data-section="settings" onclick="showSection('settings')" class="captain-only auth-only"><i class="fas fa-cog"></i><span>系統設定</span></li>
+    </ul>
+    <div class="sidebar-tools" id="sidebar-tools">
+        <button type="button" class="sidebar-pin-btn sidebar-pin-btn--sidebar" id="sidebar-pin-btn-sidebar" onclick="toggleSidebarPin()" aria-pressed="false" title="釘選側邊欄"><i class="fas fa-thumbtack"></i></button>
+        <button type="button" class="sidebar-pin-btn sidebar-theme-btn" id="sidebar-theme-btn" onclick="toggleThemeMode()" aria-pressed="false" title="切換黑夜模式"><i class="fas fa-moon"></i></button>
+    </div>
+</nav>
+<div class="sidebar-backdrop" id="sidebar-backdrop"></div>

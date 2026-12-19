@@ -1,0 +1,616 @@
+// ==========================================
+// 系統設定 (captains only)
+// ==========================================
+
+const settingsState = {
+    loaded: false,
+    tab: sessionStorage.getItem('vbt_settings_tab') || 'team',
+    config: null,
+    secrets: { ntu_passwords: {}, fb_page_token: false },
+    schedule: {},
+    recentRuns: [],
+    dirty: false,
+};
+
+const SETTINGS_TABS = [
+    { key: 'team', label: '球隊資訊' },
+    { key: 'venue', label: '場地與投籤' },
+    { key: 'accounts', label: '台大場租帳號' },
+    { key: 'automation', label: '自動化' },
+    { key: 'facebook', label: 'Facebook' },
+    { key: 'security', label: '安全' },
+];
+
+const WEEKDAY_LABELS = ['一', '二', '三', '四', '五', '六', '日'];
+
+function settingsValue(path) {
+    return path.split('.').reduce((obj, key) => (obj == null ? undefined : obj[key]), settingsState.config);
+}
+
+function setSettingsValue(path, value) {
+    const keys = path.split('.');
+    let target = settingsState.config;
+    keys.slice(0, -1).forEach((key) => { target = target[key]; });
+    target[keys[keys.length - 1]] = value;
+    markSettingsDirty();
+}
+
+function markSettingsDirty() {
+    settingsState.dirty = true;
+    const bar = document.getElementById('settings-savebar');
+    if (bar) bar.classList.add('is-dirty');
+}
+
+async function loadSettingsPage(force = false) {
+    const root = document.getElementById('settings-root');
+    if (!root) return;
+    if (!isCaptainRole()) {
+        root.innerHTML = '<p class="panel-placeholder">只有隊長可以修改系統設定。</p>';
+        return;
+    }
+    if (settingsState.loaded && !force) {
+        renderSettingsPage();
+        return;
+    }
+    root.innerHTML = '<p class="panel-placeholder">設定載入中...</p>';
+    try {
+        const data = await apiJson('/api/settings');
+        applySettingsPayload(data);
+        settingsState.loaded = true;
+        renderSettingsPage();
+    } catch (error) {
+        root.innerHTML = `<p class="panel-placeholder panel-placeholder--error">${escapeHtml(error.message || '設定載入失敗')}</p>`;
+    }
+}
+
+function applySettingsPayload(data) {
+    settingsState.config = data.config;
+    settingsState.secrets = data.secrets || settingsState.secrets;
+    settingsState.schedule = data.schedule || {};
+    settingsState.recentRuns = data.recent_runs || [];
+    settingsState.dirty = false;
+}
+
+function switchSettingsTab(key) {
+    settingsState.tab = key;
+    sessionStorage.setItem('vbt_settings_tab', key);
+    renderSettingsPage();
+}
+
+function renderSettingsPage() {
+    const root = document.getElementById('settings-root');
+    if (!root || !settingsState.config) return;
+    const tabs = SETTINGS_TABS.map((tab) => `
+        <button type="button" class="settings-tab${settingsState.tab === tab.key ? ' active' : ''}" onclick="switchSettingsTab('${tab.key}')">${tab.label}</button>
+    `).join('');
+    const renderers = {
+        team: renderTeamSettings,
+        venue: renderVenueSettings,
+        accounts: renderAccountSettings,
+        automation: renderAutomationSettings,
+        facebook: renderFacebookSettings,
+        security: renderSecuritySettings,
+    };
+    const body = (renderers[settingsState.tab] || renderTeamSettings)();
+    root.innerHTML = `
+        <div class="settings-layout">
+            <nav class="settings-tabs" role="tablist">${tabs}</nav>
+            <div class="settings-body">${body}</div>
+        </div>
+        <div class="settings-savebar${settingsState.dirty ? ' is-dirty' : ''}" id="settings-savebar">
+            <span class="settings-savebar__hint">有尚未儲存的變更</span>
+            <button type="button" class="court-btn court-btn--ghost" onclick="loadSettingsPage(true)">放棄變更</button>
+            <button type="button" class="court-btn court-btn--primary" onclick="saveSettings(this)">儲存設定</button>
+        </div>
+    `;
+    root.querySelectorAll('[data-path]').forEach((input) => {
+        const eventName = input.type === 'checkbox' || input.tagName === 'SELECT' ? 'change' : 'input';
+        input.addEventListener(eventName, () => {
+            let value = input.type === 'checkbox' ? input.checked : input.value;
+            if (input.dataset.type === 'int') value = Number.parseInt(value, 10) || 0;
+            if (input.dataset.type === 'float') value = Number.parseFloat(value) || 0;
+            if (input.dataset.type === 'list') value = String(value).split(/[,，\n]/).map((item) => item.trim()).filter(Boolean);
+            setSettingsValue(input.dataset.path, value);
+        });
+    });
+}
+
+// --- small form helpers ---------------------------------------------------
+
+function field(label, inner, hint = '') {
+    return `<label class="settings-field"><span class="settings-field__label">${label}</span>${inner}${hint ? `<small class="settings-field__hint">${hint}</small>` : ''}</label>`;
+}
+
+function textInput(path, { placeholder = '', type = 'text', dataType = '' } = {}) {
+    const value = settingsValue(path);
+    const shown = Array.isArray(value) ? value.join(', ') : (value ?? '');
+    return `<input type="${type}" data-path="${path}" ${dataType ? `data-type="${dataType}"` : ''} value="${escapeHtml(String(shown))}" placeholder="${escapeHtml(placeholder)}">`;
+}
+
+function numberInput(path, min, max, step = 1) {
+    return `<input type="number" data-path="${path}" data-type="${step === 1 ? 'int' : 'float'}" min="${min}" max="${max}" step="${step}" value="${escapeHtml(String(settingsValue(path) ?? ''))}">`;
+}
+
+function toggleInput(path, label) {
+    return `<label class="settings-toggle"><input type="checkbox" data-path="${path}" ${settingsValue(path) ? 'checked' : ''}><span>${label}</span></label>`;
+}
+
+function card(title, content, description = '') {
+    return `<section class="settings-card"><header><h3>${title}</h3>${description ? `<p>${description}</p>` : ''}</header>${content}</section>`;
+}
+
+// --- tabs -------------------------------------------------------------------
+
+function renderTeamSettings() {
+    return [
+        card('基本資料', `
+            <div class="settings-grid">
+                ${field('球隊名稱', textInput('team.name', { placeholder: '例如：台大電機女排' }))}
+                ${field('簡稱', textInput('team.short_name', { placeholder: '顯示在手機版標題' }))}
+                ${field('運動', textInput('team.sport', { placeholder: '排球' }))}
+                ${field('主題色', `<input type="color" data-path="team.accent_color" value="${escapeHtml(settingsValue('team.accent_color') || '#e8590c')}">`)}
+            </div>
+            ${field('頁尾版權文字', textInput('team.copyright', { placeholder: '© 2026 ...' }))}
+        `, '這些資料會顯示在網站標題、頁尾與 FB 貼文中。'),
+        card('聯絡人', `
+            <div class="settings-grid">
+                ${field('隊長名字', textInput('contacts.captain_name'))}
+                ${field('隊長連結', textInput('contacts.captain_link', { placeholder: 'https://instagram.com/...' }))}
+                ${field('副隊長名字', textInput('contacts.vice_name'))}
+                ${field('副隊長連結', textInput('contacts.vice_link'))}
+                ${field('IG 名稱', textInput('contacts.ig_text'))}
+                ${field('IG 連結', textInput('contacts.ig_link'))}
+                ${field('FB 社團名稱', textInput('contacts.fb_group_name'))}
+                ${field('FB 社團網址', textInput('contacts.fb_group_url', { placeholder: 'https://www.facebook.com/groups/...' }))}
+            </div>
+        `),
+    ].join('');
+}
+
+function renderVenueSettings() {
+    const venue = settingsState.config.venue;
+    const lottery = settingsState.config.lottery;
+    const venueRows = venue.venues.map((item, index) => `
+        <tr>
+            <td><input type="text" value="${escapeHtml(item.sn)}" onchange="updateVenueRow(${index}, 'sn', this.value)" inputmode="numeric"></td>
+            <td><input type="text" value="${escapeHtml(item.name)}" onchange="updateVenueRow(${index}, 'name', this.value)"></td>
+            <td class="center"><input type="checkbox" ${venue.lottery_courts.includes(item.name) ? 'checked' : ''} onchange="toggleLotteryCourt('${escapeHtml(item.name)}', this.checked)"></td>
+            <td><button type="button" class="icon-btn" title="刪除" onclick="removeVenueRow(${index})">✕</button></td>
+        </tr>
+    `).join('');
+    const slotRows = venue.slots.map((slot, index) => `
+        <tr>
+            <td>${escapeHtml(slot.key)}</td>
+            <td><input type="number" min="0" max="23" value="${slot.start_hour}" onchange="updateSlotRow(${index}, 'start_hour', this.value)"></td>
+            <td><input type="number" min="1" max="24" value="${slot.end_hour}" onchange="updateSlotRow(${index}, 'end_hour', this.value)"></td>
+            <td><button type="button" class="icon-btn" title="刪除" onclick="removeSlotRow(${index})">✕</button></td>
+        </tr>
+    `).join('');
+    const weekdays = WEEKDAY_LABELS.map((label, index) => `
+        <label class="chip-check"><input type="checkbox" ${lottery.practice_weekdays.includes(index) ? 'checked' : ''} onchange="togglePracticeWeekday(${index}, this.checked)"><span>週${label}</span></label>
+    `).join('');
+    return [
+        card('台大場地系統', `
+            <div class="settings-grid">
+                ${field('場地類別代碼 (K)', textInput('venue.category_k'), '排球場是 89，可在場地租借網址 ?K= 後面找到。')}
+                <div class="settings-field settings-field--action">
+                    <span class="settings-field__label">&nbsp;</span>
+                    <button type="button" class="court-btn" onclick="discoverVenues(this)">從場地系統讀取場地清單</button>
+                </div>
+            </div>
+            <table class="settings-table"><thead><tr><th>場地代碼 (SN)</th><th>名稱</th><th>投籤場地</th><th></th></tr></thead><tbody>${venueRows}</tbody></table>
+            <button type="button" class="link-btn" onclick="addVenueRow()">＋ 新增場地</button>
+        `, '勾選「投籤場地」的場地才會出現在投籤表與機率分析中。'),
+        card('練球時段', `
+            <table class="settings-table"><thead><tr><th>代號</th><th>開始（時）</th><th>結束（時）</th><th></th></tr></thead><tbody>${slotRows}</tbody></table>
+            <button type="button" class="link-btn" onclick="addSlotRow()">＋ 新增時段</button>
+            <div class="settings-field"><span class="settings-field__label">練球星期</span><div class="chip-row">${weekdays}</div>
+            <small class="settings-field__hint">每半學期換練球日時直接在這裡改；機率模型會自動用「本學期」與「長期」兩種統計。</small></div>
+        `),
+        card('投籤規則', `
+            <div class="settings-grid">
+                ${field('每個帳號可投籤數', numberInput('lottery.tickets_per_account', 1, 50))}
+                ${field('同一場地時段最多投幾張', numberInput('lottery.max_tickets_per_pool', 1, 10))}
+                ${field('晚場權重（相對早場）', numberInput('lottery.late_slot_weight', 0.1, 5, 0.1), '策略會優先把籤投在權重高的時段。')}
+                ${field('長期統計半衰期（月）', numberInput('lottery.half_life_months', 1, 60), '越小越重視最近的月份。')}
+            </div>
+            <p class="settings-note">帳號數量在「台大場租帳號」分頁設定；目前總共 <strong>${lottery.accounts.length * lottery.tickets_per_account}</strong> 張籤。</p>
+        `),
+        card('中籤判斷', `
+            ${field('我們帳號在場地表上顯示的名稱（逗號分隔）', `<textarea data-path="venue.team_keywords" data-type="list" rows="2">${escapeHtml(venue.team_keywords.join(', '))}</textarea>`, '從場地系統拉結果時，「借用單位」含有這些字就算我們中籤。')}
+            ${field('排除關鍵字（逗號分隔）', `<textarea data-path="venue.exclude_keywords" data-type="list" rows="2">${escapeHtml(venue.exclude_keywords.join(', '))}</textarea>`)}
+            ${toggleInput('venue.ignore_reservation', '忽略「預約」中的場地（只算抽籤結果）')}
+        `),
+    ].join('');
+}
+
+function updateVenueRow(index, key, value) {
+    const venues = settingsState.config.venue.venues;
+    const oldName = venues[index].name;
+    venues[index][key] = String(value).trim();
+    if (key === 'name') {
+        settingsState.config.venue.lottery_courts = settingsState.config.venue.lottery_courts.map((name) => (name === oldName ? venues[index].name : name));
+    }
+    markSettingsDirty();
+}
+
+function toggleLotteryCourt(name, checked) {
+    const courts = new Set(settingsState.config.venue.lottery_courts);
+    if (checked) courts.add(name); else courts.delete(name);
+    const order = settingsState.config.venue.venues.map((v) => v.name);
+    settingsState.config.venue.lottery_courts = order.filter((item) => courts.has(item));
+    markSettingsDirty();
+}
+
+function addVenueRow() {
+    settingsState.config.venue.venues.push({ sn: '', name: `Court ${settingsState.config.venue.venues.length + 1}` });
+    markSettingsDirty();
+    renderSettingsPage();
+}
+
+function removeVenueRow(index) {
+    const [removed] = settingsState.config.venue.venues.splice(index, 1);
+    settingsState.config.venue.lottery_courts = settingsState.config.venue.lottery_courts.filter((name) => name !== removed?.name);
+    markSettingsDirty();
+    renderSettingsPage();
+}
+
+function updateSlotRow(index, key, value) {
+    settingsState.config.venue.slots[index][key] = Number.parseInt(value, 10) || 0;
+    markSettingsDirty();
+}
+
+function addSlotRow() {
+    const slots = settingsState.config.venue.slots;
+    const last = slots[slots.length - 1];
+    const start = last ? Math.min(last.end_hour, 22) : 18;
+    slots.push({ key: `slot${slots.length + 1}`, label: '', start_hour: start, end_hour: Math.min(start + 2, 24) });
+    markSettingsDirty();
+    renderSettingsPage();
+}
+
+function removeSlotRow(index) {
+    if (settingsState.config.venue.slots.length <= 1) return showToast('至少要有一個時段', 'error');
+    settingsState.config.venue.slots.splice(index, 1);
+    markSettingsDirty();
+    renderSettingsPage();
+}
+
+function togglePracticeWeekday(index, checked) {
+    const days = new Set(settingsState.config.lottery.practice_weekdays);
+    if (checked) days.add(index); else days.delete(index);
+    settingsState.config.lottery.practice_weekdays = [...days].sort((a, b) => a - b);
+    markSettingsDirty();
+}
+
+async function discoverVenues(button) {
+    await withButtonLoading(button, '讀取中', async () => {
+        try {
+            const data = await apiJson('/api/settings/discover_venues', {
+                method: 'POST',
+                body: { category_k: settingsState.config.venue.category_k },
+            });
+            const previous = new Map(settingsState.config.venue.venues.map((v) => [v.sn, v.name]));
+            settingsState.config.venue.venues = data.venues.map((v) => ({ sn: v.sn, name: previous.get(v.sn) || v.name }));
+            const names = new Set(settingsState.config.venue.venues.map((v) => v.name));
+            settingsState.config.venue.lottery_courts = settingsState.config.venue.lottery_courts.filter((name) => names.has(name));
+            markSettingsDirty();
+            renderSettingsPage();
+            showToast(`找到 ${data.venues.length} 個場地：${data.venues.map((v) => v.label).join('、')}`, 'success', 5000);
+        } catch (error) {
+            showToast(error.message || '讀取失敗', 'error');
+        }
+    });
+}
+
+function renderAccountSettings() {
+    const accounts = settingsState.config.lottery.accounts;
+    const stored = settingsState.secrets.ntu_passwords || {};
+    const rows = accounts.map((account, index) => `
+        <div class="account-card">
+            <div class="account-card__badge">${escapeHtml(account.label)}</div>
+            <div class="settings-grid settings-grid--tight">
+                <label class="settings-field"><span class="settings-field__label">代號</span>
+                    <input type="text" value="${escapeHtml(account.label)}" maxlength="12" onchange="updateAccountField(${index}, 'label', this.value)"></label>
+                <label class="settings-field"><span class="settings-field__label">場地表上的名稱</span>
+                    <input type="text" value="${escapeHtml(account.display_name)}" placeholder="例如：電機工程學系" onchange="updateAccountField(${index}, 'display_name', this.value)"></label>
+                <label class="settings-field"><span class="settings-field__label">台大場租帳號</span>
+                    <input type="text" value="${escapeHtml(account.username)}" autocomplete="off" onchange="updateAccountField(${index}, 'username', this.value)"></label>
+                <div class="settings-field"><span class="settings-field__label">密碼（加密保存）</span>
+                    <div class="secret-row">
+                        <span class="secret-pill ${stored[account.label] ? 'secret-pill--set' : ''}">${stored[account.label] ? '已設定' : '未設定'}</span>
+                        <button type="button" class="link-btn" onclick="setNtuPassword('${escapeHtml(account.label)}')">${stored[account.label] ? '更換' : '設定'}</button>
+                        ${stored[account.label] ? `<button type="button" class="link-btn" onclick="revealNtuPassword('${escapeHtml(account.label)}')">查看</button>
+                        <button type="button" class="link-btn link-btn--danger" onclick="clearNtuPassword('${escapeHtml(account.label)}')">清除</button>` : ''}
+                    </div>
+                </div>
+            </div>
+            <button type="button" class="icon-btn" title="移除帳號" onclick="removeAccount(${index})">✕</button>
+        </div>
+    `).join('');
+    return card('投籤帳號', `
+        ${rows}
+        <button type="button" class="link-btn" onclick="addAccount()">＋ 新增帳號</button>
+        <p class="settings-note">
+            密碼以伺服器上的加密金鑰（Fernet）加密後存進資料庫，網頁上不會再顯示；要查看必須重新輸入你自己的網站密碼，並會記錄在稽核紀錄裡。
+            查詢中籤結果不需要登入，所以這些密碼只用在「送出投籤小幫手」提醒你用哪個帳號登入。
+            「場地表上的名稱」請填場地租借系統公開表格上顯示的借用單位，會自動加入中籤判斷關鍵字。
+        </p>
+    `, `目前 ${accounts.length} 個帳號 × 每個 ${settingsState.config.lottery.tickets_per_account} 張籤。新增、改名或刪除帳號後記得按「儲存設定」。`);
+}
+
+function updateAccountField(index, key, value) {
+    const account = settingsState.config.lottery.accounts[index];
+    const trimmed = String(value).trim();
+    if (key === 'display_name') {
+        const keywords = settingsState.config.venue.team_keywords.filter((k) => k !== account.display_name);
+        if (trimmed && !keywords.includes(trimmed)) keywords.push(trimmed);
+        settingsState.config.venue.team_keywords = keywords;
+    }
+    account[key] = trimmed;
+    markSettingsDirty();
+}
+
+function addAccount() {
+    const accounts = settingsState.config.lottery.accounts;
+    const used = new Set(accounts.map((a) => a.label));
+    let code = 65;
+    while (used.has(String.fromCharCode(code)) && code < 90) code++;
+    accounts.push({ label: String.fromCharCode(code), display_name: '', username: '' });
+    markSettingsDirty();
+    renderSettingsPage();
+}
+
+function removeAccount(index) {
+    const accounts = settingsState.config.lottery.accounts;
+    if (accounts.length <= 1) return showToast('至少要有一個帳號', 'error');
+    if (!confirm(`確定移除帳號 ${accounts[index].label}？`)) return;
+    accounts.splice(index, 1);
+    markSettingsDirty();
+    renderSettingsPage();
+}
+
+async function setNtuPassword(label) {
+    if (settingsState.dirty) return showToast('請先儲存設定再設定密碼', 'error');
+    const password = prompt(`輸入帳號 ${label} 的台大場租密碼（會加密保存）`);
+    if (!password) return;
+    try {
+        const data = await apiJson('/api/settings/ntu_password', { method: 'POST', body: { label, password } });
+        settingsState.secrets = data.secrets;
+        renderSettingsPage();
+        showToast('已加密保存', 'success');
+    } catch (error) {
+        showToast(error.message, 'error');
+    }
+}
+
+async function clearNtuPassword(label) {
+    if (!confirm(`清除帳號 ${label} 保存的密碼？`)) return;
+    try {
+        const data = await apiJson('/api/settings/ntu_password', { method: 'POST', body: { label, password: '' } });
+        settingsState.secrets = data.secrets;
+        renderSettingsPage();
+    } catch (error) {
+        showToast(error.message, 'error');
+    }
+}
+
+async function revealNtuPassword(label) {
+    const confirmPassword = prompt('為了安全，請輸入你自己的網站登入密碼');
+    if (!confirmPassword) return;
+    try {
+        const data = await apiJson('/api/settings/ntu_password/reveal', {
+            method: 'POST',
+            body: { label, confirm_password: confirmPassword },
+        });
+        if (data.password) {
+            await copyTextSilently(data.password);
+            showToast(`帳號 ${label} 的密碼已複製到剪貼簿`, 'success');
+        } else {
+            showToast('沒有保存的密碼', 'error');
+        }
+    } catch (error) {
+        showToast(error.message, 'error');
+    }
+}
+
+async function copyTextSilently(text) {
+    try {
+        await navigator.clipboard.writeText(text);
+    } catch (error) {
+        prompt('請手動複製：', text);
+    }
+}
+
+function renderScheduleLine(entry) {
+    if (!entry || !entry.enabled) return '<span class="muted">未啟用</span>';
+    return `下次執行：<strong>${escapeHtml(entry.next_run)}</strong>${entry.last_period ? `（上次：${escapeHtml(entry.last_period)}）` : ''}`;
+}
+
+function renderAutomationSettings() {
+    const schedule = settingsState.schedule || {};
+    const runs = settingsState.recentRuns.map((run) => `
+        <tr>
+            <td>${escapeHtml(run.started_at || '')}</td>
+            <td>${escapeHtml(run.job || '')}</td>
+            <td><span class="status-pill status-pill--${escapeHtml(run.status || '')}">${escapeHtml(run.status || '')}</span></td>
+            <td>${escapeHtml(run.message || '')}</td>
+        </tr>
+    `).join('');
+    return [
+        card('自動拉中籤結果', `
+            ${toggleInput('automation.auto_pull_enabled', '每月自動從台大場地系統拉抽籤結果')}
+            <div class="settings-grid">
+                ${field('每月幾號', numberInput('automation.auto_pull_day', 1, 28))}
+                ${field('幾點', numberInput('automation.auto_pull_hour', 0, 23))}
+                ${field('幾分', numberInput('automation.auto_pull_minute', 0, 59))}
+                ${field('拉哪個月', `<select data-path="automation.auto_pull_month">
+                    <option value="next" ${settingsValue('automation.auto_pull_month') === 'next' ? 'selected' : ''}>下個月（公告抽籤結果）</option>
+                    <option value="current" ${settingsValue('automation.auto_pull_month') === 'current' ? 'selected' : ''}>這個月</option>
+                </select>`)}
+            </div>
+            <p class="settings-note">${renderScheduleLine(schedule.auto_pull)}　時區 ${escapeHtml(schedule.timezone || '')}</p>
+            <div class="settings-actions">
+                <input type="month" id="settings-pull-month" value="${escapeHtml(getMonthData(1).id)}">
+                <button type="button" class="court-btn" onclick="runSettingsJob('pull', this)">立即拉取</button>
+            </div>
+        `, '場地表是公開資料，不需要登入任何帳號。'),
+        card('投籤提醒', `
+            ${toggleInput('automation.submit_reminder_enabled', '在網站頂端提醒隊長投籤')}
+            <div class="settings-grid">
+                ${field('每月幾號', numberInput('automation.submit_day', 1, 28))}
+                ${field('幾點', numberInput('automation.submit_hour', 0, 23))}
+            </div>
+            <p class="settings-note">${renderScheduleLine(schedule.reminder)}</p>
+        `),
+        card('自動發 FB', `
+            ${toggleInput('automation.fb_auto_post_enabled', '拉完結果後自動把場地單發到粉絲專頁')}
+            <div class="settings-grid">
+                ${field('每月幾號', numberInput('automation.fb_post_day', 1, 28))}
+                ${field('幾點', numberInput('automation.fb_post_hour', 0, 23))}
+            </div>
+            <p class="settings-note">${renderScheduleLine(schedule.fb_post)}　需要在 Facebook 分頁設定粉專 ID 與權杖。</p>
+        `),
+        card('最近執行紀錄', runs
+            ? `<div class="table-scroll"><table class="settings-table"><thead><tr><th>時間</th><th>工作</th><th>狀態</th><th>訊息</th></tr></thead><tbody>${runs}</tbody></table></div>`
+            : '<p class="muted">還沒有執行紀錄。</p>'),
+    ].join('');
+}
+
+async function runSettingsJob(job, button) {
+    const monthInput = document.getElementById(job === 'pull' ? 'settings-pull-month' : 'settings-fb-month');
+    const monthId = monthInput?.value || getMonthData(1).id;
+    if (job === 'fb_post' && !confirm(`確定要把 ${monthId} 的場地單發到粉絲專頁？`)) return;
+    await withButtonLoading(button, '執行中', async () => {
+        try {
+            const data = await apiJson('/api/settings/run_job', { method: 'POST', body: { job, month_id: monthId } });
+            showToast(data.message || '完成', 'success');
+            setTimeout(() => loadSettingsPage(true), job === 'pull' ? 4000 : 500);
+        } catch (error) {
+            showToast(error.message, 'error', 6000);
+        }
+    });
+}
+
+function renderFacebookSettings() {
+    const hasToken = settingsState.secrets.fb_page_token;
+    return [
+        card('每月場地單貼文', `
+            ${field('貼文範本', `<textarea data-path="facebook.post_template" rows="5">${escapeHtml(settingsValue('facebook.post_template') || '')}</textarea>`,
+                '可用變數：{month}、{year}、{schedule}（場地清單）、{team}、{site_url}')}
+            ${field('網站網址（放進貼文）', textInput('facebook.site_url', { placeholder: 'https://...' }))}
+            <div class="settings-actions">
+                <input type="month" id="settings-fb-month" value="${escapeHtml(getMonthData(1).id)}">
+                <button type="button" class="court-btn" onclick="previewFacebookPost(this)">產生貼文預覽</button>
+            </div>
+            <div id="fb-post-preview"></div>
+        `, 'Facebook 在 2024 年關閉了發文到「社團」的 API，所以社團只能用「複製貼文 → 開啟社團」貼上；粉絲專頁可以自動發。'),
+        card('粉絲專頁自動發文（選用）', `
+            <div class="settings-grid">
+                ${field('粉絲專頁 ID', textInput('facebook.page_id', { placeholder: '1234567890' }))}
+                <div class="settings-field"><span class="settings-field__label">Page Access Token</span>
+                    <div class="secret-row">
+                        <span class="secret-pill ${hasToken ? 'secret-pill--set' : ''}">${hasToken ? '已設定' : '未設定'}</span>
+                        <button type="button" class="link-btn" onclick="setFbToken()">${hasToken ? '更換' : '設定'}</button>
+                        ${hasToken ? '<button type="button" class="link-btn link-btn--danger" onclick="clearFbToken()">清除</button>' : ''}
+                    </div>
+                </div>
+            </div>
+            <p class="settings-note">在 Meta for Developers 建立 App，取得具 <code>pages_manage_posts</code> 權限的長期 Page Access Token 後貼上。權杖會加密保存。</p>
+        `),
+    ].join('');
+}
+
+async function previewFacebookPost(button) {
+    const monthId = document.getElementById('settings-fb-month')?.value || getMonthData(1).id;
+    const target = document.getElementById('fb-post-preview');
+    await withButtonLoading(button, '產生中', async () => {
+        try {
+            if (settingsState.dirty) await saveSettings(null, { quiet: true });
+            const data = await apiJson(`/api/facebook/post_preview/${encodeURIComponent(monthId)}`);
+            target.innerHTML = `
+                <textarea class="fb-preview" id="fb-preview-text" rows="10">${escapeHtml(data.text)}</textarea>
+                <div class="settings-actions">
+                    <button type="button" class="court-btn court-btn--primary" onclick="copyAndOpenGroup('${escapeHtml(data.group_url || '')}')">複製貼文${data.group_url ? '並開啟社團' : ''}</button>
+                    ${data.page_configured ? `<button type="button" class="court-btn" onclick="runSettingsJob('fb_post', this)">發到粉絲專頁</button>` : ''}
+                </div>
+                ${data.last_post ? `<p class="settings-note">上次發文：${escapeHtml(data.last_post.posted_at || '')}</p>` : ''}
+            `;
+        } catch (error) {
+            target.innerHTML = `<p class="panel-placeholder panel-placeholder--error">${escapeHtml(error.message)}</p>`;
+        }
+    });
+}
+
+async function copyAndOpenGroup(url) {
+    const text = document.getElementById('fb-preview-text')?.value || '';
+    await copyTextSilently(text);
+    showToast('貼文已複製，到社團按「寫點什麼」貼上即可', 'success', 5000);
+    if (url) window.open(url, '_blank', 'noopener');
+}
+
+async function setFbToken() {
+    const token = prompt('貼上粉絲專頁的 Page Access Token（會加密保存）');
+    if (!token) return;
+    try {
+        const data = await apiJson('/api/settings/fb_token', { method: 'POST', body: { token } });
+        settingsState.secrets = data.secrets;
+        renderSettingsPage();
+        showToast('已保存', 'success');
+    } catch (error) {
+        showToast(error.message, 'error');
+    }
+}
+
+async function clearFbToken() {
+    if (!confirm('清除粉絲專頁權杖？')) return;
+    const data = await apiJson('/api/settings/fb_token', { method: 'POST', body: { token: '' } });
+    settingsState.secrets = data.secrets;
+    renderSettingsPage();
+}
+
+function renderSecuritySettings() {
+    return [
+        card('註冊與登入', `
+            ${toggleInput('security.registration_open', '開放新成員註冊（註冊後仍需隊長核准）')}
+            ${field('「記住我」保持登入天數', numberInput('security.session_days', 1, 180))}
+        `),
+        card('目前的保護措施', `
+            <ul class="settings-list">
+                <li>密碼用 scrypt 雜湊保存，至少 8 碼且需包含英文與數字。</li>
+                <li>登入狀態存在 HttpOnly、SameSite 的簽章 Cookie，前端程式讀不到；所有修改資料的請求都要 CSRF 權杖。</li>
+                <li>權限一律在伺服器端檢查，不再相信瀏覽器 localStorage 的角色。</li>
+                <li>連續登入失敗會暫時鎖定（同帳號 8 次 / 同 IP 24 次，15 分鐘）。</li>
+                <li>改密碼後，其他裝置的登入會自動失效。</li>
+                <li>台大場租密碼與 FB 權杖以加密金鑰加密保存，查看需要再次輸入密碼，並寫入稽核紀錄。</li>
+                <li>部署在 HTTPS 後請設定 <code>VBT_COOKIE_SECURE=1</code>。</li>
+            </ul>
+        `),
+    ].join('');
+}
+
+async function saveSettings(button, { quiet = false } = {}) {
+    const run = async () => {
+        try {
+            const data = await apiJson('/api/settings', { method: 'POST', body: settingsState.config });
+            applySettingsPayload(data);
+            Object.assign(APP_CONFIG, await apiJson('/api/public_config'));
+            if (typeof applyTeamBranding === 'function') applyTeamBranding();
+            if (typeof renderFooter === 'function') renderFooter();
+            renderSettingsPage();
+            if (!quiet) showToast('設定已儲存。投籤與場地相關的變更會在重新整理頁面後套用。', 'success', 5000);
+        } catch (error) {
+            showToast(error.message || '儲存失敗', 'error');
+            throw error;
+        }
+    };
+    if (button) return withButtonLoading(button, '儲存中', run);
+    return run();
+}
+
+window.addEventListener('beforeunload', (event) => {
+    if (settingsState.dirty) {
+        event.preventDefault();
+        event.returnValue = '';
+    }
+});

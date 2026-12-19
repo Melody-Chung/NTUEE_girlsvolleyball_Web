@@ -3,10 +3,30 @@ const { join } = require('node:path');
 const vm = require('node:vm');
 const assert = require('node:assert/strict');
 
-const source = readFileSync(join(__dirname, '../static/script.js'), 'utf8');
+const apiSource = readFileSync(join(__dirname, '../static/js/api.js'), 'utf8');
+const source = readFileSync(join(__dirname, '../static/js/lottery.js'), 'utf8');
 const storage = new Map();
+const config = {
+    venue: {
+        lottery_courts: ['Court 4', 'Court 5', 'Court 6', 'Court 7'],
+        slots: [
+            { key: 'slot1', label: '18:00 - 20:00', start_hour: 18, end_hour: 20 },
+            { key: 'slot2', label: '20:00 - 22:00', start_hour: 20, end_hour: 22 },
+        ],
+    },
+    lottery: {
+        accounts: ['A', 'B', 'C', 'D', 'E'].map(label => ({ label })),
+        tickets_per_account: 10,
+        max_tickets_per_pool: 5,
+    },
+};
+const windowStub = {
+    APP_BOOTSTRAP: { config },
+    fetch: async () => { throw new Error('network disabled in tests'); },
+    location: { href: 'http://localhost/', origin: 'http://localhost' },
+};
 const context = vm.createContext({
-    assert, console, Date,
+    assert, console, Date, window: windowStub,
     localStorage: {
         getItem: key => storage.get(key) ?? null,
         setItem: (key, value) => storage.set(key, value),
@@ -18,6 +38,7 @@ const context = vm.createContext({
     normalizeMonthString: value => value,
     alert: () => {},
 });
+vm.runInContext(apiSource, context);
 vm.runInContext(source.slice(source.indexOf('const LOTTERY_WEEKDAY_KEY'),
     source.indexOf("window.addEventListener('load', initLotteryWeekdayFilters)")), context);
 vm.runInContext(`

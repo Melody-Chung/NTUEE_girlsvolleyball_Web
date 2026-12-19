@@ -1,0 +1,35 @@
+<header class="top-bar">
+    <div class="sidebar-toggle-wrapper">
+        <button type="button" class="sidebar-toggle" onclick="toggleSidebar()" aria-label="開關選單">
+            <span class="sidebar-toggle__bar"></span>
+            <span class="sidebar-toggle__bar"></span>
+            <span class="sidebar-toggle__bar"></span>
+        </button>
+    </div>
+    <h1 id="app-title" onclick="showSection('home')" role="button" tabindex="0" aria-label="回到首頁" data-team-name>{{ app_config.team.name }}</h1>
+    <div class="user-profile">
+        <div id="guest-zone">
+            <button onclick="openLogin()" class="primary-btn-sm"><i class="fas fa-sign-in-alt"></i> 登入</button>
+        </div>
+        <div id="user-zone" style="display: none;">
+            <span id="display-role" class="role-badge"></span>
+            <div class="avatar-dropdown-container">
+                <button type="button" class="avatar circle-orange" onclick="toggleAvatarMenu(event)" aria-label="帳號選單">
+                    <span id="display-avatar">?</span>
+                </button>
+                <div class="avatar-dropdown-menu" id="avatarMenu">
+                    <div class="dropdown-header"><span id="display-username"></span></div>
+                    <button class="dropdown-item" onclick="openChangePassword()">
+                        <span class="dropdown-item__icon"><i class="fas fa-key"></i></span>
+                        <span class="dropdown-item__content"><strong>更改密碼</strong><small>更新後其他裝置會登出</small></span>
+                    </button>
+                    <button class="dropdown-item logout-action" onclick="handleLogout()">
+                        <span class="dropdown-item__icon"><i class="fas fa-sign-out-alt"></i></span>
+                        <span class="dropdown-item__content"><strong>登出</strong><small>從這台裝置登出</small></span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+</header>
+<div id="app-banner" class="app-banner" hidden></div>

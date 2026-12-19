@@ -1,0 +1,106 @@
+<div id="lightbox-overlay" class="lightbox" style="display: none;" onclick="closeLightbox()">
+    <span class="lightbox-close">&times;</span>
+    <img class="lightbox-content" id="lightbox-img">
+</div>
+<div id="showcase-crop-modal" class="lightbox showcase-crop-modal" style="display: none;">
+    <div class="showcase-crop-modal__dialog">
+        <div class="showcase-crop-modal__header">
+            <h3>裁切輪播圖片</h3>
+            <button type="button" class="showcase-crop-modal__close" onclick="closeShowcaseCropModal()">&times;</button>
+        </div>
+        <div class="showcase-crop-modal__stage-wrap">
+            <div class="showcase-crop-stage" id="showcase-crop-stage">
+                <img id="showcase-crop-image" alt="輪播圖片裁切預覽">
+                <div class="showcase-crop-guide showcase-crop-guide--modal" aria-hidden="true">
+                    <div class="showcase-crop-guide__mask showcase-crop-guide__mask--left"></div>
+                    <div class="showcase-crop-guide__mask showcase-crop-guide__mask--right"></div>
+                    <span class="showcase-crop-guide__full-label">選單收合安全範圍</span>
+                </div>
+            </div>
+        </div>
+        <div class="showcase-crop-modal__controls">
+            <label>
+                <span>縮放</span>
+                <input type="range" id="showcase-crop-zoom" min="1" max="3" step="0.01" value="1">
+            </label>
+        </div>
+        <div class="showcase-crop-nudge">
+            <span>微調位置</span>
+            <div class="showcase-crop-nudge__grid">
+                <button type="button" class="showcase-crop-nudge__btn showcase-crop-nudge__btn--up" onclick="nudgeShowcaseCrop(0, -12)">↑</button>
+                <button type="button" class="showcase-crop-nudge__btn showcase-crop-nudge__btn--left" onclick="nudgeShowcaseCrop(-12, 0)">←</button>
+                <button type="button" class="showcase-crop-nudge__btn showcase-crop-nudge__btn--right" onclick="nudgeShowcaseCrop(12, 0)">→</button>
+                <button type="button" class="showcase-crop-nudge__btn showcase-crop-nudge__btn--down" onclick="nudgeShowcaseCrop(0, 12)">↓</button>
+            </div>
+        </div>
+        <div class="showcase-crop-modal__actions">
+            <button type="button" class="court-btn" onclick="closeShowcaseCropModal()">取消</button>
+            <button type="button" class="court-btn" onclick="saveShowcaseCrop()">儲存裁切</button>
+        </div>
+    </div>
+</div>
+<div id="video-notes-modal" class="lightbox video-notes-modal" style="display: none;">
+    <div class="video-notes-modal__dialog">
+        <div class="video-notes-modal__header">
+            <h3 id="video-notes-modal-title">比賽筆記</h3>
+            <button type="button" class="video-notes-modal__close" onclick="closeVideoNotesModal()">&times;</button>
+        </div>
+        <div id="video-notes-list" class="video-notes-list"></div>
+        <div class="video-notes-modal__toolbar">
+            <button type="button" class="court-btn" onclick="addVideoNoteRow()">新增筆記</button>
+        </div>
+        <div class="video-notes-modal__actions">
+            <button type="button" class="court-btn" onclick="closeVideoNotesModal()">取消</button>
+            <button type="button" class="court-btn" onclick="saveVideoNotes()">儲存</button>
+        </div>
+    </div>
+</div>
+<div id="frame-analysis-notes-modal" class="lightbox video-notes-modal" style="display: none;">
+    <div class="video-notes-modal__dialog">
+        <div class="video-notes-modal__header">
+            <h3>動作筆記</h3>
+            <button type="button" class="video-notes-modal__close" onclick="closeFrameAnalysisNotesModal()">&times;</button>
+        </div>
+        <div class="frame-analysis-notes-form">
+            <label class="frame-analysis-notes-field">
+                <span>接球</span>
+                <textarea id="video-improvement-receive" placeholder="例如：接發時肩膀容易歪掉，想把平台穩定下來。"></textarea>
+            </label>
+            <label class="frame-analysis-notes-field">
+                <span>舉球</span>
+                <textarea id="video-improvement-set" placeholder="例如：想改善舉球出手點太低、球型不穩。"></textarea>
+            </label>
+            <label class="frame-analysis-notes-field">
+                <span>扣球</span>
+                <textarea id="video-improvement-spike" placeholder="例如：助跑節奏和揮臂 timing 還想再更順。"></textarea>
+            </label>
+            <label class="frame-analysis-notes-field">
+                <span>發球</span>
+                <textarea id="video-improvement-serve" placeholder="例如：發球拋球太前面，想讓出手更穩定。"></textarea>
+            </label>
+            <label class="frame-analysis-notes-field">
+                <span>其他</span>
+                <textarea id="video-improvement-other" placeholder="例如：步伐、溝通、判斷或其他想補充的記錄。"></textarea>
+            </label>
+        </div>
+        <div class="video-notes-modal__toolbar">
+            <div class="frame-analysis-notes-status" id="video-improvement-status">填寫後記得儲存。</div>
+        </div>
+        <div class="video-notes-modal__actions">
+            <button type="button" class="court-btn" onclick="closeFrameAnalysisNotesModal()">取消</button>
+            <button type="button" class="court-btn" id="video-improvement-save-btn" onclick="saveVideoImprovementGoals()">儲存筆記</button>
+        </div>
+    </div>
+</div>
+
+<div id="edit-announcement-overlay" class="login-screen" style="display: none;">
+    <div class="login-card" style="max-width: 500px;">
+        <h3>編輯公告</h3>
+        <p style="font-size: 0.85rem; color: #666; margin-bottom: 15px; text-align: left;">
+            每次換行都會自動產生一個新項目，冒號前面的字會自動變粗體喔！
+        </p>
+        <textarea id="announcement-textarea" rows="8" style="width: 100%; padding: 12px; border: 1.5px solid #eee; border-radius: 8px; margin-bottom: 20px; font-family: inherit; resize: vertical;" placeholder="在這裡輸入公告內容..."></textarea>
+        <button class="primary-btn full-width" onclick="submitAnnouncements(event)">儲存變更</button>
+        <button onclick="closeEditAnnouncement()" class="close-btn">取消</button>
+    </div>
+</div>

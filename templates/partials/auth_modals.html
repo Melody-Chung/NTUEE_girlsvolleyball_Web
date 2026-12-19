@@ -1,0 +1,54 @@
+<div id="login-overlay" class="login-screen" style="display: none;">
+    <div class="login-card" id="login-form-container">
+        <div class="login-card__brand"><span class="login-card__logo"><i class="fas fa-volleyball-ball"></i></span><span data-team-name>{{ app_config.team.name }}</span></div>
+        <h3>隊員登入</h3>
+        <form onsubmit="event.preventDefault(); handleLogin();" autocomplete="on">
+            <input type="text" id="username" name="username" placeholder="帳號（你的姓名）" autocomplete="username" required>
+            <div class="password-wrapper">
+                <input type="password" id="login-password" name="password" placeholder="密碼" autocomplete="current-password" required>
+                <span class="toggle-password" onclick="togglePasswordVisibility('login-password', this)"><i class="fas fa-eye-slash"></i></span>
+            </div>
+            <label class="remember-row"><input type="checkbox" id="login-remember" checked> 在這台裝置保持登入</label>
+            <button type="submit" class="primary-btn full-width">登入</button>
+        </form>
+        <p id="login-error" class="form-error" style="display: none;"></p>
+        <div class="login-card__switch">
+            <span>第一次使用？</span>
+            <a href="#" onclick="toggleAuthMode('register'); return false;">前往註冊</a>
+        </div>
+        <button type="button" onclick="closeLogin()" class="close-btn">取消</button>
+    </div>
+
+    <div class="login-card" id="register-form-container" style="display: none;">
+        <h3>建立帳號</h3>
+        <p id="reg-setup-hint" class="form-hint" hidden>這是網站的第一個帳號，會自動成為隊長（管理員）。之後可以在「系統設定」設定球隊名稱、場地與投籤帳號。</p>
+        <form onsubmit="event.preventDefault(); handleRegister();" autocomplete="on">
+            <input type="text" id="reg-username" placeholder="你的姓名（登入帳號）" autocomplete="username" required maxlength="40">
+            <div class="password-wrapper">
+                <input type="password" id="reg-password" placeholder="設定密碼（至少 8 碼，含英文與數字）" autocomplete="new-password" required>
+                <span class="toggle-password" onclick="togglePasswordVisibility('reg-password', this)"><i class="fas fa-eye-slash"></i></span>
+            </div>
+            <button type="submit" class="primary-btn full-width">註冊</button>
+        </form>
+        <p id="reg-message" class="form-message"></p>
+        <div class="login-card__switch">
+            <span>已經有帳號？</span>
+            <a href="#" onclick="toggleAuthMode('login'); return false;">返回登入</a>
+        </div>
+        <button type="button" onclick="closeLogin()" class="close-btn">取消</button>
+    </div>
+</div>
+
+<div id="change-password-overlay" class="login-screen" style="display: none;">
+    <div class="login-card">
+        <h3>更改密碼</h3>
+        <form onsubmit="event.preventDefault(); submitChangePassword(event);">
+            <div class="password-wrapper"><input type="password" id="old-password" placeholder="目前密碼" autocomplete="current-password" required></div>
+            <div class="password-wrapper"><input type="password" id="new-password" placeholder="新密碼（至少 8 碼，含英文與數字）" autocomplete="new-password" required></div>
+            <button type="submit" class="primary-btn full-width">更新密碼</button>
+        </form>
+        <p id="cp-message" class="form-message"></p>
+        <p class="form-hint">更新後，其他裝置上的登入會自動登出。</p>
+        <button type="button" onclick="closeChangePassword()" class="close-btn">取消</button>
+    </div>
+</div>

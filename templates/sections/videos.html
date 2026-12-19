@@ -1,0 +1,103 @@
+<div id="videos" class="content-section" data-access="member" style="display:none;">
+    <h3 class="section-title">動作分析</h3>
+
+    <div class="card video-frame-dashboard">
+        <div class="video-frame-dashboard__header">
+            <div>
+                <h4 class="video-frame-dashboard__title">影片逐幀分析</h4>
+                <p class="video-frame-dashboard__subtitle">可以上傳本機影片或貼上 YouTube 連結，透過播放、暫停、逐幀與時間跳轉來觀察動作細節。</p>
+            </div>
+            <button type="button" class="video-section-card__meta video-frame-dashboard__notes-btn auth-only" onclick="openFrameAnalysisNotesModal()">
+                <i class="fas fa-file-alt"></i>
+                <span>筆記</span>
+                <small id="frame-analysis-notes-count">0</small>
+            </button>
+        </div>
+        <div class="video-frame-dashboard__inputs">
+            <label class="video-frame-dashboard__field">
+                <span>上傳本機影片</span>
+                <input type="file" id="frame-analysis-file" accept="video/*">
+            </label>
+            <div class="video-frame-dashboard__field">
+                <span>YouTube 連結</span>
+                <div class="video-frame-dashboard__inline">
+                    <input type="text" id="frame-analysis-url" class="video-control-input" placeholder="貼上 YouTube 連結...">
+                    <button type="button" class="court-btn" onclick="loadFrameAnalysisYouTube()">載入影片</button>
+                </div>
+            </div>
+        </div>
+        <div class="video-frame-dashboard__viewer" id="frame-analysis-viewer">
+            <div class="video-frame-dashboard__empty" id="frame-analysis-empty">上傳影片或貼上 YouTube 連結後，就可以開始逐幀分析。</div>
+            <video id="frame-analysis-video" class="video-frame-dashboard__video" playsinline preload="metadata"></video>
+            <div id="frame-analysis-youtube" class="video-frame-dashboard__youtube"></div>
+        </div>
+        <div class="video-frame-dashboard__resize">
+            <label for="frame-analysis-scale">影片大小</label>
+            <input type="range" id="frame-analysis-scale" min="70" max="100" step="5" value="100" oninput="setFrameAnalysisViewerScale(this.value)">
+            <span id="frame-analysis-scale-value">100%</span>
+            <button type="button" class="court-btn video-frame-dashboard__orientation-btn" id="frame-analysis-orientation-btn" onclick="toggleFrameAnalysisOrientation()">切換為直式</button>
+        </div>
+        <div class="video-frame-dashboard__status" id="frame-analysis-status">尚未載入影片</div>
+        <div class="video-frame-dashboard__controls">
+            <button type="button" class="court-btn frame-analysis-control" onclick="adjustFrameAnalysisTime(-600)" title="往前 10 分鐘">
+                <i class="fas fa-fast-backward"></i><span>10m</span>
+            </button>
+            <button type="button" class="court-btn frame-analysis-control" onclick="adjustFrameAnalysisTime(-60)" title="往前 1 分鐘">
+                <i class="fas fa-step-backward"></i><span>1m</span>
+            </button>
+            <button type="button" class="court-btn frame-analysis-control" onclick="adjustFrameAnalysisTime(-5)" title="往前 5 秒">
+                <i class="fas fa-undo-alt"></i><span>5s</span>
+            </button>
+            <button type="button" class="court-btn frame-analysis-control" onclick="adjustFrameAnalysisTime(-1)" title="&#x5f80;&#x524d; 1 &#x79d2;">
+                <i class="fas fa-angle-double-left"></i><span>1s</span>
+            </button>
+            <button type="button" class="court-btn frame-analysis-control" onclick="stepFrameAnalysisFrame(-1)" title="往前 1 frame">
+                <i class="fas fa-chevron-left"></i><span>-F</span>
+            </button>
+            <button type="button" class="court-btn frame-analysis-control frame-analysis-control--primary" id="frame-analysis-play-toggle" onclick="toggleFrameAnalysisPlayback()" title="播放">
+                <i class="fas fa-play"></i><span>播放</span>
+            </button>
+            <button type="button" class="court-btn frame-analysis-control" onclick="stepFrameAnalysisFrame(1)" title="往後 1 frame">
+                <i class="fas fa-chevron-right"></i><span>+F</span>
+            </button>
+            <button type="button" class="court-btn frame-analysis-control" onclick="adjustFrameAnalysisTime(1)" title="&#x5f80;&#x5f8c; 1 &#x79d2;">
+                <i class="fas fa-angle-double-right"></i><span>1s</span>
+            </button>
+            <button type="button" class="court-btn frame-analysis-control" onclick="adjustFrameAnalysisTime(5)" title="往後 5 秒">
+                <i class="fas fa-redo-alt"></i><span>5s</span>
+            </button>
+            <button type="button" class="court-btn frame-analysis-control" onclick="adjustFrameAnalysisTime(60)" title="往後 1 分鐘">
+                <i class="fas fa-step-forward"></i><span>1m</span>
+            </button>
+            <button type="button" class="court-btn frame-analysis-control" onclick="adjustFrameAnalysisTime(600)" title="往後 10 分鐘">
+                <i class="fas fa-fast-forward"></i><span>10m</span>
+            </button>
+        </div>
+    </div>
+
+    <h3 class="section-title">&#x5f71;&#x7247;</h3>
+    <div class="card video-control-card">
+        <div class="video-control-grid">
+            <div class="video-control-block">
+                <div class="video-control-block__header">
+                    <h4 style="margin: 0;">新增比賽分類</h4>
+                    <button class="primary-btn" onclick="createVideoSection()" style="padding: 6px 16px; font-size: 0.9em;">建立</button>
+                </div>
+                <input type="text" id="video-section-title" placeholder="例如：大電盃" class="video-control-input">
+            </div>
+            <div class="video-control-block">
+                <div class="video-control-block__header">
+                    <h4 style="margin: 0;">將影片 / 播放清單加入分類</h4>
+                    <button class="primary-btn" onclick="addVideo()" style="padding: 6px 16px; font-size: 0.9em;">加入</button>
+                </div>
+                <div class="video-add-grid">
+                    <select id="video-section-select" class="video-control-input"></select>
+                    <input type="text" id="video-title" placeholder="自訂標題（可選）" class="video-control-input">
+                    <input type="text" id="video-url" placeholder="貼上 YouTube 影片或播放清單連結..." class="video-control-input">
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="video-sections-container" class="video-sections-container"></div>
+</div>

@@ -1,0 +1,44 @@
+<div id="schedule" class="content-section" style="display:none;">
+    <div class="section-heading">
+        <h3 class="section-title">場地狀態</h3>
+        <p class="section-subtitle">從台大場地租借系統同步的中籤結果。</p>
+    </div>
+
+    <div class="card auth-only captain-only scraper-card">
+        <div class="scraper-card__title">
+            <i class="fas fa-sync-alt"></i>
+            <div>
+                <h4>同步台大場地系統</h4>
+                <p>場地表是公開資料，不需要登入任何帳號。可在「系統設定 → 自動化」設定每月自動同步。</p>
+            </div>
+        </div>
+        <div class="scraper-card__controls">
+            <label class="field-inline"><span>開始日期</span><input type="date" id="config-start"></label>
+            <label class="field-inline"><span>結束日期</span><input type="date" id="config-end"></label>
+            <div class="button-group">
+                <button class="court-btn" onclick="scrapeThisMonth()"><i class="fas fa-calendar-day"></i> 這個月</button>
+                <button class="court-btn" onclick="scrapeNextMonth()"><i class="fas fa-calendar-plus"></i> 下個月</button>
+            </div>
+            <label class="check-inline"><input type="checkbox" id="config-ignore-res" checked> 不考慮預約場地</label>
+            <div class="button-group button-group--end">
+                <button class="court-btn court-btn--primary" onclick="executeScraper(this)"><i class="fas fa-cloud-download-alt"></i><span class="scraper-btn-label">同步結果</span></button>
+                <button class="court-btn" id="edit-table-btn" onclick="toggleEditMode()"><i class="fas fa-edit"></i> 編輯表格</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="court-weekday-filter" id="court-weekday-filter">
+            <span class="court-weekday-filter__label">星期</span>
+            {% for value, name in [(1,'一'),(2,'二'),(3,'三'),(4,'四'),(5,'五'),(6,'六'),(0,'日')] %}
+            <label class="court-weekday-option"><input type="checkbox" data-court-weekday="{{ value }}" checked> {{ name }}</label>
+            {% endfor %}
+        </div>
+        <div class="tabs-container">
+            <button class="tab-btn active" id="tab-current" onclick="switchCourtTab('current')">本月（<span id="label-current-month"></span>）</button>
+            <button class="tab-btn" id="tab-next" onclick="switchCourtTab('next')">下月（<span id="label-next-month"></span>）</button>
+        </div>
+        <div id="display-current" class="court-display-area"></div>
+        <div id="display-next" class="court-display-area" style="display: none;"></div>
+    </div>
+</div>

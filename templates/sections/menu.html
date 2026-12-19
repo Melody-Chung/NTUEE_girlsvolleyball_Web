@@ -1,0 +1,180 @@
+<div id="menu" class="content-section" data-access="member" style="display:none;">
+    <h3 class="section-title">訓練菜單</h3>
+    <div class="card menu-card captain-only auth-only">
+        <button type="button" class="menu-editor-toggle" onclick="toggleMenuEditor()">
+            <span>編輯菜單資料庫</span>
+            <span id="menu-editor-toggle-icon">▾</span>
+        </button>
+        <div id="menu-editor-panel" class="menu-editor-panel" style="display:none;">
+            <div class="video-control-block__header">
+                <h4 style="margin: 0;">編輯菜單資料庫</h4>
+            </div>
+            <div class="menu-import-panel">
+                <div class="menu-import-panel__copy">
+                    <strong>匯入 CSV</strong>
+                    <span>上傳你 <a href="https://www.notion.so/275a2199cbd48085a7a4c39f9fdcd0ae?v=275a2199cbd4802e9e5d000cd85c37ec" target="_blank">notion</a> 匯出的菜單資料庫，匯入網站資料庫。</span>
+                </div>
+                <div class="menu-import-panel__controls">
+                    <input type="file" id="menu-import-file" accept=".csv,text/csv">
+                    <label class="menu-import-panel__replace">
+                        <input type="checkbox" id="menu-import-replace">
+                        <span>先覆蓋既有菜單</span>
+                    </label>
+                    <button type="button" class="court-btn" onclick="importMenuCsv()">匯入 CSV</button>
+                </div>
+                <div id="menu-import-status" class="menu-import-status"></div>
+            </div>
+            <div class="menu-editor-actions">
+                <button type="button" class="court-btn" onclick="startCreateMenuItem()">新增菜單</button>
+                <button type="button" class="court-btn" onclick="saveMenuItem()">儲存菜單</button>
+            </div>
+            <div class="menu-editor-layout">
+                <div class="menu-editor-form">
+                    <input type="hidden" id="menu-edit-id">
+                    <label class="menu-inline-field">
+                        <span>菜單名稱</span>
+                        <input type="text" id="menu-edit-name" placeholder="e.g. 接扣(一般)(左右)">
+                    </label>
+                    <label class="menu-inline-field">
+                        <span>人數</span>
+                        <input type="number" id="menu-edit-players" min="1" max="12" value="2">
+                    </label>
+                    <label class="menu-inline-field">
+                        <span>訓練重點</span>
+                        <input type="text" id="menu-edit-focuses" placeholder="下手, 反應, 扣球">
+                    </label>
+                    <label class="menu-inline-field">
+                        <span>場地需求</span>
+                        <input type="text" id="menu-edit-court-modes" placeholder="有場, 沒場">
+                    </label>
+                    <label class="menu-inline-field">
+                        <span>複雜度</span>
+                        <input type="text" id="menu-edit-complexities" placeholder="拆分, 串接">
+                    </label>
+                    <label class="menu-inline-field">
+                        <span>累度</span>
+                        <input type="text" id="menu-edit-fatigue" placeholder="輕鬆, 普通, 累">
+                    </label>
+                    <label class="menu-inline-field">
+                        <span>難度</span>
+                        <input type="text" id="menu-edit-difficulty" placeholder="簡單, 困難">
+                    </label>
+                    <div class="menu-toolbar-actions" style="margin-left:0;">
+                        <button type="button" class="court-btn" onclick="resetMenuEditor()">清空</button>
+                        <button type="button" class="court-btn" onclick="deleteMenuItem()">刪除</button>
+                    </div>
+                </div>
+                <div class="menu-editor-list-wrap">
+                    <div class="menu-filter-title">目前菜單</div>
+                    <div id="menu-editor-list" class="menu-editor-list"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="card menu-card">
+        <div id="menu-practice-board"></div>
+    </div>
+    <div class="card menu-card captain-only auth-only">
+        <div class="strategy-panel-header">
+            <div>
+                <h4 class="strategy-panel-title">練球日</h4>
+            </div>
+        </div>
+        <div id="menu-practice-weekdays"></div>
+    </div>
+    <div class="card menu-card">
+        <div class="strategy-panel-header">
+            <div>
+                <h4 class="strategy-panel-title">菜單篩選</h4>
+            </div>
+        </div>
+        <div class="menu-toolbar">
+            <label class="menu-inline-field">
+                <span>可用人數</span>
+                <input type="number" id="menu-players" min="1" max="12" value="6">
+            </label>
+            <label class="menu-inline-field">
+                <span>場地</span>
+                <select id="menu-court-mode">
+                    <option value="">不限</option>
+                    <option value="有場">有場</option>
+                    <option value="沒場">沒場</option>
+                </select>
+            </label>
+            <label class="menu-inline-field">
+                <span>菜單數量</span>
+                <select id="menu-plan-size">
+                    <option value="4">4 個菜單</option>
+                    <option value="5" selected>5 個菜單</option>
+                    <option value="6">6 個菜單</option>
+                    <option value="8">8 個菜單</option>
+                </select>
+            </label>
+            <div class="menu-toolbar-actions">
+                <button type="button" class="court-btn" onclick="showAllMenuMatches()">顯示全部符合項目</button>
+                <button type="button" class="court-btn" onclick="selectAllMenuFilters()">全選</button>
+                <button type="button" class="court-btn" onclick="resetMenuFilters()">重設</button>
+            </div>
+        </div>
+        <div class="menu-filter-sections">
+            <div class="menu-filter-group">
+                <div class="menu-filter-title">訓練重點</div>
+                <div id="menu-focus-grid" class="checkbox-grid"></div>
+            </div>
+            <div class="menu-filter-group">
+                <div class="menu-filter-title">複雜度</div>
+                <div id="menu-complexity-grid" class="checkbox-grid menu-chip-grid"></div>
+            </div>
+            <div class="menu-filter-group">
+                <div class="menu-filter-title">累度</div>
+                <div id="menu-fatigue-grid" class="checkbox-grid menu-chip-grid"></div>
+            </div>
+            <div class="menu-filter-group">
+                <div class="menu-filter-title">難度</div>
+                <div id="menu-difficulty-grid" class="checkbox-grid menu-chip-grid"></div>
+            </div>
+        </div>
+    </div>
+    <div class="card menu-card captain-only auth-only">
+        <div class="menu-builder-auto-tools">
+            <button type="button" class="court-btn menu-builder-auto-tools__generate-btn" onclick="autoGeneratePracticeMenu()">&#x81EA;&#x52D5;&#x751F;&#x6210;&#x83DC;&#x55AE;</button>
+            <label class="menu-inline-field menu-inline-field--compact">
+                <span>&#x4E0A;&#x534A;&#x83DC;&#x55AE;&#x6578;</span>
+                <input type="number" id="menu-auto-first-count" min="0" max="12" value="3">
+            </label>
+            <label class="menu-inline-field menu-inline-field--compact">
+                <span>&#x4E0B;&#x534A;&#x83DC;&#x55AE;&#x6578;</span>
+                <input type="number" id="menu-auto-second-count" min="0" max="12" value="3">
+            </label>
+        </div>
+    </div>
+    <div class="card menu-card captain-only auth-only menu-builder-card" id="menu-builder-card">
+        <div class="strategy-panel-header">
+            <div class="menu-builder-card__title-wrap">
+                <button type="button" class="menu-builder-toggle" id="menu-builder-toggle" onclick="toggleMenuBuilder()" aria-expanded="true" aria-controls="menu-builder-body" title="&#x6536;&#x5408;&#x83DC;&#x55AE;&#x7DE8;&#x6392;">
+                    <i class="fas fa-columns"></i>
+                </button>
+                <h4 class="strategy-panel-title">&#x83DC;&#x55AE;&#x7DE8;&#x6392;</h4>
+            </div>
+        </div>
+        <div class="menu-builder-body" id="menu-builder-body" style="display:block;">
+            <div class="menu-builder-layout">
+                <div class="menu-builder-half">
+                    <div id="menu-first-half-zone" class="menu-drop-zone" data-half-key="first_half" ondragover="handlePracticeMenuDragOver(event)" ondragleave="handlePracticeMenuDragLeave(event)" ondrop="handlePracticeMenuDrop(event, 'first_half')"></div>
+                    <div class="menu-manual-add">
+                        <input type="text" id="menu-first-half-manual" placeholder="&#x8F38;&#x5165;&#x83DC;&#x55AE;&#x540D;&#x7A31;...">
+                        <button type="button" class="court-btn" onclick="addManualPracticeMenuItem('first_half')">&#x52A0;&#x5165;</button>
+                    </div>
+                </div>
+                <div class="menu-builder-half">
+                    <div id="menu-second-half-zone" class="menu-drop-zone" data-half-key="second_half" ondragover="handlePracticeMenuDragOver(event)" ondragleave="handlePracticeMenuDragLeave(event)" ondrop="handlePracticeMenuDrop(event, 'second_half')"></div>
+                    <div class="menu-manual-add">
+                        <input type="text" id="menu-second-half-manual" placeholder="&#x8F38;&#x5165;&#x83DC;&#x55AE;&#x540D;&#x7A31;...">
+                        <button type="button" class="court-btn" onclick="addManualPracticeMenuItem('second_half')">&#x52A0;&#x5165;</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div id="menu-result" class="result-container"></div>
+</div>

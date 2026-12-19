@@ -3234,9 +3234,11 @@ html[data-theme-mode="dark"] .frame-analysis-notes-field span {
     cursor: pointer;
 }
 
-/* --- Permission Classes --- */
-.auth-only { display: none; }
-.captain-only { display: none; }
+/* --- Permission Classes ---
+   Elements keep their natural display; they are only hidden for roles
+   that may not see them (body.role-* is set by api.js). */
+body:not(.role-member):not(.role-captain) .auth-only { display: none !important; }
+body:not(.role-captain) .captain-only { display: none !important; }
 
 /* ==========================================================================
    7. Animations

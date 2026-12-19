@@ -1,0 +1,29 @@
+{# Shared filter widgets rendered from the team config. #}
+{% set WEEKDAYS = ['一', '二', '三', '四', '五', '六', '日'] %}
+
+{# Monday-first weekday checkboxes (0 = Monday), used by lottery / strategy. #}
+{% macro weekday_filter(id, attr, checked) -%}
+<div class="court-weekday-filter" id="{{ id }}">
+    <span class="court-weekday-filter__label">星期</span>
+    {% for name in WEEKDAYS %}
+    <label class="court-weekday-option"><input type="checkbox" data-{{ attr }}="{{ loop.index0 }}" {% if loop.index0 in checked %}checked{% endif %}> {{ name }}</label>
+    {% endfor %}
+</div>
+{%- endmacro %}
+
+{% macro court_filter(id, attr, courts) -%}
+<div class="court-weekday-filter" id="{{ id }}">
+    <span class="court-weekday-filter__label">場地</span>
+    {% for court in courts %}
+    <label class="court-weekday-option"><input type="checkbox" data-{{ attr }}="{{ court }}" checked> {{ court | replace('Court ', '場 ') }}</label>
+    {% endfor %}
+</div>
+{%- endmacro %}
+
+{% macro scope_tabs(prefix) -%}
+<div class="tabs-container" role="tablist">
+    <button class="tab-btn active" id="{{ prefix }}-tab-semester" onclick="switch{{ prefix | capitalize }}Tab('semester')" title="只用這學期的資料，並以長期統計當先驗">本學期</button>
+    <button class="tab-btn" id="{{ prefix }}-tab-all" onclick="switch{{ prefix | capitalize }}Tab('all')" title="所有歷史，越舊的月份權重越低">長期</button>
+    <button class="tab-btn" id="{{ prefix }}-tab-selected" onclick="switch{{ prefix | capitalize }}Tab('selected')">自訂區間</button>
+</div>
+{%- endmacro %}
