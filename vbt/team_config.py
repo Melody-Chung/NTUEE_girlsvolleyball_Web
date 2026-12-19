@@ -98,6 +98,8 @@ DEFAULT_CONFIG = {
         "practice_post_lead_minutes": 360,
         "practice_post_skip_no_court": False,
         "default_visibility": "members",
+        # first Monday of the semester (YYYY-MM-DD) for the [W1]..[W18] titles; empty = guess
+        "semester_start": "",
     },
     "security": {
         "registration_open": True,
@@ -350,6 +352,8 @@ def validate(payload: dict) -> dict:
     posts["practice_post_lead_minutes"] = _clean_int(posts["practice_post_lead_minutes"], 360, 0, 1440)
     posts["practice_post_skip_no_court"] = bool(posts["practice_post_skip_no_court"])
     posts["default_visibility"] = posts["default_visibility"] if posts["default_visibility"] in {"members", "public"} else "members"
+    start = str(posts.get("semester_start") or "").strip()
+    posts["semester_start"] = start if re.fullmatch(r"\d{4}-\d{2}-\d{2}", start) else ""
 
     sec = cfg["security"]
     sec["registration_open"] = bool(sec["registration_open"])

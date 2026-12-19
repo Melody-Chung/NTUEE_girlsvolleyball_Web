@@ -111,15 +111,7 @@ CREATE TABLE IF NOT EXISTS attendance_ranges (
     private INTEGER NOT NULL DEFAULT 0,
     created_at TEXT DEFAULT CURRENT_TIMESTAMP
 );
-CREATE TABLE IF NOT EXISTS board_posts (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    username TEXT NOT NULL,
-    body TEXT NOT NULL,
-    parent_id INTEGER,
-    created_at TEXT DEFAULT CURRENT_TIMESTAMP
-);
 CREATE INDEX IF NOT EXISTS idx_attendance_ranges_date ON attendance_ranges(date, username);
-CREATE INDEX IF NOT EXISTS idx_board_parent ON board_posts(parent_id, id);
 CREATE TABLE IF NOT EXISTS drive_sync (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     kind TEXT NOT NULL,
@@ -159,7 +151,15 @@ CREATE TABLE IF NOT EXISTS post_photos (
 );
 CREATE INDEX IF NOT EXISTS idx_drive_sync_status ON drive_sync(status, id);
 CREATE INDEX IF NOT EXISTS idx_posts_cat_date ON posts(category, event_date);
+CREATE TABLE IF NOT EXISTS post_comments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    post_id INTEGER NOT NULL,
+    username TEXT NOT NULL,
+    body TEXT NOT NULL,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
 CREATE INDEX IF NOT EXISTS idx_post_photos_post ON post_photos(post_id);
+CREATE INDEX IF NOT EXISTS idx_post_comments_post ON post_comments(post_id, id);
 CREATE INDEX IF NOT EXISTS idx_videos_section ON videos(section_id);
 CREATE INDEX IF NOT EXISTS idx_job_runs_job ON job_runs(job, id);
 """
@@ -175,6 +175,7 @@ MIGRATIONS = [
     ("post_photos", "drive_file_id", "TEXT"),
     ("post_photos", "drive_thumb_id", "TEXT"),
     ("videos", "source", "TEXT"),
+    ("post_comments", "attendance_id", "INTEGER"),
 ]
 
 _IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")

@@ -1,4 +1,7 @@
-"""Per-member home: attendance (leave / "I'm coming") and the team board.
+"""Per-member home: attendance (leave / "I'm coming").
+
+Every leave / "I'm coming" range is also posted as a comment under that day's 練球文
+(services.posts.sync_attendance_comment), so the team sees it where they already talk.
 
 Attendance model (free time ranges inside the practice window)
   * active members (現役) are expected for the whole practice; they record status="absent" (請假) ranges.
@@ -14,13 +17,13 @@ from flask import Blueprint, jsonify, request
 
 from .. import config, db
 from ..security import audit, captain_required, current_user, current_username, is_captain, login_required
+from ..services import posts as posts_svc
 from ..team_config import get_config
 
 bp = Blueprint("members", __name__)
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 TIME_RE = re.compile(r"^(\d{1,2}):(\d{2})$")
 MAX_REASON = 200
-MAX_POST = 2000
 
 
 def _today() -> str:
@@ -94,7 +97,9 @@ def list_attendance():
     rows = db.select("attendance_ranges", "*", [("gte", "date", start), ("lte", "date", end)], order_by="date")
     viewer = current_username()
     captain = is_captain()
-    return jsonify([_public_row(r, captain, viewer) for r in rows])
+    types = {u["username"]: _member_type(u) for u in _team_users()}
+    return jsonify([dict(_public_row(r, captain, viewer), member_type=types.get(r["username"], "active"))
+                    for r in rows])
 
 
 @bp.route("/api/attendance", methods=["POST"])
@@ -130,13 +135,14 @@ def save_attendance():
     conn = db.connect()
     with conn:
         existing = conn.execute(
-            "SELECT id, start_min, end_min FROM attendance_ranges WHERE username=? AND date=? AND status=?",
+            "SELECT id, start_min, end_min, private FROM attendance_ranges WHERE username=? AND date=? AND status=?",
             (user["username"], day, status),
         ).fetchall()
         merged_ids = []
         for row in existing:
             if row["start_min"] <= end and row["end_min"] >= start:
                 start, end = min(start, row["start_min"]), max(end, row["end_min"])
+                private = private or row["private"]  # merging never makes a private reason public
                 merged_ids.append(row["id"])
         if merged_ids:
             conn.execute(f"DELETE FROM attendance_ranges WHERE id IN ({','.join('?' for _ in merged_ids)})", merged_ids)
@@ -146,7 +152,9 @@ def save_attendance():
             (user["username"], day, start, end, status, reason, private, _now()),
         )
     audit("attendance_set", f"{day} {start}-{end} {status}")
-    return jsonify({"status": "success", "id": cursor.lastrowid, "start_min": start, "end_min": end})
+    post_id = posts_svc.sync_attendance_comment(cursor.lastrowid, merged_ids)
+    return jsonify({"status": "success", "id": cursor.lastrowid, "start_min": start, "end_min": end,
+                    "post_id": post_id})
 
 
 @bp.route("/api/attendance/<int:record_id>", methods=["DELETE"])
@@ -158,7 +166,8 @@ def cancel_attendance(record_id):
     if row["username"] != current_username() and not is_captain():
         return jsonify({"error": "只能取消自己的登記。"}), 403
     db.delete("attendance_ranges", [("eq", "id", record_id)])
-    return jsonify({"status": "success"})
+    post_id = posts_svc.remove_attendance_comment(record_id)
+    return jsonify({"status": "success", "post_id": post_id})
 
 
 @bp.route("/api/attendance/roster", methods=["GET"])
@@ -187,59 +196,3 @@ def roster():
               "end_min": int(s["end_hour"]) * 60} for s in get_config()["venue"]["slots"]]
     return jsonify({"date": day, "window": {"start_min": window_start, "end_min": window_end},
                     "slots": slots, "members": members})
-
-
-# ---------------------------------------------------------------------------
-# board
-# ---------------------------------------------------------------------------
-
-@bp.route("/api/board", methods=["GET"])
-@login_required
-def board():
-    posts = db.select("board_posts", "*", [("is", "parent_id", None)], order_by="id", desc=True, limit=60)
-    ids = [p["id"] for p in posts]
-    replies = db.select("board_posts", "*", [("in", "parent_id", ids)], order_by="id") if ids else []
-    by_parent: dict[int, list] = {}
-    for reply in replies:
-        by_parent.setdefault(reply["parent_id"], []).append(reply)
-    for post in posts:
-        post["replies"] = by_parent.get(post["id"], [])
-    viewer = current_username()
-    captain = is_captain()
-    rows = db.select("attendance_ranges", "*", [("gte", "date", _today())], order_by="date", limit=300)
-    types = {u["username"]: _member_type(u) for u in _team_users()}
-    attendance = [dict(_public_row(r, captain, viewer), member_type=types.get(r["username"], "active"))
-                  for r in rows]
-    return jsonify({"posts": posts, "attendance": attendance, "today": _today()})
-
-
-@bp.route("/api/board", methods=["POST"])
-@login_required
-def create_post():
-    data = request.json or {}
-    body = str(data.get("body") or "").strip()
-    if not body:
-        return jsonify({"error": "內容不能是空的。"}), 400
-    if len(body) > MAX_POST:
-        return jsonify({"error": f"內容最多 {MAX_POST} 字。"}), 400
-    parent_id = data.get("parent_id")
-    if parent_id is not None:
-        parent = db.select_one("board_posts", "id, parent_id", [("eq", "id", parent_id)])
-        if not parent or parent.get("parent_id") is not None:
-            return jsonify({"error": "找不到要回覆的貼文。"}), 404
-    row = db.insert("board_posts", {"username": current_username(), "body": body, "parent_id": parent_id,
-                                    "created_at": _now()})[0]
-    return jsonify({"status": "success", "post": row})
-
-
-@bp.route("/api/board/<int:post_id>", methods=["DELETE"])
-@login_required
-def delete_post(post_id):
-    post = db.select_one("board_posts", "id, username", [("eq", "id", post_id)])
-    if not post:
-        return jsonify({"error": "找不到貼文。"}), 404
-    if post["username"] != current_username() and not is_captain():
-        return jsonify({"error": "只能刪除自己的貼文。"}), 403
-    db.delete("board_posts", [("eq", "parent_id", post_id)])
-    db.delete("board_posts", [("eq", "id", post_id)])
-    return jsonify({"status": "success"})

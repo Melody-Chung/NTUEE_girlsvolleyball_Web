@@ -108,20 +108,40 @@ class SmokeTest(unittest.TestCase):
                    headers=csrf()).json
         self.assertEqual(r["end_min"], 22 * 60)
         self.assertEqual(c.get("/api/attendance/roster").status_code, 403)
-        post = c.post("/api/board", json={"body": "週五要帶球"}, headers=csrf()).json["post"]
+        # every leave is also a comment under that day's 練球文 (created on demand, [W..] or date title)
+        practice_id = r["post_id"]
+        practice = c.get(f"/api/posts/{practice_id}").json
+        self.assertEqual((practice["category"], practice["auto"], practice["event_date"]), ("practice", True, day))
+        self.assertIn("18:00-22:00", practice["body"])
+        leave_comments = [x for x in practice["comments"] if x["attendance_id"]]
+        self.assertEqual(len(leave_comments), 2)  # merged range replaced its comment
+        self.assertTrue(any("原因只給隊長" in x["body"] for x in leave_comments))
+        self.assertFalse(any("期中考" in x["body"] for x in leave_comments))  # private reason not in the comment
+        # FB-style post: no title / category / date, first line becomes the title
+        mine = c.post("/api/posts", json={"body": "週五要帶球\n記得帶水"}, headers=csrf())
+        self.assertEqual(mine.status_code, 201)
+        self.assertEqual((mine.json["title"], mine.json["category"]), ("週五要帶球", "other"))
+        self.assertEqual(c.post("/api/posts", json={"body": "  "}, headers=csrf()).status_code, 400)
+        post = mine.json
 
         c.post("/api/logout", headers=csrf())
         login("retired1", "Member1234")
         self.assertEqual(c.get("/api/me").json["user"]["member_type"], "retired")
         r = c.post("/api/attendance", json={"date": day, "start": "20:00", "end": "22:00"}, headers=csrf())
         self.assertEqual(r.status_code, 200)  # retired: "I'm coming", no reason needed
-        board = c.get("/api/board").json
-        leaves = [a for a in board["attendance"] if a["username"] == "active1"]
+        self.assertEqual(r.json["post_id"], practice_id)
+        leaves = [a for a in c.get("/api/attendance").json if a["username"] == "active1"]
         self.assertEqual(len(leaves), 2)
         self.assertTrue(all(a["reason"] == "" for a in leaves if a["private"]))  # private reason hidden
         self.assertEqual(c.delete(f"/api/attendance/{leaves[0]['id']}", headers=csrf()).status_code, 403)
-        self.assertEqual(c.delete(f"/api/board/{post['id']}", headers=csrf()).status_code, 403)
-        c.post("/api/board", json={"body": "收到", "parent_id": post["id"]}, headers=csrf())
+        self.assertEqual(c.delete(f"/api/posts/{post['id']}", headers=csrf()).status_code, 403)
+        commented = c.post(f"/api/posts/{post['id']}/comments", json={"body": "收到"}, headers=csrf())
+        self.assertEqual(commented.status_code, 201)
+        self.assertEqual(commented.json["comments"][-1]["body"], "收到")
+        self.assertEqual(c.post(f"/api/posts/{post['id']}/comments", json={"body": ""}, headers=csrf()).status_code, 400)
+        foreign = c.get(f"/api/posts/{practice_id}").json["comments"][0]
+        self.assertFalse(foreign["can_delete"])
+        self.assertEqual(c.delete(f"/api/post_comments/{foreign['id']}", headers=csrf()).status_code, 403)
 
         c.post("/api/logout", headers=csrf())
         login("cap", "Captain123")
@@ -132,8 +152,16 @@ class SmokeTest(unittest.TestCase):
                          [(18 * 60 + 30, 20 * 60 + 15), (21 * 60 + 30, 22 * 60)])
         self.assertEqual(members["active1"]["ranges"][0]["reason"], "期中考")  # captain sees private reason
         self.assertEqual(members["retired1"]["member_type"], "retired")
-        self.assertEqual(len(c.get("/api/board").json["posts"][0]["replies"]), 1)
-        self.assertEqual(c.delete(f"/api/board/{post['id']}", headers=csrf()).status_code, 200)
+        self.assertEqual(len(c.get(f"/api/posts/{post['id']}").json["comments"]), 1)
+        # captain deletes a leave comment -> the leave itself is cancelled too
+        leave_comment = next(x for x in c.get(f"/api/posts/{practice_id}").json["comments"] if x["attendance_id"])
+        self.assertEqual(c.delete(f"/api/post_comments/{leave_comment['id']}", headers=csrf()).status_code, 200)
+        ids = [a["id"] for a in c.get("/api/attendance").json]
+        self.assertNotIn(leave_comment["attendance_id"], ids)
+        self.assertEqual(c.delete(f"/api/posts/{post['id']}", headers=csrf()).status_code, 200)
+        self.assertEqual(c.get(f"/api/posts/{practice_id}").status_code, 200)
+        c.post("/api/logout", headers=csrf())
+        self.assertEqual(c.get(f"/api/posts/{practice_id}").status_code, 404)  # members-only
 
     def test_model_recovers_competition(self):
         """Simulated pools with a known number of competing tickets."""
@@ -196,7 +224,7 @@ class SmokeTest(unittest.TestCase):
         r = c.post("/api/posts", json={"category": "practice", "title": "x", "event_date": "2026-01-01"}, headers=csrf())
         self.assertEqual(r.status_code, 400)  # 練球文 is auto / captain only
         r = c.post("/api/posts", json={"category": "match", "title": "", "event_date": "2026-01-01"}, headers=csrf())
-        self.assertEqual(r.status_code, 400)
+        self.assertEqual(r.status_code, 400)  # nothing written, no photos
         r = c.post("/api/posts", json={"category": "trip", "title": "隊遊", "event_date": "2026-02-03",
                                        "end_date": "2026-02-01"}, headers=csrf())
         self.assertEqual(r.status_code, 400)  # end before start

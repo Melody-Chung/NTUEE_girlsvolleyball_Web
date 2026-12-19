@@ -1,8 +1,9 @@
-// Personal home panel (logged-in members): next practice, court status, planned menu,
-// leave / "I'm coming" form with free time ranges, captain headcount timeline and the team board.
+// Personal home panel (logged-in members): next practice + leave / "I'm coming" in one card,
+// captain headcount timeline, and the posts feed (posts.js). A leave shows up as a comment
+// under that day's 練球文.
 
 const memberHomeState = {
-    board: { posts: [], attendance: [] },
+    attendance: [],
     menu: null,
     rosterDate: '',
     roster: null,
@@ -116,7 +117,7 @@ function mhRelative(iso) {
 
 function mhMyRecords() {
     const me = getCurrentUsername();
-    return (memberHomeState.board.attendance || []).filter((row) => row.username === me);
+    return (memberHomeState.attendance || []).filter((row) => row.username === me);
 }
 
 function mhOverlaps(row, start, end) {
@@ -134,16 +135,17 @@ async function mhCourtSummary(dateIso) {
 }
 
 // ---- load + render -----------------------------------------------------------
-async function loadMemberHome() {
+async function loadMemberHome({ keepFeed = false } = {}) {
     const root = document.getElementById('member-home');
     if (!root || !currentRole() || memberHomeState.loading) return;
     memberHomeState.loading = true;
     try {
-        const [board, menu] = await Promise.all([
-            apiJson('/api/board').catch(() => ({ posts: [], attendance: [] })),
+        if (!keepFeed && typeof loadHomeFeed === 'function') loadHomeFeed();
+        const [attendance, menu] = await Promise.all([
+            apiJson('/api/attendance').catch(() => []),
             apiJson('/api/practice_menu').catch(() => null),
         ]);
-        memberHomeState.board = board;
+        memberHomeState.attendance = attendance;
         memberHomeState.menu = menu;
         const dates = mhUpcomingPracticeDates(8);
         if (!memberHomeState.rosterDate) memberHomeState.rosterDate = dates[0] || mhIsoDate(new Date());
@@ -164,7 +166,7 @@ async function renderMemberHome(dates) {
     }
     await renderNextPracticeCard(dates[0] || '');
     renderAttendanceForm(dates);
-    renderBoard();
+    if (typeof renderHomeComposer === 'function' && !document.querySelector('#mh-compose form')) renderHomeComposer();
 }
 
 async function renderNextPracticeCard(dateIso) {
@@ -330,9 +332,10 @@ async function submitAttendance(event) {
     if (!date) return showToast('請選擇日期。', 'error');
     if (!(mhToMin(end) > mhToMin(start))) return showToast('結束時間要晚於開始時間。', 'error');
     try {
-        await apiJson('/api/attendance', { method: 'POST', body: { date, start, end, reason, private: isPrivate } });
-        showToast(mhMemberType() === 'retired' ? '已登記，隊長會看到你要來！' : '已送出請假。', 'success');
-        await loadMemberHome();
+        const saved = await apiJson('/api/attendance', { method: 'POST', body: { date, start, end, reason, private: isPrivate } });
+        showToast(mhMemberType() === 'retired' ? '已登記，也留言在練球文底下了！' : '已送出請假，也留言在練球文底下了。', 'success');
+        await loadMemberHome({ keepFeed: true });
+        if (typeof refreshPracticePost === 'function') refreshPracticePost(saved.post_id);
     } catch (error) {
         showToast(error.message || '登記失敗。', 'error');
     }
@@ -341,8 +344,9 @@ async function submitAttendance(event) {
 async function cancelAttendance(recordId) {
     if (!confirm('取消這筆登記？')) return;
     try {
-        await apiJson(`/api/attendance/${recordId}`, { method: 'DELETE' });
-        await loadMemberHome();
+        const result = await apiJson(`/api/attendance/${recordId}`, { method: 'DELETE' });
+        await loadMemberHome({ keepFeed: true });
+        if (result.post_id && typeof refreshPracticePost === 'function') refreshPracticePost(result.post_id);
     } catch (error) {
         showToast(error.message || '取消失敗。', 'error');
     }
@@ -539,99 +543,4 @@ function mhPeopleTimeline(roster) {
 function mhStepsTable(steps) {
     return `<table class="court-table mh-steps-table"><thead><tr><th>時間</th><th>人數</th><th>請假</th><th>退休來</th></tr></thead><tbody>${steps.map((s) => `
         <tr><td>${mhFmt(s.from)}–${mhFmt(s.to)}</td><td>${s.count}</td><td>${s.absent.map((a) => escapeHtml(a.username)).join('、') || '—'}</td><td>${s.retired.map(escapeHtml).join('、') || '—'}</td></tr>`).join('')}</tbody></table>`;
-}
-
-// ---- board ----------------------------------------------------------------------
-function mhTime(value) {
-    const text = String(value || '').replace(' ', 'T');
-    const dateObj = new Date(text);
-    if (Number.isNaN(dateObj.getTime())) return escapeHtml(value || '');
-    const pad = (n) => String(n).padStart(2, '0');
-    return `${dateObj.getMonth() + 1}/${dateObj.getDate()} ${pad(dateObj.getHours())}:${pad(dateObj.getMinutes())}`;
-}
-
-function mhBody(text) {
-    return escapeHtml(text).replace(/\n/g, '<br>');
-}
-
-function mhAvatar(name) {
-    return `<span class="member-avatar">${escapeHtml(String(name || '?').charAt(0).toUpperCase())}</span>`;
-}
-
-function renderBoard() {
-    const box = document.getElementById('mh-board');
-    if (!box) return;
-    const me = getCurrentUsername();
-    const captain = isCaptainRole();
-    const leaveItems = (memberHomeState.board.attendance || []).slice()
-        .sort((a, b) => a.date.localeCompare(b.date) || a.start_min - b.start_min);
-    const leaveHtml = leaveItems.length
-        ? `<ul class="mh-leave-feed">${leaveItems.map((item) => `
-            <li class="mh-leave-feed__item mh-leave-feed__item--${item.status}">
-                <span class="mh-leave-feed__date">${escapeHtml(mhDateLabel(item.date))}</span>
-                <strong>${escapeHtml(item.username)}</strong>
-                <span class="mh-chip ${item.status === 'attend' ? 'mh-chip--good' : 'mh-chip--bad'}">${item.status === 'attend' ? '會來' : '請假'} ${escapeHtml(mhRange(item))}</span>
-                <span class="mh-leave-feed__reason">${item.reason ? escapeHtml(item.reason) : (item.private ? '<i class="fas fa-lock"></i> 原因只給隊長' : '')}</span>
-            </li>`).join('')}</ul>`
-        : '<p class="strategy-note">近期沒有人請假。</p>';
-
-    const posts = memberHomeState.board.posts || [];
-    const postHtml = posts.length ? posts.map((post) => `
-        <article class="mh-post">
-            <header class="mh-post__head">
-                ${mhAvatar(post.username)}
-                <div><strong>${escapeHtml(post.username)}</strong><small>${mhTime(post.created_at)}</small></div>
-                ${post.username === me || captain ? `<button type="button" class="icon-btn" title="刪除" onclick="deleteBoardPost(${Number(post.id)})"><i class="fas fa-trash-alt"></i></button>` : ''}
-            </header>
-            <div class="mh-post__body">${mhBody(post.body)}</div>
-            <div class="mh-replies">
-                ${(post.replies || []).map((reply) => `
-                    <div class="mh-reply">
-                        ${mhAvatar(reply.username)}
-                        <div class="mh-reply__bubble"><strong>${escapeHtml(reply.username)}</strong> ${mhBody(reply.body)}<small>${mhTime(reply.created_at)}</small></div>
-                        ${reply.username === me || captain ? `<button type="button" class="icon-btn" title="刪除" onclick="deleteBoardPost(${Number(reply.id)})"><i class="fas fa-times"></i></button>` : ''}
-                    </div>`).join('')}
-                <form class="mh-reply-form" onsubmit="submitBoardPost(event, ${Number(post.id)})">
-                    <input type="text" maxlength="2000" placeholder="回覆…" aria-label="回覆">
-                    <button type="submit" class="court-btn court-btn--ghost">送出</button>
-                </form>
-            </div>
-        </article>`).join('') : '<p class="strategy-note">還沒有留言，來發第一篇吧！</p>';
-
-    box.innerHTML = `
-        <h4 class="mh-card-title">隊伍留言板</h4>
-        <div class="mh-board__section-label">近期請假／出席</div>
-        ${leaveHtml}
-        <form class="mh-composer" onsubmit="submitBoardPost(event)">
-            ${mhAvatar(me)}
-            <textarea rows="2" maxlength="2000" placeholder="想跟大家說什麼？（例如：週五誰可以帶球車）" aria-label="新留言"></textarea>
-            <button type="submit" class="court-btn court-btn--primary">發布</button>
-        </form>
-        <div class="mh-posts">${postHtml}</div>`;
-}
-
-async function submitBoardPost(event, parentId = null) {
-    event.preventDefault();
-    const field = event.target.querySelector('textarea, input[type="text"]');
-    const body = field.value.trim();
-    if (!body) return;
-    try {
-        await apiJson('/api/board', { method: 'POST', body: { body, parent_id: parentId } });
-        field.value = '';
-        memberHomeState.board = await apiJson('/api/board');
-        renderBoard();
-    } catch (error) {
-        showToast(error.message || '發布失敗。', 'error');
-    }
-}
-
-async function deleteBoardPost(postId) {
-    if (!confirm('刪除這則留言？')) return;
-    try {
-        await apiJson(`/api/board/${postId}`, { method: 'DELETE' });
-        memberHomeState.board = await apiJson('/api/board');
-        renderBoard();
-    } catch (error) {
-        showToast(error.message || '刪除失敗。', 'error');
-    }
 }

@@ -16,7 +16,7 @@ CATEGORIES = {
     "match": "比賽",
     "camp": "寒暑訓",
     "trip": "隊遊",
-    "other": "其他",
+    "other": "貼文",
 }
 VISIBILITY = {"members", "public"}
 POST_BUCKET = "posts"
@@ -32,10 +32,30 @@ def _now():
 def youtube_ids(values) -> list[str]:
     ids = []
     for value in values or []:
-        match = YT_ID.search(str(value or ""))
-        if match and match.group(1) not in ids:
-            ids.append(match.group(1))
+        for match in YT_ID.finditer(str(value or "")):
+            if match.group(1) not in ids:
+                ids.append(match.group(1))
     return ids[:20]
+
+
+def derive_title(body: str) -> str:
+    """FB-style posts have no title field: use the first line (links dropped)."""
+    for line in (body or "").split("\n"):
+        text = re.sub(r"https?://\S+", "", line).strip()
+        if text:
+            return text[:60] + ("…" if len(text) > 60 else "")
+    return "分享了照片"
+
+
+def comments_for(post_ids) -> dict[int, list]:
+    if not post_ids:
+        return {}
+    rows = db.select("post_comments", "id, post_id, username, body, attendance_id, created_at",
+                     [("in", "post_id", list(post_ids))], order_by="id")
+    grouped: dict[int, list] = {}
+    for row in rows:
+        grouped.setdefault(row["post_id"], []).append(row)
+    return grouped
 
 
 def row_to_post(row, photos=None) -> dict:
@@ -152,79 +172,168 @@ def _fmt(minutes: int) -> str:
     return f"{minutes // 60:02d}:{minutes % 60:02d}"
 
 
+def semester_start(day: date) -> date | None:
+    """First Monday of the semester that ``day`` belongs to (config, else a NTU-style guess)."""
+    configured = get_config()["posts"].get("semester_start") or ""
+    if configured:
+        try:
+            start = date.fromisoformat(configured)
+            if start <= day <= start + timedelta(weeks=24):
+                return start
+        except ValueError:
+            pass
+    def monday_on_or_after(d: date) -> date:
+        return d + timedelta(days=(7 - d.weekday()) % 7)
+    if day.month >= 8:
+        return monday_on_or_after(date(day.year, 9, 1))
+    if day.month == 1:
+        return monday_on_or_after(date(day.year - 1, 9, 1))
+    return monday_on_or_after(date(day.year, 2, 15))
+
+
+def semester_week(day: date) -> int | None:
+    start = semester_start(day)
+    if not start or day < start:
+        return None
+    week = (day - start).days // 7 + 1
+    return week if week <= 22 else None
+
+
+def slot_names(count: int) -> list[str]:
+    return ["前半", "後半"] if count == 2 else [f"第{i + 1}段" for i in range(count)]
+
+
 def practice_snapshot(day: str) -> dict:
-    """Courts, planned menu and leave list for one practice day."""
+    """Courts per slot and the planned menu for one practice day."""
     results = ld.parse_court_results(facebook.display_content(day[:7])).get(day, {})
+    defs = slot_defs()
+    names = slot_names(len(defs))
     slots = []
-    for slot in slot_defs():
+    for index, slot in enumerate(defs):
         courts = sorted(results.get(slot["key"], set()), key=lambda c: (ld.court_number(c) or 0, c))
-        slots.append({"key": slot["key"], "label": slot["label"],
-                      "courts": [facebook.short_court(c) for c in courts]})
+        slots.append({"key": slot["key"], "name": names[index], "start": slot["start_hour"] * 60,
+                      "end": slot["end_hour"] * 60,
+                      "courts": [str(ld.court_number(c) or c) for c in courts]})
     menu = db.get_json("practice_menu", {}) or {}
-    names = lambda items: [str((i or {}).get("name") if isinstance(i, dict) else i) for i in (items or [])]  # noqa: E731
-    absences = db.select("attendance_ranges", "username, start_min, end_min, status", [("eq", "date", day)],
-                         order_by="start_min")
+    item_names = lambda items: [str((i or {}).get("name") if isinstance(i, dict) else i) for i in (items or [])]  # noqa: E731
     return {
         "date": day,
         "slots": slots,
-        "menu": {"first_half": names(menu.get("first_half")), "second_half": names(menu.get("second_half"))},
-        "leave": [{"username": a["username"], "range": f"{_fmt(a['start_min'])}-{_fmt(a['end_min'])}"}
-                  for a in absences if a["status"] == "absent"],
-        "coming_retired": [{"username": a["username"], "range": f"{_fmt(a['start_min'])}-{_fmt(a['end_min'])}"}
-                           for a in absences if a["status"] == "attend"],
+        "menu": {"first_half": item_names(menu.get("first_half")), "second_half": item_names(menu.get("second_half"))},
     }
 
 
+def practice_title(day: str) -> str:
+    d = date.fromisoformat(day)
+    week = semester_week(d)
+    return f"[W{week}]" if week else f"{d.month}/{d.day}（{WEEKDAYS[d.weekday()]}）練球"
+
+
 def practice_body(snap: dict) -> str:
-    lines = []
-    for slot in snap["slots"]:
-        lines.append(f"{slot['label']}｜{'、'.join(slot['courts']) if slot['courts'] else '沒場'}")
+    """Same shape as the team's FB posts:
+        12/24（四）18:00-22:00
+        前半x 後半4
+    """
+    d = date.fromisoformat(snap["date"])
+    slots = snap["slots"]
+    window = f"{_fmt(min(s['start'] for s in slots))}-{_fmt(max(s['end'] for s in slots))}" if slots else ""
+    lines = [f"{d.month}/{d.day}（{WEEKDAYS[d.weekday()]}）{window}",
+             " ".join(f"{s['name']}{'、'.join(s['courts']) if s['courts'] else 'x'}" for s in slots)]
     menu = snap["menu"]
     if menu["first_half"] or menu["second_half"]:
         lines.append("")
         if menu["first_half"]:
-            lines.append("上半菜單：" + "、".join(menu["first_half"]))
+            lines.append("前半菜單：" + "、".join(menu["first_half"]))
         if menu["second_half"]:
-            lines.append("下半菜單：" + "、".join(menu["second_half"]))
-    if snap["leave"]:
-        lines.append("")
-        lines.append("請假：" + "、".join(f"{a['username']}（{a['range']}）" for a in snap["leave"]))
-    if snap["coming_retired"]:
-        lines.append("學姊會來：" + "、".join(f"{a['username']}（{a['range']}）" for a in snap["coming_retired"]))
+            lines.append("後半菜單：" + "、".join(menu["second_half"]))
     return "\n".join(lines)
 
 
-def create_practice_post(day: str, force: bool = False) -> dict | None:
-    """Create (once) the 練球文 for ``day``. Returns the post, or None if skipped."""
-    existing = db.select_one("posts", "id", [("eq", "category", "practice"), ("eq", "event_date", day),
-                                             ("eq", "auto", 1)])
-    if existing and not force:
-        return None
+def _practice_row(day: str):
+    return db.select_one("posts", "*", [("eq", "category", "practice"), ("eq", "event_date", day), ("eq", "auto", 1)])
+
+
+def _write_practice_post(day: str, existing=None) -> int:
     snap = practice_snapshot(day)
-    cfg = get_config()["posts"]
-    if cfg["practice_post_skip_no_court"] and not any(s["courts"] for s in snap["slots"]) and not force:
-        return None
-    weekday = WEEKDAYS[date.fromisoformat(day).weekday()]
-    d = date.fromisoformat(day)
-    values = {
-        "category": "practice",
-        "title": f"{d.month}/{d.day}（{weekday}）練球",
-        "body": practice_body(snap),
-        "event_date": day,
-        "visibility": "members",
-        "author": None,
-        "auto": 1,
-        "meta": json.dumps(snap, ensure_ascii=False),
-        "videos": "[]",
-        "updated_at": _now(),
-    }
+    values = {"title": practice_title(day), "body": practice_body(snap),
+              "meta": json.dumps(snap, ensure_ascii=False), "updated_at": _now()}
     if existing:
+        meta = json.loads(existing.get("meta") or "{}")
+        if meta.get("edited"):
+            return existing["id"]  # a captain edited it: keep their version
         db.update("posts", values, [("eq", "id", existing["id"])])
         post_id = existing["id"]
     else:
-        post_id = db.insert("posts", {**values, "created_at": _now()})[0]["id"]
+        post_id = db.insert("posts", {**values, "category": "practice", "event_date": day, "visibility": "members",
+                                      "author": None, "auto": 1, "videos": "[]", "created_at": _now()})[0]["id"]
     queue_post(post_id)
+    return post_id
+
+
+def ensure_practice_post(day: str) -> int:
+    """The 練球文 for ``day`` (created now if needed, e.g. when the first leave comes in)."""
+    return _write_practice_post(day, _practice_row(day))
+
+
+def create_practice_post(day: str, force: bool = False) -> dict | None:
+    """Scheduled / manual creation. Returns the post, or None if it already existed (it is refreshed)."""
+    existing = _practice_row(day)
+    if existing and not force:
+        _write_practice_post(day, existing)
+        return None
+    if not existing and not force and get_config()["posts"]["practice_post_skip_no_court"] \
+            and not any(s["courts"] for s in practice_snapshot(day)["slots"]):
+        return None
+    post_id = _write_practice_post(day, existing)
     return row_to_post(db.select_one("posts", "*", [("eq", "id", post_id)]), [])
+
+
+# --- leave / "I'm coming" as comments under the day's 練球文 -------------------------------
+
+def range_label(start: int, end: int) -> str:
+    slots = practice_snapshot_slots()
+    if slots and start <= min(s["start"] for s in slots) and end >= max(s["end"] for s in slots):
+        return "整場"
+    for slot in slots:
+        if start == slot["start"] and end == slot["end"]:
+            return slot["name"]
+    return f"{_fmt(start)}-{_fmt(end)}"
+
+
+def practice_snapshot_slots() -> list[dict]:
+    defs = slot_defs()
+    names = slot_names(len(defs))
+    return [{"name": names[i], "start": s["start_hour"] * 60, "end": s["end_hour"] * 60} for i, s in enumerate(defs)]
+
+
+def attendance_comment_text(row) -> str:
+    label = range_label(row["start_min"], row["end_min"])
+    reason = (row.get("reason") or "").strip()
+    if row["status"] == "attend":
+        return f"會來 {label}" + (f"：{reason}" if reason else "")
+    if row.get("private"):
+        return f"請假 {label}（原因只給隊長）"
+    return f"請假 {label}：{reason}" if reason else f"請假 {label}"
+
+
+def sync_attendance_comment(attendance_id: int, replaced_ids=()) -> int:
+    """Post (or re-post after a merge) the comment for one attendance range. Returns the post id."""
+    ids = [attendance_id, *replaced_ids]
+    db.delete("post_comments", [("in", "attendance_id", ids)])
+    row = db.select_one("attendance_ranges", "*", [("eq", "id", attendance_id)])
+    if not row:
+        return 0
+    post_id = ensure_practice_post(row["date"])
+    db.insert("post_comments", {"post_id": post_id, "username": row["username"],
+                                "body": attendance_comment_text(row), "attendance_id": attendance_id,
+                                "created_at": _now()})
+    return post_id
+
+
+def remove_attendance_comment(attendance_id: int) -> int:
+    row = db.select_one("post_comments", "post_id", [("eq", "attendance_id", attendance_id)])
+    db.delete("post_comments", [("eq", "attendance_id", attendance_id)])
+    return row["post_id"] if row else 0
 
 
 def practice_days_due(moment: datetime) -> list[str]:

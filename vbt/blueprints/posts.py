@@ -1,4 +1,6 @@
-"""Team posts: 練球文 (auto) / 比賽文 / 寒暑訓文 / 隊遊文, with a searchable archive."""
+"""Team posts, FB-group style (text + photos + comments), auto 練球文, and a searchable archive.
+
+Leave / "I'm coming" records show up as comments under the day's 練球文 (post_comments.attendance_id)."""
 from __future__ import annotations
 
 import json
@@ -52,16 +54,22 @@ def _load(post_id):
 
 
 def _validate(data, existing=None) -> tuple[dict | None, str | None]:
-    category = str(data.get("category") or (existing or {}).get("category") or "")
+    """Posts work like a FB group: just text (+ photos). Title/category/date are optional."""
+    existing = existing or {}
+    category = str(data.get("category") or existing.get("category") or "other")
     if category not in svc.CATEGORIES:
-        return None, "請選擇貼文分類。"
-    if category == "practice" and not is_captain() and (not existing or existing["category"] != "practice"):
+        return None, "分類不正確。"
+    if category == "practice" and not is_captain() and existing.get("category") != "practice":
         return None, "練球文由系統自動發布，或由隊長發布。"
+    body = str(data.get("body") if "body" in data else existing.get("body") or "").replace("\r\n", "\n").strip()
     title = str(data.get("title") or "").strip()
     if not title:
-        return None, "請填寫標題。"
-    body = str(data.get("body") or "").replace("\r\n", "\n").strip()
-    event_date = _iso(data.get("event_date"))
+        keeps_title = existing and (existing.get("auto") or existing.get("title") != svc.derive_title(existing.get("body")))
+        title = existing["title"] if keeps_title else ("" if not body and not data.get("with_photos") else
+                                                         svc.derive_title(body))
+    if not title:
+        return None, "寫點什麼，或附上照片。"
+    event_date = _iso(data.get("event_date")) if data.get("event_date") else (existing.get("event_date") or _today())
     if not event_date:
         return None, "日期格式不正確。"
     end_date = _iso(data.get("end_date")) if data.get("end_date") else None
@@ -77,17 +85,42 @@ def _validate(data, existing=None) -> tuple[dict | None, str | None]:
         "event_date": event_date,
         "end_date": end_date,
         "visibility": visibility,
-        "videos": json.dumps(svc.youtube_ids(data.get("videos") or []), ensure_ascii=False),
+        "videos": json.dumps(svc.youtube_ids(list(data.get("videos") or []) + [body]), ensure_ascii=False),
     }, None
+
+
+MAX_COMMENT = 2000
+
+
+def _comment_payload(row, roles):
+    return {**row, "role": roles.get(row["username"], ""),
+            "can_delete": is_captain() or row["username"] == current_username()}
+
+
+def _attach(posts_rows):
+    """Photos for everyone who can see the post; comments only for logged-in members."""
+    ids = [r["id"] for r in posts_rows]
+    photos = svc.photos_for(ids)
+    comments = svc.comments_for(ids) if current_user() else {}
+    names = {r.get("author") for r in posts_rows} | {c["username"] for cs in comments.values() for c in cs}
+    names.discard(None)
+    roles = {u["username"]: u["role"] for u in db.select("users", "username, role", [("in", "username", list(names))])} \
+        if names else {}
+    out = []
+    for row in posts_rows:
+        post = svc.row_to_post(row, photos.get(row["id"], []))
+        post["can_edit"] = _can_edit(row)
+        post["author_role"] = roles.get(row.get("author"), "")
+        post["comments"] = [_comment_payload(c, roles) for c in comments.get(row["id"], [])]
+        out.append(post)
+    return out
 
 
 def _full(post_id):
     row = db.select_one("posts", "*", [("eq", "id", post_id)])
     if not row:
         return None
-    post = svc.row_to_post(row, svc.photos_for([post_id]).get(post_id, []))
-    post["can_edit"] = _can_edit(row)
-    return post
+    return _attach([row])[0]
 
 
 @bp.route("/api/posts", methods=["GET"])
@@ -96,7 +129,9 @@ def list_posts():
     if not current_user():
         where.append("visibility = 'public'")
     category = request.args.get("category") or ""
-    if category in svc.CATEGORIES:
+    if category == "general":
+        where.append("category != 'practice'")
+    elif category in svc.CATEGORIES:
         where.append("category = ?")
         params.append(category)
     year = request.args.get("year") or ""
@@ -117,12 +152,7 @@ def list_posts():
     rows = [dict(r) for r in conn.execute(
         f"SELECT * FROM posts WHERE {clause} ORDER BY event_date DESC, id DESC LIMIT ? OFFSET ?",
         params + [PAGE_SIZE, (page - 1) * PAGE_SIZE])]
-    photos = svc.photos_for([r["id"] for r in rows])
-    posts = []
-    for row in rows:
-        post = svc.row_to_post(row, photos.get(row["id"], []))
-        post["can_edit"] = _can_edit(row)
-        posts.append(post)
+    posts = _attach(rows)
     return jsonify({"posts": posts, "total": total, "page": page, "page_size": PAGE_SIZE})
 
 
@@ -175,6 +205,9 @@ def update_post(post_id):
         return jsonify({"error": error}), 400
     if existing["category"] == "practice" and values["category"] != "practice" and not is_captain():
         return jsonify({"error": "只有隊長可以改練球文的分類。"}), 403
+    if existing.get("auto"):
+        meta = svc.row_to_post(existing)["meta"]
+        values["meta"] = json.dumps({**meta, "edited": True}, ensure_ascii=False)  # stop auto-refreshing it
     db.update("posts", {**values, "updated_at": _now()}, [("eq", "id", post_id)])
     svc.queue_post(post_id)
     audit("post_update", str(post_id))
@@ -192,6 +225,7 @@ def delete_post(post_id):
     photos = db.select("post_photos", "*", [("eq", "post_id", post_id)])
     delete_photo_files(POSTS_BUCKET, photos)
     db.delete("post_photos", [("eq", "post_id", post_id)])
+    db.delete("post_comments", [("eq", "post_id", post_id)])
     db.delete("posts", [("eq", "id", post_id)])
     audit("post_delete", f"{post_id} {existing['title'][:40]}")
     return jsonify({"status": "success"})
@@ -246,6 +280,36 @@ def delete_post_photo(photo_id):
     db.delete("post_photos", [("eq", "id", photo_id)])
     audit("post_photo_delete", str(photo_id))
     return jsonify({"status": "success", "post": _full(photo["post_id"]) if post else None})
+
+
+@bp.route("/api/posts/<int:post_id>/comments", methods=["POST"])
+@login_required
+def add_comment(post_id):
+    if not db.select_one("posts", "id", [("eq", "id", post_id)]):
+        return jsonify({"error": "找不到貼文。"}), 404
+    if rate_limited(f"comment:{current_username()}", 60, 3600):
+        return jsonify({"error": "留言太頻繁，請稍後再試。"}), 429
+    body = str((request.json or {}).get("body") or "").strip()
+    if not body:
+        return jsonify({"error": "留言是空的。"}), 400
+    db.insert("post_comments", {"post_id": post_id, "username": current_username(), "body": body[:MAX_COMMENT],
+                                "created_at": _now()})
+    return jsonify(_full(post_id)), 201
+
+
+@bp.route("/api/post_comments/<int:comment_id>", methods=["DELETE"])
+@login_required
+def delete_comment(comment_id):
+    row = db.select_one("post_comments", "*", [("eq", "id", comment_id)])
+    if not row:
+        return jsonify({"error": "找不到留言。"}), 404
+    if not (is_captain() or row["username"] == current_username()):
+        return jsonify({"error": "只有留言者或隊長可以刪除。"}), 403
+    db.delete("post_comments", [("eq", "id", comment_id)])
+    if row.get("attendance_id"):  # the comment *is* the leave: cancelling one cancels the other
+        db.delete("attendance_ranges", [("eq", "id", row["attendance_id"])])
+        audit("attendance_cancel", str(row["attendance_id"]))
+    return jsonify(_full(row["post_id"]))
 
 
 @bp.route("/api/posts/practice_now", methods=["POST"])
