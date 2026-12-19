@@ -19,8 +19,22 @@ ALLOWED_FORMATS = {"JPEG": ("jpg", "image/jpeg"), "PNG": ("png", "image/png"), "
                    "GIF": ("gif", "image/gif")}
 
 
+THUMB_SIDE = 640
+
+
 class ImageRejected(ValueError):
     pass
+
+
+def make_thumbnail(content: bytes) -> bytes:
+    """Small JPEG for grids (first frame for GIFs)."""
+    with Image.open(io.BytesIO(content)) as image:
+        image.seek(0)
+        thumb = image.convert("RGB")
+        thumb.thumbnail((THUMB_SIDE, THUMB_SIDE))
+        out = io.BytesIO()
+        thumb.save(out, "JPEG", quality=82, optimize=True, progressive=True)
+        return out.getvalue()
 
 
 def clean_image(content: bytes) -> tuple[bytes, str, str]:

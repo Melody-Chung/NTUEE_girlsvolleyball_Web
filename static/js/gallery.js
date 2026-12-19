@@ -360,7 +360,7 @@ async function loadGallery() {
             }
             card.innerHTML = `
                 ${actionBtnsHtml}
-                <img src="${imgPath}" alt="${filename}" class="gallery-img" onclick="openLightbox('${imgPath}')">
+                <img src="${photo.thumb || imgPath}" alt="${filename}" class="gallery-img" loading="lazy" onclick="openLightbox('${imgPath}')">
             `;
             gallery.appendChild(card);
         });

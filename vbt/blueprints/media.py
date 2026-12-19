@@ -1,14 +1,19 @@
-"""Photo gallery and home-page showcase slider (files stored on local disk)."""
+"""Photo gallery and home-page showcase slider.
+
+Photos live either on the server's disk or, with photo_storage = "drive", only in Google Drive
+(served through ``/media/...`` so the same permission checks apply)."""
 from __future__ import annotations
 
 import os
+from datetime import datetime
 from uuid import uuid4
 
-from flask import Blueprint, abort, jsonify, request, send_from_directory, url_for
+from flask import Blueprint, Response, abort, jsonify, request, send_from_directory, url_for
 from werkzeug.utils import secure_filename
 
 from .. import config, db
-from ..images import ImageRejected, clean_image
+from ..images import ImageRejected, clean_image, make_thumbnail
+from ..services import google
 from ..security import captain_required, current_user, current_username, is_captain, login_required, rate_limited
 
 bp = Blueprint("media", __name__)
@@ -40,35 +45,79 @@ def storage_public_url(bucket, filename):
     return url_for("media.serve_media", bucket=bucket, filename=filename)
 
 
+PHOTO_TABLES = {GALLERY_BUCKET: "gallery", POSTS_BUCKET: "post_photos"}
+MEDIA_CSP = "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'"
+
+
 @bp.route("/media/<bucket>/<path:filename>")
 def serve_media(bucket, filename):
     if bucket not in {GALLERY_BUCKET, SHOWCASE_BUCKET, POSTS_BUCKET}:
         abort(404)
     private = False
+    row = None
+    if bucket in PHOTO_TABLES:
+        row = db.select_one(PHOTO_TABLES[bucket], "*", [("eq", "filename", filename)])
+        if not row:
+            abort(404)
     if bucket == POSTS_BUCKET:
         # Post photos follow the post's visibility: members-only posts need a login.
-        photo = db.select_one("post_photos", "post_id", [("eq", "filename", filename)])
-        post = db.select_one("posts", "visibility", [("eq", "id", photo["post_id"])]) if photo else None
+        post = db.select_one("posts", "visibility", [("eq", "id", row["post_id"])])
         if not post:
             abort(404)
         if post["visibility"] != "public":
             if not current_user():
                 abort(404)
             private = True
+    if row and row.get("drive_file_id"):
+        file_id = row["drive_file_id"]
+        if request.args.get("size") == "thumb" and row.get("drive_thumb_id"):
+            file_id = row["drive_thumb_id"]
+        try:
+            content, mime = google.fetch_photo(file_id)
+        except Exception:  # noqa: BLE001 - Google down / connection revoked
+            return Response("photo temporarily unavailable", status=503, mimetype="text/plain",
+                            headers={"Retry-After": "60", "Cache-Control": "no-store"})
+        response = Response(content, mimetype=mime if mime.startswith("image/") else "application/octet-stream")
+        response.headers["Cache-Control"] = ("private" if private else "public") + ", max-age=2592000, immutable"
+        response.headers["Content-Security-Policy"] = MEDIA_CSP
+        return response
     response = send_from_directory(bucket_dir(bucket), secure_filename(filename), max_age=60 * 60 * 24 * 30)
     if private:
         response.headers["Cache-Control"] = "private, max-age=86400"
-    response.headers["Content-Security-Policy"] = "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'"
+    response.headers["Content-Security-Policy"] = MEDIA_CSP
     return response
 
 
-def save_clean_image(bucket, file_storage, suffix=""):
-    """Validate + strip metadata; returns (filename, mime). Raises ImageRejected."""
+def save_clean_image(bucket, file_storage, drive_folder="照片", suffix=""):
+    """Validate + strip metadata, then store on Drive or on disk.
+
+    Returns (filename, mime, extra_columns). Raises ImageRejected (bad image or Drive unavailable)."""
     content, ext, mime = clean_image(file_storage.read())
     base = os.path.splitext(secure_filename(file_storage.filename or ""))[0][:40] or "photo"
     filename = f"{base}{'_' + suffix if suffix else ''}_{uuid4().hex[:12]}.{ext}"
+    if google.photos_on_drive():
+        try:
+            return filename, mime, google.store_photo(content, filename, mime, make_thumbnail(content), drive_folder)
+        except google.GoogleError as error:
+            raise ImageRejected(str(error)) from error
+        except Exception as error:  # noqa: BLE001 - network
+            raise ImageRejected("上傳到 Google 雲端硬碟失敗，請稍後再試。") from error
     storage_upload(bucket, filename, content, mime)
-    return filename, mime
+    return filename, mime, {}
+
+
+def photo_urls(bucket, row, version=""):
+    url = storage_public_url(bucket, row["filename"])
+    query = f"?v={version}" if version else ""
+    thumb = f"{url}{query}{'&' if query else '?'}size=thumb" if row.get("drive_thumb_id") else f"{url}{query}"
+    return f"{url}{query}", thumb
+
+
+def delete_photo_files(bucket, rows):
+    storage_remove(bucket, [r["filename"] for r in rows])
+    for r in rows:
+        if r.get("drive_file_id"):
+            google.forget_photo(r["drive_file_id"], r.get("drive_thumb_id"))
 
 
 def build_storage_key(original_name, suffix=""):
@@ -166,12 +215,13 @@ def upload_photo():
         if file.filename == "":
             continue
         try:
-            filename, mime = save_clean_image(GALLERY_BUCKET, file)
+            filename, mime, extra = save_clean_image(GALLERY_BUCKET, file, f"照片/相簿/{datetime.now():%Y-%m}")
         except ImageRejected as error:
             rejected.append(f"{file.filename}：{error}")
             continue
-        db.insert("gallery", {"filename": filename, "uploaded_by": uploader})
-        queue_gallery_photo(filename, mime)
+        db.insert("gallery", {"filename": filename, "uploaded_by": uploader, **extra})
+        if not extra:
+            queue_gallery_photo(filename, mime)  # server copy -> optional Drive backup
         saved_files.append(filename)
 
     if saved_files:
@@ -189,16 +239,14 @@ def upload_photo():
 
 @bp.route("/api/gallery", methods=["GET"])
 def get_gallery():
-    rows = db.select("gallery", columns="filename, uploaded_date", order_by="id", desc=True)
+    rows = db.select("gallery", columns="filename, uploaded_date, drive_thumb_id", order_by="id", desc=True)
     rows = sort_gallery_rows_by_saved_order(rows)
-    photos = [
-        {
-            "filename": row["filename"],
-            "src": f"{storage_public_url(GALLERY_BUCKET, row['filename'])}?v={row.get('uploaded_date', '')}",
-        }
-        for row in rows
-        if row.get("filename")
-    ]
+    photos = []
+    for row in rows:
+        if not row.get("filename"):
+            continue
+        src, thumb = photo_urls(GALLERY_BUCKET, row, row.get("uploaded_date") or "")
+        photos.append({"filename": row["filename"], "src": src, "thumb": thumb})
     return jsonify(photos)
 
 
@@ -223,13 +271,13 @@ def delete_photo():
 
     if not filename:
         return jsonify({"error": "No filename provided"}), 400
-    owner = db.select_one("gallery", "uploaded_by", [("eq", "filename", filename)])
+    owner = db.select_one("gallery", "*", [("eq", "filename", filename)])
     if not is_captain() and (not owner or owner.get("uploaded_by") != current_username()):
         return jsonify({"error": "只有隊長或上傳者可以刪除照片。"}), 403
 
     db.delete("gallery", [("eq", "filename", filename)])
 
-    storage_remove(GALLERY_BUCKET, [filename])
+    delete_photo_files(GALLERY_BUCKET, [owner] if owner else [{"filename": filename}])
 
     selected_photos = get_showcase_photos()
     if filename in selected_photos:

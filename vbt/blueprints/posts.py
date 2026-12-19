@@ -11,7 +11,7 @@ from .. import db
 from ..images import ImageRejected
 from ..security import audit, captain_required, current_user, current_username, is_captain, login_required, rate_limited
 from ..services import posts as svc
-from .media import POSTS_BUCKET, save_clean_image, storage_remove
+from .media import POSTS_BUCKET, delete_photo_files, save_clean_image
 from .members import _today
 
 bp = Blueprint("posts", __name__)
@@ -189,8 +189,8 @@ def delete_post(post_id):
         return jsonify({"error": "找不到貼文。"}), 404
     if not _can_edit(existing):
         return jsonify({"error": "只有作者或隊長可以刪除。"}), 403
-    photos = db.select("post_photos", "filename", [("eq", "post_id", post_id)])
-    storage_remove(POSTS_BUCKET, [p["filename"] for p in photos])
+    photos = db.select("post_photos", "*", [("eq", "post_id", post_id)])
+    delete_photo_files(POSTS_BUCKET, photos)
     db.delete("post_photos", [("eq", "post_id", post_id)])
     db.delete("posts", [("eq", "id", post_id)])
     audit("post_delete", f"{post_id} {existing['title'][:40]}")
@@ -215,13 +215,15 @@ def upload_post_photos(post_id):
         if not file or not file.filename:
             continue
         try:
-            filename, mime = save_clean_image(POSTS_BUCKET, file)
+            filename, mime, extra = save_clean_image(POSTS_BUCKET, file,
+                                                     f"{svc.drive_folder(post)}/{svc.doc_name(post)}")
         except ImageRejected as error:
             rejected.append(f"{file.filename}：{error}")
             continue
         db.insert("post_photos", {"post_id": post_id, "filename": filename, "uploaded_by": current_username(),
-                                  "created_at": _now()})
-        svc.queue_photo(post, filename, mime)
+                                  "created_at": _now(), **extra})
+        if not extra:
+            svc.queue_photo(post, filename, mime)  # server copy -> optional Drive backup
         saved.append(filename)
     if len(files) > room:
         rejected.append(f"超過每篇 {MAX_PHOTOS_PER_POST} 張的上限，多的沒有上傳。")
@@ -240,7 +242,7 @@ def delete_post_photo(photo_id):
     post = db.select_one("posts", "*", [("eq", "id", photo["post_id"])]) or {}
     if not (_can_edit(post) or photo.get("uploaded_by") == current_username()):
         return jsonify({"error": "只有上傳者、作者或隊長可以刪除照片。"}), 403
-    storage_remove(POSTS_BUCKET, [photo["filename"]])
+    delete_photo_files(POSTS_BUCKET, [photo])
     db.delete("post_photos", [("eq", "id", photo_id)])
     audit("post_photo_delete", str(photo_id))
     return jsonify({"status": "success", "post": _full(photo["post_id"]) if post else None})

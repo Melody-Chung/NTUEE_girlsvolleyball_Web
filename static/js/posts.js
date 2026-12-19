@@ -113,7 +113,7 @@ function renderPostBody(text) {
 function renderPostCard(post) {
     const photos = (post.photos || []).map((photo) => `
         <figure class="post-photo">
-            <a href="${escapeHtml(photo.url)}" target="_blank" rel="noopener"><img src="${escapeHtml(photo.url)}" alt="" loading="lazy"></a>
+            <a href="${escapeHtml(photo.url)}" target="_blank" rel="noopener"><img src="${escapeHtml(photo.thumb_url || photo.url)}" alt="" loading="lazy"></a>
             ${post.can_edit ? `<button type="button" class="post-photo__remove" title="刪除照片" onclick="deletePostPhoto(${photo.id})">&times;</button>` : ''}
         </figure>`).join('');
     const videos = (post.videos || []).map((id) => `

@@ -580,8 +580,21 @@ function renderGoogleSettings() {
                 <button type="button" class="court-btn court-btn--primary" ${st.configured ? '' : 'disabled'} onclick="connectGoogle()">連結 Google 帳號</button>
             </div>
         `),
-        card('3. 照片與貼文備份到 Google 雲端硬碟', `
-            ${toggleInput('google.drive_enabled', '上傳的照片和貼文自動複製一份到雲端硬碟')}
+        card('3. 照片存放位置', `
+            ${field('照片存在哪裡', `<select data-path="google.photo_storage">
+                <option value="server" ${settingsValue('google.photo_storage') !== 'drive' ? 'selected' : ''}>網站伺服器</option>
+                <option value="drive" ${settingsValue('google.photo_storage') === 'drive' ? 'selected' : ''}>只存在 Google 雲端硬碟（伺服器不留照片）</option>
+            </select>`)}
+            ${settingsValue('google.photo_storage') === 'drive' && !st.connected ? '<p class="settings-note settings-note--error">還沒連結 Google 帳號：現在上傳照片會失敗。請先完成第 2 步。</p>' : ''}
+            <p class="settings-note">伺服器上還有 <strong>${st.photos_on_server || 0}</strong> 張照片。${renderPhotoMigration(st.photo_migration)}</p>
+            <div class="settings-actions">
+                <button type="button" class="court-btn" ${st.connected && st.photo_storage === 'drive' && st.photos_on_server ? '' : 'disabled'} onclick="googleDriveAction('migrate_photos', this)">把伺服器上的照片搬到雲端硬碟</button>
+            </div>
+            <p class="settings-note">改成雲端硬碟後，新上傳的照片直接存到雲端硬碟，網站顯示時再從雲端讀取（只限隊員的照片仍然要登入才看得到）。搬移會在雲端確認上傳成功後才刪除伺服器上的檔案。首頁輪播的裁切圖很小，仍留在伺服器。<br>
+            ⚠ 照片存在雲端時，請不要中斷 Google 連結或換帳號，否則照片會暫時無法顯示；網站縮圖資料夾也請勿刪除。</p>
+        `, '伺服器空間不夠時建議用雲端硬碟。'),
+        card('4. 貼文備份到 Google 雲端硬碟', `
+            ${toggleInput('google.drive_enabled', '每篇貼文自動存一份 Google 文件到雲端硬碟（照片存在伺服器時，照片也會備份）')}
             ${field('雲端資料夾名稱', textInput('google.drive_folder_name', { placeholder: `${APP_CONFIG.team?.name || '球隊'} 網站資料` }), '只在第一次建立資料夾時使用')}
             <p class="settings-note">待上傳 ${queue.pending || 0}　已完成 ${queue.done || 0}　失敗 ${queue.error || 0}${st.last_drive_sync ? `　上次同步 ${escapeHtml(st.last_drive_sync)}` : ''}</p>
             ${errors ? `<ul class="settings-list settings-list--error">${errors}</ul>` : ''}
@@ -590,8 +603,8 @@ function renderGoogleSettings() {
                 <button type="button" class="court-btn" ${st.connected ? '' : 'disabled'} onclick="googleDriveAction('backfill', this)">備份所有舊照片與貼文</button>
                 ${queue.error ? `<button type="button" class="court-btn court-btn--ghost" onclick="googleDriveAction('retry', this)">重試失敗項目</button>` : ''}
             </div>
-        `, '照片仍然存在網站上；雲端硬碟是自動備份，Google 暫時連不上也不會遺失。'),
-        card('4. YouTube 播放清單同步', `
+        `, '自動備份：Google 暫時連不上時會排隊、之後自動重試，不會遺失。'),
+        card('5. YouTube 播放清單同步', `
             ${toggleInput('google.youtube_sync_enabled', '每小時自動把播放清單的新影片加到「資料 → 影片」')}
             <div class="settings-rows">${playlistRows || '<p class="muted">還沒有播放清單。</p>'}</div>
             <div class="settings-actions">
@@ -608,6 +621,12 @@ function renderGoogleSettings() {
             <p class="settings-note">流程：在 YouTube 上傳影片（公開或不公開）→ 加入播放清單 → 網站自動同步。不公開清單需要「連結 Google 帳號」用的是清單擁有者；公開清單只填 API key 也可以。${st.last_youtube_sync ? `上次同步 ${escapeHtml(st.last_youtube_sync)}` : ''}</p>
         `, '網站不直接上傳到 YouTube：未經 Google 審核的應用程式透過 API 上傳的影片會被強制設為私人，所以直接在 YouTube 上傳最穩。'),
     ].join('');
+}
+
+function renderPhotoMigration(progress) {
+    if (!progress || !progress.total) return '';
+    if (!progress.finished_at) return `　搬移中：${progress.done}/${progress.total}`;
+    return `　上次搬移：完成 ${progress.done}/${progress.total}${progress.failed ? `，失敗 ${progress.failed}（${escapeHtml(progress.last_error || '檔案不存在')}）` : ''}`;
 }
 
 function updatePlaylistRow(index, key, value) {
@@ -653,7 +672,10 @@ async function connectGoogle() {
 }
 
 async function disconnectGoogle(button) {
-    if (!confirm('中斷 Google 連結？已備份到雲端的檔案不會被刪除。')) return;
+    const warning = googleState.status?.photo_storage === 'drive'
+        ? '照片目前存在雲端硬碟：中斷後網站上的照片會無法顯示，直到用同一個 Google 帳號重新連結。確定中斷？'
+        : '中斷 Google 連結？已備份到雲端的檔案不會被刪除。';
+    if (!confirm(warning)) return;
     await withButtonLoading(button, '處理中', async () => {
         await apiJson('/api/google/disconnect', { method: 'POST', body: {} });
         await loadGoogleStatus(true);

@@ -55,12 +55,14 @@ def row_to_post(row, photos=None) -> dict:
 def photos_for(post_ids) -> dict[int, list]:
     if not post_ids:
         return {}
-    rows = db.select("post_photos", "id, post_id, filename, caption", [("in", "post_id", list(post_ids))], order_by="id")
+    rows = db.select("post_photos", "id, post_id, filename, caption, drive_thumb_id",
+                     [("in", "post_id", list(post_ids))], order_by="id")
     grouped: dict[int, list] = {}
     for row in rows:
+        url = f"/media/{POST_BUCKET}/{row['filename']}"
         grouped.setdefault(row["post_id"], []).append(
-            {"id": row["id"], "filename": row["filename"], "caption": row["caption"],
-             "url": f"/media/{POST_BUCKET}/{row['filename']}"})
+            {"id": row["id"], "filename": row["filename"], "caption": row["caption"], "url": url,
+             "thumb_url": f"{url}?size=thumb" if row.get("drive_thumb_id") else url})
     return grouped
 
 
@@ -123,7 +125,7 @@ def backfill_drive() -> int:
     """Queue everything that was uploaded before Drive was connected."""
     count = 0
     done_refs = {r["ref"] for r in db.select("drive_sync", "ref", [("in", "status", ["done", "pending", "error"])])}
-    for row in db.select("gallery", "filename, uploaded_date", order_by="id"):
+    for row in db.select("gallery", "filename, uploaded_date", [("is", "drive_file_id", None)], order_by="id"):
         ref = f"{GALLERY_BUCKET}/{row['filename']}"
         if ref not in done_refs:
             month = str(row.get("uploaded_date") or "")[:7] or "未分類"
@@ -134,7 +136,7 @@ def backfill_drive() -> int:
         if str(post_id) not in done_refs:
             queue_post(post_id)
             count += 1
-    for photo in db.select("post_photos", "post_id, filename"):
+    for photo in db.select("post_photos", "post_id, filename", [("is", "drive_file_id", None)]):
         ref = f"{POST_BUCKET}/{photo['filename']}"
         if ref not in done_refs and photo["post_id"] in posts:
             queue_photo(posts[photo["post_id"]], photo["filename"], "")

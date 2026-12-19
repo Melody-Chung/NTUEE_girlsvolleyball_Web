@@ -319,5 +319,112 @@ class SmokeTest(unittest.TestCase):
         self.assertEqual(c.delete(f"/api/posts/{match_post['id']}", headers=csrf()).status_code, 200)
         self.assertEqual(c.get(photo_url).status_code, 404)
 
+    def test_zz_photos_only_on_drive(self):
+        import io
+        from types import SimpleNamespace
+        from unittest import mock
+
+        from PIL import Image
+
+        from vbt import config as vconfig
+        from vbt import db as vdb
+        from vbt.services import google
+
+        c = self.app.test_client()
+        csrf = lambda: {"X-CSRF-Token": c.get("/api/me").json["csrf_token"]}  # noqa: E731
+        if c.post("/api/login", json={"username": "cap", "password": "Captain123"}, headers=csrf()).status_code != 200:
+            c.post("/api/register", json={"username": "cap", "password": "Captain123"}, headers=csrf())
+            c.post("/api/login", json={"username": "cap", "password": "Captain123"}, headers=csrf())
+
+        def jpeg(color):
+            buf = io.BytesIO()
+            Image.new("RGB", (1200, 900), color).save(buf, "JPEG")
+            return buf.getvalue()
+
+        # a photo uploaded while photos are still on the server
+        r = c.post("/api/upload-photo", data={"file": [(io.BytesIO(jpeg("red")), "old.jpg")]}, headers=csrf(),
+                   content_type="multipart/form-data")
+        self.assertEqual(r.status_code, 200)
+        old_name = vdb.select("gallery", "filename", order_by="id", desc=True, limit=1)[0]["filename"]
+        self.assertTrue((vconfig.UPLOAD_DIR / "gallery" / old_name).exists())
+
+        settings = c.get("/api/settings").json["config"]
+        settings["google"]["photo_storage"] = "drive"
+        self.assertEqual(c.post("/api/settings", json=settings, headers=csrf()).json["config"]["google"]["photo_storage"],
+                         "drive")
+
+        # Drive selected but not connected: uploads are refused, nothing written to disk
+        before = set((vconfig.UPLOAD_DIR / "gallery").iterdir())
+        r = c.post("/api/upload-photo", data={"file": [(io.BytesIO(jpeg("blue")), "x.jpg")]}, headers=csrf(),
+                   content_type="multipart/form-data").json
+        self.assertIn("Google", r["rejected"][0])
+        self.assertEqual(set((vconfig.UPLOAD_DIR / "gallery").iterdir()), before)
+
+        drive, trashed = {}, []
+
+        def fake_upload(content, name, mime, folder_id, convert_to=None):
+            file_id = f"id{len(drive) + 1}"
+            drive[file_id] = (content, mime, folder_id, name)
+            return file_id
+
+        def fake_get(url, params=None, headers=None, timeout=None):
+            file_id = url.rsplit("/", 1)[-1]
+            content, mime = drive[file_id][:2]
+            return SimpleNamespace(status_code=200, content=content, headers={"content-type": mime})
+
+        with mock.patch.object(google, "is_configured", return_value=True), \
+                mock.patch.object(google, "is_connected", return_value=True), \
+                mock.patch.object(google, "ensure_folder", side_effect=lambda path: "folder:" + path), \
+                mock.patch.object(google, "upload_bytes", side_effect=fake_upload), \
+                mock.patch.object(google, "trash_file", side_effect=trashed.append), \
+                mock.patch.object(google, "_auth_headers", return_value={}), \
+                mock.patch.object(google.requests, "get", side_effect=fake_get):
+            r = c.post("/api/upload-photo", data={"file": [(io.BytesIO(jpeg("green")), "new.jpg")]}, headers=csrf(),
+                       content_type="multipart/form-data").json
+            self.assertEqual(r["rejected"], [])
+            self.assertEqual(set((vconfig.UPLOAD_DIR / "gallery").iterdir()), before)  # nothing on the server
+            new = vdb.select("gallery", "*", order_by="id", desc=True, limit=1)[0]
+            self.assertTrue(new["drive_file_id"] and new["drive_thumb_id"])
+            self.assertTrue(drive[new["drive_file_id"]][2].startswith("folder:照片/相簿/"))
+            listed = next(p for p in c.get("/api/gallery").json if p["filename"] == new["filename"])
+            full, thumb = c.get(listed["src"]), c.get(listed["thumb"])
+            self.assertEqual(full.status_code, 200)
+            self.assertEqual(Image.open(io.BytesIO(full.data)).size, (1200, 900))
+            self.assertLessEqual(max(Image.open(io.BytesIO(thumb.data)).size), 640)
+            self.assertIn("immutable", full.headers["Cache-Control"])
+
+            # members-only post photo on Drive still needs a login
+            post = c.post("/api/posts", json={"category": "match", "title": "雲端照片", "event_date": "2026-05-01"},
+                          headers=csrf()).json
+            r = c.post(f"/api/posts/{post['id']}/photos", data={"file": [(io.BytesIO(jpeg("navy")), "m.jpg")]},
+                       headers=csrf(), content_type="multipart/form-data").json
+            photo = r["post"]["photos"][0]
+            self.assertTrue(photo["thumb_url"].endswith("size=thumb"))
+            anon = self.app.test_client()
+            self.assertEqual(anon.get(photo["url"]).status_code, 404)
+            self.assertEqual(c.get(photo["url"]).status_code, 200)
+
+            # move the old server photo to Drive: server copy removed only after the upload worked
+            self.assertGreaterEqual(google.local_photo_count(), 1)
+            progress = google.migrate_local_photos()
+            self.assertEqual(progress["failed"], 0)
+            self.assertFalse((vconfig.UPLOAD_DIR / "gallery" / old_name).exists())
+            self.assertEqual(google.local_photo_count(), 0)
+            moved = vdb.select_one("gallery", "*", [("eq", "filename", old_name)])
+            self.assertEqual(c.get(f"/media/gallery/{old_name}").status_code, 200)
+
+            # deleting moves the Drive files to the trash
+            c.post("/api/delete-photo", json={"filename": old_name}, headers=csrf())
+            self.assertIn(moved["drive_file_id"], trashed)
+            self.assertIn(moved["drive_thumb_id"], trashed)
+            c.delete(f"/api/posts/{post['id']}", headers=csrf())
+
+        # Google unreachable -> 503 instead of a crash
+        with mock.patch.object(google, "fetch_photo", side_effect=google.GoogleError("down")):
+            self.assertEqual(c.get(listed["src"]).status_code, 503)
+
+        settings["google"]["photo_storage"] = "server"
+        c.post("/api/settings", json=settings, headers=csrf())
+
 if __name__ == "__main__":
     unittest.main()

@@ -12,9 +12,11 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import mimetypes
 import secrets
 import threading
 import time
+from collections import OrderedDict
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlencode
@@ -259,6 +261,120 @@ def trash_file(file_id: str) -> None:
 
 
 # ---------------------------------------------------------------------------
+# Photos stored only in Drive (photo_storage = "drive")
+# ---------------------------------------------------------------------------
+
+PHOTO_CACHE_BYTES = 64 * 1024 * 1024  # in memory only: nothing is written to the server's disk
+_photo_cache: "OrderedDict[str, tuple[bytes, str]]" = OrderedDict()
+_photo_cache_size = 0
+_photo_cache_lock = threading.Lock()
+
+
+def photos_on_drive() -> bool:
+    return get_config()["google"]["photo_storage"] == "drive"
+
+
+def store_photo(content: bytes, filename: str, mime: str, thumb: bytes, folder_path: str) -> dict:
+    """Upload a cleaned photo + its thumbnail. Returns the ids to keep in the database."""
+    if not (is_configured() and is_connected()):
+        raise GoogleError("照片設定為存在 Google 雲端硬碟，但還沒連結 Google 帳號（請隊長到 設定 → Google 與 YouTube）。")
+    full_id = upload_bytes(content, filename, mime, ensure_folder(folder_path))
+    try:
+        thumb_id = upload_bytes(thumb, f"thumb_{filename.rsplit('.', 1)[0]}.jpg", "image/jpeg",
+                                ensure_folder("網站縮圖（請勿刪除）"))
+    except (GoogleError, requests.RequestException):
+        thumb_id = None  # the full photo is enough; grids just load the bigger file
+    _save_state(last_drive_sync=_now(), last_error="")
+    return {"drive_file_id": full_id, "drive_thumb_id": thumb_id}
+
+
+def fetch_photo(file_id: str) -> tuple[bytes, str]:
+    global _photo_cache_size
+    with _photo_cache_lock:
+        hit = _photo_cache.get(file_id)
+        if hit:
+            _photo_cache.move_to_end(file_id)
+            return hit
+    response = requests.get(f"{DRIVE_FILES}/{file_id}", params={"alt": "media"}, headers=_auth_headers(),
+                            timeout=TIMEOUT)
+    _check(response, "讀取照片")
+    item = (response.content, response.headers.get("content-type", "application/octet-stream").split(";")[0])
+    with _photo_cache_lock:
+        if file_id not in _photo_cache and len(item[0]) < PHOTO_CACHE_BYTES // 8:
+            _photo_cache[file_id] = item
+            _photo_cache_size += len(item[0])
+            while _photo_cache_size > PHOTO_CACHE_BYTES and _photo_cache:
+                _, (old, _mime) = _photo_cache.popitem(last=False)
+                _photo_cache_size -= len(old)
+    return item
+
+
+def forget_photo(*file_ids) -> None:
+    """Move a deleted photo (and thumbnail) to the Drive trash; recoverable there for 30 days."""
+    global _photo_cache_size
+    for file_id in [f for f in file_ids if f]:
+        with _photo_cache_lock:
+            old = _photo_cache.pop(file_id, None)
+            if old:
+                _photo_cache_size -= len(old[0])
+        try:
+            trash_file(file_id)
+        except (GoogleError, requests.RequestException):
+            pass
+
+
+_migration_lock = threading.Lock()
+
+
+def migrate_local_photos() -> dict:
+    """Move every photo still on the server into Drive, then delete the server copy."""
+    from ..images import make_thumbnail
+    from .posts import drive_folder, doc_name
+
+    if not _migration_lock.acquire(blocking=False):
+        return state().get("photo_migration") or {}
+    try:
+        jobs = []
+        for row in db.select("gallery", "id, filename, uploaded_date", [("is", "drive_file_id", None)]):
+            month = str(row.get("uploaded_date") or "")[:7] or "未分類"
+            jobs.append(("gallery", row["id"], "gallery", row["filename"], f"照片/相簿/{month}"))
+        posts = {p["id"]: p for p in db.select("posts", "*")}
+        for row in db.select("post_photos", "id, post_id, filename", [("is", "drive_file_id", None)]):
+            post = posts.get(row["post_id"])
+            if post:
+                jobs.append(("post_photos", row["id"], "posts", row["filename"],
+                             f"{drive_folder(post)}/{doc_name(post)}"))
+        progress = {"total": len(jobs), "done": 0, "failed": 0, "started_at": _now(), "finished_at": ""}
+        _save_state(photo_migration=progress)
+        for table, row_id, bucket, filename, folder in jobs:
+            path = local_path(bucket, filename)
+            try:
+                content = path.read_bytes()
+                mime = mimetypes.guess_type(filename)[0] or "image/jpeg"
+                ids = store_photo(content, filename, mime, make_thumbnail(content), folder)
+                db.update(table, ids, [("eq", "id", row_id)])
+                path.unlink(missing_ok=True)
+                progress["done"] += 1
+            except FileNotFoundError:
+                progress["failed"] += 1
+            except Exception as error:  # noqa: BLE001 - keep going, report at the end
+                progress["failed"] += 1
+                progress["last_error"] = str(error)[:200]
+            _save_state(photo_migration=progress)
+        progress["finished_at"] = _now()
+        _save_state(photo_migration=progress)
+        return progress
+    finally:
+        _migration_lock.release()
+
+
+def local_photo_count() -> int:
+    conn = db.connect()
+    return sum(conn.execute(f"SELECT COUNT(*) FROM {t} WHERE drive_file_id IS NULL").fetchone()[0]
+               for t in ("gallery", "post_photos"))
+
+
+# ---------------------------------------------------------------------------
 # Drive mirror queue
 # ---------------------------------------------------------------------------
 
@@ -443,6 +559,9 @@ def status() -> dict:
         "last_youtube_result": current.get("last_youtube_result"),
         "last_error": current.get("last_error", ""),
         "queue": queue_stats(),
+        "photo_storage": get_config()["google"]["photo_storage"],
+        "photos_on_server": local_photo_count(),
+        "photo_migration": current.get("photo_migration"),
         "scopes": SCOPES,
     }
 

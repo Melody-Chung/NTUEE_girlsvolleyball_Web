@@ -110,6 +110,15 @@ def google_drive_action():
         count = backfill_drive()
         audit("drive_backfill", str(count))
         return jsonify({"status": "success", "message": f"已排入 {count} 個項目，稍後會陸續上傳。"})
+    if action == "migrate_photos":
+        if not (google.is_configured() and google.is_connected()):
+            return jsonify({"error": "請先連結 Google 帳號。"}), 400
+        if not google.photos_on_drive():
+            return jsonify({"error": "請先把「照片存放位置」改成 Google 雲端硬碟並儲存。"}), 400
+        import threading
+        threading.Thread(target=google.migrate_local_photos, name="vbt-photo-migrate", daemon=True).start()
+        audit("photo_migration_start", str(google.local_photo_count()))
+        return jsonify({"status": "started", "message": "開始搬移，照片會一張張移到雲端硬碟，可以重新整理看進度。"})
     if action == "create_folder":
         try:
             google.ensure_root_folder()

@@ -170,6 +170,10 @@ MIGRATIONS = [
     ("users", "last_login_at", "TEXT"),
     ("users", "member_type", "TEXT NOT NULL DEFAULT 'active'"),
     ("videos", "yt_video_id", "TEXT"),
+    ("gallery", "drive_file_id", "TEXT"),
+    ("gallery", "drive_thumb_id", "TEXT"),
+    ("post_photos", "drive_file_id", "TEXT"),
+    ("post_photos", "drive_thumb_id", "TEXT"),
     ("videos", "source", "TEXT"),
 ]
 

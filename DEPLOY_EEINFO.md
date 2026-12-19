@@ -118,6 +118,7 @@ ssh eeinfo systemctl --user restart vbt
 ```
 
 有網址後，Google 雲端硬碟 / YouTube 的設定照 `DEPLOY.md` 第 10 節做（重新導向網址要用正式網址）。
+eeinfo 磁碟只剩約 1.5 GB，連結 Google 後建議把「照片存放位置」改成「只存在 Google 雲端硬碟」，再按搬移，伺服器就不會存照片。
 
 ---
 

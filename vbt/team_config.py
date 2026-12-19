@@ -83,6 +83,10 @@ DEFAULT_CONFIG = {
         # OAuth client (Google Cloud console, type "Web application"); the secret is stored encrypted.
         "client_id": "",
         "drive_enabled": False,
+        # "server": photos stay on the web server (Drive optional backup)
+        # "drive": photos live only in Google Drive; the server keeps no copy and serves them through
+        #          an authenticated proxy (so members-only photos stay private)
+        "photo_storage": "server",
         "drive_folder_name": "",
         "youtube_sync_enabled": False,
         # [{"playlist_id": "PL...", "section_title": "大電盃"}]
@@ -330,6 +334,7 @@ def validate(payload: dict) -> dict:
     client_id = _clean_str(google["client_id"], 200)
     google["client_id"] = client_id if re.match(r"^[\w.-]+\.apps\.googleusercontent\.com$", client_id) else ""
     google["drive_enabled"] = bool(google["drive_enabled"])
+    google["photo_storage"] = google["photo_storage"] if google.get("photo_storage") in {"server", "drive"} else "server"
     google["drive_folder_name"] = _clean_str(google["drive_folder_name"], 80)
     google["youtube_sync_enabled"] = bool(google["youtube_sync_enabled"])
     playlists = []
