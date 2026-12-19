@@ -17,6 +17,7 @@ const SETTINGS_TABS = [
     { key: 'venue', label: '場地與投籤' },
     { key: 'accounts', label: '台大場租帳號' },
     { key: 'automation', label: '自動化' },
+    { key: 'google', label: 'Google 與 YouTube' },
     { key: 'facebook', label: 'Facebook' },
     { key: 'security', label: '安全' },
 ];
@@ -88,6 +89,7 @@ function renderSettingsPage() {
         venue: renderVenueSettings,
         accounts: renderAccountSettings,
         automation: renderAutomationSettings,
+        google: renderGoogleSettings,
         facebook: renderFacebookSettings,
         security: renderSecuritySettings,
     };
@@ -471,6 +473,18 @@ function renderAutomationSettings() {
             </div>
             <p class="settings-note">${renderScheduleLine(schedule.fb_post)}　需要在 Facebook 分頁設定粉專 ID 與權杖。</p>
         `),
+        card('自動練球文', `
+            ${toggleInput('posts.practice_post_enabled', '練球日自動發一篇練球文（場地、菜單、請假名單）')}
+            <div class="settings-grid">
+                ${field('第一段開始前幾分鐘發文', numberInput('posts.practice_post_lead_minutes', 0, 1440), '例如 18:00 開始、填 360 就是 12:00 發文')}
+            </div>
+            ${toggleInput('posts.practice_post_skip_no_court', '那天沒場就不發')}
+            <p class="settings-note">${renderScheduleLine(schedule.practice_post)}　練球文發在「資料 → 貼文」，隊長之後可以再編輯。</p>
+            <div class="settings-actions">
+                <input type="date" id="settings-practice-date" value="${escapeHtml(todayIso())}">
+                <button type="button" class="court-btn" onclick="runPracticePostNow(this)">立即產生這天的練球文</button>
+            </div>
+        `),
         card('最近執行紀錄', runs
             ? `<div class="table-scroll"><table class="settings-table"><thead><tr><th>時間</th><th>工作</th><th>狀態</th><th>訊息</th></tr></thead><tbody>${runs}</tbody></table></div>`
             : '<p class="muted">還沒有執行紀錄。</p>'),
@@ -491,6 +505,199 @@ async function runSettingsJob(job, button) {
         }
     });
 }
+
+async function runPracticePostNow(button) {
+    const date = document.getElementById('settings-practice-date')?.value;
+    await withButtonLoading(button, '產生中', async () => {
+        try {
+            if (settingsState.dirty) await saveSettings(null, { quiet: true });
+            const post = await apiJson('/api/posts/practice_now', { method: 'POST', body: { date } });
+            showToast(`已產生「${post.title}」`, 'success');
+        } catch (error) {
+            showToast(error.message, 'error', 6000);
+        }
+    });
+}
+
+// --- Google Drive / YouTube -------------------------------------------------
+
+const googleState = { status: null, loading: false };
+
+async function loadGoogleStatus(force = false) {
+    if (googleState.loading || (googleState.status && !force)) return;
+    googleState.loading = true;
+    try {
+        googleState.status = await apiJson('/api/google/status');
+    } catch (error) {
+        googleState.status = { error: error.message };
+    } finally {
+        googleState.loading = false;
+    }
+    if (settingsState.tab === 'google') renderSettingsPage();
+}
+
+function renderGoogleSettings() {
+    const st = googleState.status;
+    if (!st) {
+        loadGoogleStatus();
+        return '<p class="panel-placeholder">讀取 Google 連線狀態...</p>';
+    }
+    if (st.error) return `<p class="panel-placeholder panel-placeholder--error">${escapeHtml(st.error)}</p>`;
+    const secrets = st.secrets || {};
+    const queue = st.queue || {};
+    const playlists = settingsValue('google.youtube_playlists') || [];
+    const playlistRows = playlists.map((item, index) => `
+        <div class="settings-row">
+            <input type="text" value="${escapeHtml(item.playlist_id)}" placeholder="播放清單網址或 ID" onchange="updatePlaylistRow(${index}, 'playlist_id', this.value)">
+            <input type="text" value="${escapeHtml(item.section_title)}" placeholder="放到哪個影片分類" onchange="updatePlaylistRow(${index}, 'section_title', this.value)">
+            <button type="button" class="link-btn link-btn--danger" onclick="removePlaylistRow(${index})">移除</button>
+        </div>`).join('');
+    const errors = (queue.recent_errors || []).map((row) => `<li>${escapeHtml(row.name || '')}：${escapeHtml(row.error || '')}</li>`).join('');
+    return [
+        card('1. Google OAuth 用戶端', `
+            <div class="settings-grid">
+                ${field('Client ID', textInput('google.client_id', { placeholder: 'xxxx.apps.googleusercontent.com' }))}
+                <div class="settings-field"><span class="settings-field__label">Client Secret</span>
+                    <div class="secret-row">
+                        <span class="secret-pill ${secrets.google_client_secret ? 'secret-pill--set' : ''}">${secrets.google_client_secret ? '已設定' : '未設定'}</span>
+                        <button type="button" class="link-btn" onclick="setGoogleSecret('google_client_secret', '貼上 Google OAuth Client Secret（會加密保存）')">${secrets.google_client_secret ? '更換' : '設定'}</button>
+                        ${secrets.google_client_secret ? `<button type="button" class="link-btn link-btn--danger" onclick="setGoogleSecret('google_client_secret', null)">清除</button>` : ''}
+                    </div>
+                </div>
+            </div>
+            <p class="settings-note">在 Google Cloud Console 建立「網頁應用程式」類型的 OAuth 用戶端，已授權的重新導向 URI 填：<code>${escapeHtml(st.redirect_uri || '')}</code>。並啟用 Google Drive API 與 YouTube Data API v3。</p>
+        `, '詳細步驟見 DEPLOY.md 的「Google 雲端硬碟與 YouTube」。'),
+        card('2. 連結 Google 帳號', st.connected ? `
+            <p>已連結：<strong>${escapeHtml(st.email || '（未知帳號）')}</strong>${st.connected_at ? `　<span class="muted">${escapeHtml(st.connected_at)}</span>` : ''}</p>
+            <div class="settings-actions">
+                ${st.root_folder_url ? `<a class="court-btn" href="${escapeHtml(st.root_folder_url)}" target="_blank" rel="noopener">開啟雲端資料夾</a>` : `<button type="button" class="court-btn" onclick="googleDriveAction('create_folder', this)">建立雲端資料夾</button>`}
+                <button type="button" class="court-btn court-btn--ghost" onclick="disconnectGoogle(this)">中斷連結</button>
+            </div>
+            <p class="settings-note">網站只能存取「自己建立的檔案」（drive.file 權限），看不到雲端硬碟裡其他檔案。可以把網站建立的資料夾拖進女排的共用資料夾。</p>
+        ` : `
+            <p class="muted">${st.configured ? '用女排的 Google 帳號登入並授權。' : '請先完成上一步並儲存設定。'}</p>
+            <div class="settings-actions">
+                <button type="button" class="court-btn court-btn--primary" ${st.configured ? '' : 'disabled'} onclick="connectGoogle()">連結 Google 帳號</button>
+            </div>
+        `),
+        card('3. 照片與貼文備份到 Google 雲端硬碟', `
+            ${toggleInput('google.drive_enabled', '上傳的照片和貼文自動複製一份到雲端硬碟')}
+            ${field('雲端資料夾名稱', textInput('google.drive_folder_name', { placeholder: `${APP_CONFIG.team?.name || '球隊'} 網站資料` }), '只在第一次建立資料夾時使用')}
+            <p class="settings-note">待上傳 ${queue.pending || 0}　已完成 ${queue.done || 0}　失敗 ${queue.error || 0}${st.last_drive_sync ? `　上次同步 ${escapeHtml(st.last_drive_sync)}` : ''}</p>
+            ${errors ? `<ul class="settings-list settings-list--error">${errors}</ul>` : ''}
+            ${st.last_error ? `<p class="settings-note settings-note--error">${escapeHtml(st.last_error)}</p>` : ''}
+            <div class="settings-actions">
+                <button type="button" class="court-btn" ${st.connected ? '' : 'disabled'} onclick="googleDriveAction('backfill', this)">備份所有舊照片與貼文</button>
+                ${queue.error ? `<button type="button" class="court-btn court-btn--ghost" onclick="googleDriveAction('retry', this)">重試失敗項目</button>` : ''}
+            </div>
+        `, '照片仍然存在網站上；雲端硬碟是自動備份，Google 暫時連不上也不會遺失。'),
+        card('4. YouTube 播放清單同步', `
+            ${toggleInput('google.youtube_sync_enabled', '每小時自動把播放清單的新影片加到「資料 → 影片」')}
+            <div class="settings-rows">${playlistRows || '<p class="muted">還沒有播放清單。</p>'}</div>
+            <div class="settings-actions">
+                <button type="button" class="court-btn court-btn--ghost" onclick="addPlaylistRow()">新增播放清單</button>
+                <button type="button" class="court-btn" onclick="syncYoutubeNow(this)">立即同步</button>
+            </div>
+            <div class="settings-field"><span class="settings-field__label">YouTube API key（選用）</span>
+                <div class="secret-row">
+                    <span class="secret-pill ${secrets.youtube_api_key ? 'secret-pill--set' : ''}">${secrets.youtube_api_key ? '已設定' : '未設定'}</span>
+                    <button type="button" class="link-btn" onclick="setGoogleSecret('youtube_api_key', '貼上 YouTube Data API key（會加密保存）')">${secrets.youtube_api_key ? '更換' : '設定'}</button>
+                    ${secrets.youtube_api_key ? `<button type="button" class="link-btn link-btn--danger" onclick="setGoogleSecret('youtube_api_key', null)">清除</button>` : ''}
+                </div>
+            </div>
+            <p class="settings-note">流程：在 YouTube 上傳影片（公開或不公開）→ 加入播放清單 → 網站自動同步。不公開清單需要「連結 Google 帳號」用的是清單擁有者；公開清單只填 API key 也可以。${st.last_youtube_sync ? `上次同步 ${escapeHtml(st.last_youtube_sync)}` : ''}</p>
+        `, '網站不直接上傳到 YouTube：未經 Google 審核的應用程式透過 API 上傳的影片會被強制設為私人，所以直接在 YouTube 上傳最穩。'),
+    ].join('');
+}
+
+function updatePlaylistRow(index, key, value) {
+    const list = settingsValue('google.youtube_playlists') || [];
+    list[index][key] = value;
+    setSettingsValue('google.youtube_playlists', list);
+}
+
+function addPlaylistRow() {
+    const list = settingsValue('google.youtube_playlists') || [];
+    list.push({ playlist_id: '', section_title: '比賽影片' });
+    setSettingsValue('google.youtube_playlists', list);
+    renderSettingsPage();
+}
+
+function removePlaylistRow(index) {
+    const list = settingsValue('google.youtube_playlists') || [];
+    list.splice(index, 1);
+    setSettingsValue('google.youtube_playlists', list);
+    renderSettingsPage();
+}
+
+async function setGoogleSecret(field, promptText) {
+    let value = '';
+    if (promptText) {
+        value = prompt(promptText);
+        if (!value) return;
+    } else if (!confirm('確定清除？')) {
+        return;
+    }
+    try {
+        await apiJson('/api/google/credentials', { method: 'POST', body: { [field]: value } });
+        await loadGoogleStatus(true);
+        showToast('已保存', 'success');
+    } catch (error) {
+        showToast(error.message, 'error');
+    }
+}
+
+async function connectGoogle() {
+    if (settingsState.dirty) await saveSettings(null, { quiet: true });
+    window.location.href = '/google/connect';
+}
+
+async function disconnectGoogle(button) {
+    if (!confirm('中斷 Google 連結？已備份到雲端的檔案不會被刪除。')) return;
+    await withButtonLoading(button, '處理中', async () => {
+        await apiJson('/api/google/disconnect', { method: 'POST', body: {} });
+        await loadGoogleStatus(true);
+    });
+}
+
+async function googleDriveAction(action, button) {
+    await withButtonLoading(button, '處理中', async () => {
+        try {
+            if (settingsState.dirty) await saveSettings(null, { quiet: true });
+            const data = await apiJson('/api/google/drive', { method: 'POST', body: { action } });
+            if (data.message) showToast(data.message, 'success');
+            await loadGoogleStatus(true);
+        } catch (error) {
+            showToast(error.message, 'error', 6000);
+        }
+    });
+}
+
+async function syncYoutubeNow(button) {
+    await withButtonLoading(button, '同步中', async () => {
+        try {
+            if (settingsState.dirty) await saveSettings(null, { quiet: true });
+            const data = await apiJson('/api/google/sync_youtube', { method: 'POST', body: {} });
+            showToast(data.message || '同步完成', 'success', 5000);
+            await loadGoogleStatus(true);
+            if (typeof loadVideoSections === 'function') loadVideoSections();
+        } catch (error) {
+            showToast(error.message, 'error', 7000);
+        }
+    });
+}
+
+function handleGoogleRedirectResult() {
+    const params = new URLSearchParams(window.location.search);
+    if (!params.has('google') && !params.has('google_error')) return;
+    if (params.get('google') === 'connected') showToast('Google 帳號已連結', 'success', 5000);
+    if (params.get('google_error')) showToast(params.get('google_error'), 'error', 8000);
+    history.replaceState(null, '', window.location.pathname);
+    settingsState.tab = 'google';
+    sessionStorage.setItem('vbt_settings_tab', 'google');
+    sessionStorage.setItem(LAST_SECTION_KEY, 'settings');
+}
+handleGoogleRedirectResult();
 
 function renderFacebookSettings() {
     const hasToken = settingsState.secrets.fb_page_token;
@@ -582,7 +789,11 @@ function renderSecuritySettings() {
                 <li>權限一律在伺服器端檢查，不再相信瀏覽器 localStorage 的角色。</li>
                 <li>連續登入失敗會暫時鎖定（同帳號 8 次 / 同 IP 24 次，15 分鐘）。</li>
                 <li>改密碼後，其他裝置的登入會自動失效。</li>
-                <li>台大場租密碼與 FB 權杖以加密金鑰加密保存，查看需要再次輸入密碼，並寫入稽核紀錄。</li>
+                <li>台大場租密碼、FB 權杖、Google 授權以加密金鑰加密保存，查看需要再次輸入密碼，並寫入稽核紀錄。</li>
+                <li>上傳的照片會重新編碼：確認真的是圖片、移除 GPS 位置等 EXIF 資料、限制解析度。</li>
+                <li>上傳與發文有頻率限制；只限隊員的貼文照片未登入看不到。</li>
+                <li>網頁加上 Content-Security-Policy，只允許本站與必要的 CDN / YouTube。</li>
+                <li>Google 只要求最小權限：雲端硬碟只能碰網站自己建立的檔案、YouTube 唯讀。</li>
                 <li>部署在 HTTPS 後請設定 <code>VBT_COOKIE_SECURE=1</code>。</li>
             </ul>
         `),

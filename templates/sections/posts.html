@@ -1,0 +1,17 @@
+<div id="posts" class="posts-block">
+    <div class="posts-head">
+        <h4 class="subsection-title">貼文</h4>
+        <button type="button" class="court-btn court-btn--primary" onclick="openPostEditor()"><i class="fas fa-pen"></i> 發文</button>
+    </div>
+    <div class="posts-toolbar">
+        <div class="posts-chips" id="posts-chips" role="tablist" aria-label="貼文分類"></div>
+        <div class="posts-filters">
+            <input type="search" id="posts-search" placeholder="搜尋標題或內容" oninput="schedulePostsSearch()" aria-label="搜尋貼文">
+            <select id="posts-year" onchange="changePostsYear()" aria-label="年份"><option value="">所有年份</option></select>
+            <select id="posts-month" onchange="loadPosts(1)" aria-label="月份" disabled><option value="">整年</option></select>
+        </div>
+    </div>
+    <div id="posts-editor"></div>
+    <div id="posts-list" class="posts-list"><p class="panel-placeholder">載入中...</p></div>
+    <div id="posts-pager" class="posts-pager"></div>
+</div>

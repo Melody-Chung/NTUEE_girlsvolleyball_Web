@@ -1,7 +1,7 @@
 <div id="videos" class="content-section" data-access="member" style="display:none;">
     <div class="section-heading">
-        <h3 class="section-title">訓練與影片</h3>
-        <p class="section-subtitle">上方是影片與動作分析，下方是訓練菜單（隊長可以更新菜單）。</p>
+        <h3 class="section-title">訓練</h3>
+        <p class="section-subtitle">上方是動作分析，下方是訓練菜單（隊長可以更新菜單）。比賽影片在「資料」。</p>
     </div>
     <h4 class="subsection-title">動作分析</h4>
 
@@ -79,31 +79,6 @@
         </div>
     </div>
 
-    <h4 class="subsection-title">影片</h4>
-    <div class="card video-control-card">
-        <div class="video-control-grid">
-            <div class="video-control-block">
-                <div class="video-control-block__header">
-                    <h4 style="margin: 0;">新增比賽分類</h4>
-                    <button class="primary-btn" onclick="createVideoSection()" style="padding: 6px 16px; font-size: 0.9em;">建立</button>
-                </div>
-                <input type="text" id="video-section-title" placeholder="例如：大電盃" class="video-control-input">
-            </div>
-            <div class="video-control-block">
-                <div class="video-control-block__header">
-                    <h4 style="margin: 0;">將影片 / 播放清單加入分類</h4>
-                    <button class="primary-btn" onclick="addVideo()" style="padding: 6px 16px; font-size: 0.9em;">加入</button>
-                </div>
-                <div class="video-add-grid">
-                    <select id="video-section-select" class="video-control-input"></select>
-                    <input type="text" id="video-title" placeholder="自訂標題（可選）" class="video-control-input">
-                    <input type="text" id="video-url" placeholder="貼上 YouTube 影片或播放清單連結..." class="video-control-input">
-                </div>
-            </div>
-        </div>
-    </div>
-
-    <div id="video-sections-container" class="video-sections-container"></div>
 
     {% include "sections/menu.html" %}
 </div>

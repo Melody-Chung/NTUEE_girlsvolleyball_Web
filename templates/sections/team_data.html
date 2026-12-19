@@ -1,5 +1,11 @@
 <div id="team-data" class="content-section" data-access="member" style="display:none;">
-    <h3 class="section-title">球隊資料</h3>
+    <div class="section-heading">
+        <h3 class="section-title">資料</h3>
+        <p class="section-subtitle">隊伍貼文與歷史紀錄、比賽影片，以及球隊的文件與連結。</p>
+    </div>
+    {% include "sections/posts.html" %}
+    {% include "sections/team_videos.html" %}
+    <h4 class="subsection-title" id="team-docs">文件與連結</h4>
 
     <div class="card video-control-card captain-only auth-only">
         <div class="video-control-grid">
@@ -31,4 +37,5 @@
     </div>
 
     <div id="team-resource-sections-container" class="video-sections-container"></div>
+
 </div>

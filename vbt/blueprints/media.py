@@ -8,12 +8,14 @@ from flask import Blueprint, abort, jsonify, request, send_from_directory, url_f
 from werkzeug.utils import secure_filename
 
 from .. import config, db
-from ..security import captain_required, current_username, is_captain, login_required
+from ..images import ImageRejected, clean_image
+from ..security import captain_required, current_user, current_username, is_captain, login_required, rate_limited
 
 bp = Blueprint("media", __name__)
 GALLERY_BUCKET = "gallery"
 SHOWCASE_BUCKET = "showcase"
-ALLOWED_IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".heic"}
+POSTS_BUCKET = "posts"
+ALLOWED_IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".gif", ".webp"}
 
 
 def bucket_dir(bucket):
@@ -40,10 +42,33 @@ def storage_public_url(bucket, filename):
 
 @bp.route("/media/<bucket>/<path:filename>")
 def serve_media(bucket, filename):
-    if bucket not in {GALLERY_BUCKET, SHOWCASE_BUCKET}:
+    if bucket not in {GALLERY_BUCKET, SHOWCASE_BUCKET, POSTS_BUCKET}:
         abort(404)
+    private = False
+    if bucket == POSTS_BUCKET:
+        # Post photos follow the post's visibility: members-only posts need a login.
+        photo = db.select_one("post_photos", "post_id", [("eq", "filename", filename)])
+        post = db.select_one("posts", "visibility", [("eq", "id", photo["post_id"])]) if photo else None
+        if not post:
+            abort(404)
+        if post["visibility"] != "public":
+            if not current_user():
+                abort(404)
+            private = True
     response = send_from_directory(bucket_dir(bucket), secure_filename(filename), max_age=60 * 60 * 24 * 30)
+    if private:
+        response.headers["Cache-Control"] = "private, max-age=86400"
+    response.headers["Content-Security-Policy"] = "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'"
     return response
+
+
+def save_clean_image(bucket, file_storage, suffix=""):
+    """Validate + strip metadata; returns (filename, mime). Raises ImageRejected."""
+    content, ext, mime = clean_image(file_storage.read())
+    base = os.path.splitext(secure_filename(file_storage.filename or ""))[0][:40] or "photo"
+    filename = f"{base}{'_' + suffix if suffix else ''}_{uuid4().hex[:12]}.{ext}"
+    storage_upload(bucket, filename, content, mime)
+    return filename, mime
 
 
 def build_storage_key(original_name, suffix=""):
@@ -132,20 +157,21 @@ def upload_photo():
 
     files = request.files.getlist("file")
     uploader = current_username()
+    if rate_limited(f"upload:{uploader}", 120, 600):
+        return jsonify({"status": "error", "message": "上傳太頻繁，請稍後再試。"}), 429
 
-    saved_files = []
-    for file in files:
+    from ..services.posts import queue_gallery_photo
+    saved_files, rejected = [], []
+    for file in files[:40]:
         if file.filename == "":
             continue
-        if os.path.splitext(file.filename)[1].lower() not in ALLOWED_IMAGE_EXTENSIONS:
+        try:
+            filename, mime = save_clean_image(GALLERY_BUCKET, file)
+        except ImageRejected as error:
+            rejected.append(f"{file.filename}：{error}")
             continue
-
-        filename = build_storage_key(file.filename)
-        content = file.read()
-        if not content:
-            continue
-        storage_upload(GALLERY_BUCKET, filename, content, file.mimetype or "application/octet-stream")
         db.insert("gallery", {"filename": filename, "uploaded_by": uploader})
+        queue_gallery_photo(filename, mime)
         saved_files.append(filename)
 
     if saved_files:
@@ -156,6 +182,7 @@ def upload_photo():
         {
             "status": "success",
             "message": f"{len(saved_files)} files uploaded successfully.",
+            "rejected": rejected,
         }
     )
 
@@ -270,13 +297,16 @@ def save_showcase_photo_crop():
     base_name, _ = os.path.splitext(safe_name)
     crop_map = get_showcase_crop_map()
     previous_cropped_filename = crop_map.get(safe_name)
+    if not db.select_one("gallery", "id", [("eq", "filename", safe_name)]):
+        return jsonify({"error": "找不到原始照片。"}), 404
+    try:
+        content, ext, mime = clean_image(file.read())
+    except ImageRejected as error:
+        return jsonify({"error": str(error)}), 400
+    cropped_filename = build_storage_key(f"{base_name}.{ext}", suffix="showcase")
+    storage_upload(SHOWCASE_BUCKET, cropped_filename, content, mime)
     if previous_cropped_filename:
         storage_remove(SHOWCASE_BUCKET, [previous_cropped_filename])
-    cropped_filename = build_storage_key(f"{base_name}.jpg", suffix="showcase")
-    content = file.read()
-    if not content:
-        return jsonify({"error": "Empty crop file"}), 400
-    storage_upload(SHOWCASE_BUCKET, cropped_filename, content, file.mimetype or "image/jpeg")
 
     crop_map[safe_name] = cropped_filename
     set_showcase_crop_map(crop_map)

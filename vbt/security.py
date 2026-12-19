@@ -165,6 +165,25 @@ def validate_new_password(password: str) -> str | None:
     return None
 
 
+_rate_lock = threading.Lock()
+_rate_hits: dict[str, list[float]] = {}
+
+
+def rate_limited(key: str, limit: int, window_seconds: int) -> bool:
+    """Sliding-window limiter (per process). True when ``key`` exceeded ``limit`` hits in the window."""
+    now = time.time()
+    with _rate_lock:
+        hits = [t for t in _rate_hits.get(key, []) if now - t < window_seconds]
+        limited = len(hits) >= limit
+        if not limited:
+            hits.append(now)
+        _rate_hits[key] = hits
+        if len(_rate_hits) > 5000:  # keep memory bounded
+            for stale in [k for k, v in _rate_hits.items() if not v or now - v[-1] > 3600][:2500]:
+                _rate_hits.pop(stale, None)
+        return limited
+
+
 def audit(action: str, detail: str = ""):
     db.audit(current_username() or None, action, detail, client_ip())
 
@@ -195,7 +214,29 @@ def configure_app(app):
         response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
         if request.path.startswith("/api/"):
             response.headers.setdefault("Cache-Control", "no-store")
+        if response.mimetype == "text/html":
+            response.headers.setdefault("Content-Security-Policy", CONTENT_SECURITY_POLICY)
+        if config.COOKIE_SECURE:
+            response.headers.setdefault("Strict-Transport-Security", "max-age=15552000; includeSubDomains")
         return response
+
+
+# 'unsafe-inline' scripts are still needed for the inline onclick handlers in the templates;
+# everything else is limited to this site plus the few CDNs / YouTube embeds the pages use.
+CONTENT_SECURITY_POLICY = "; ".join([
+    "default-src 'self'",
+    "script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://www.youtube.com https://s.ytimg.com",
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com",
+    "font-src 'self' data: https://fonts.gstatic.com https://cdnjs.cloudflare.com",
+    "img-src 'self' data: blob: https://i.ytimg.com https://img.youtube.com",
+    "media-src 'self' blob:",
+    "frame-src https://www.youtube.com https://www.youtube-nocookie.com",
+    "connect-src 'self' https://fonts.googleapis.com https://fonts.gstatic.com",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "frame-ancestors 'self'",
+])
 
 
 def forbid_unless(condition: bool):

@@ -1,0 +1,28 @@
+<div id="team-videos" class="team-videos-block">
+    <h4 class="subsection-title">影片</h4>
+    <p class="section-subtitle">在 YouTube 上傳並加入播放清單後，會自動同步到這裡（設定 → Google 與 YouTube）。</p>
+    <div class="card video-control-card">
+        <div class="video-control-grid">
+            <div class="video-control-block">
+                <div class="video-control-block__header">
+                    <h4 style="margin: 0;">新增比賽分類</h4>
+                    <button class="primary-btn" onclick="createVideoSection()" style="padding: 6px 16px; font-size: 0.9em;">建立</button>
+                </div>
+                <input type="text" id="video-section-title" placeholder="例如：大電盃" class="video-control-input">
+            </div>
+            <div class="video-control-block">
+                <div class="video-control-block__header">
+                    <h4 style="margin: 0;">將影片 / 播放清單加入分類</h4>
+                    <button class="primary-btn" onclick="addVideo()" style="padding: 6px 16px; font-size: 0.9em;">加入</button>
+                </div>
+                <div class="video-add-grid">
+                    <select id="video-section-select" class="video-control-input"></select>
+                    <input type="text" id="video-title" placeholder="自訂標題（可選）" class="video-control-input">
+                    <input type="text" id="video-url" placeholder="貼上 YouTube 影片或播放清單連結..." class="video-control-input">
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="video-sections-container" class="video-sections-container"></div>
+</div>

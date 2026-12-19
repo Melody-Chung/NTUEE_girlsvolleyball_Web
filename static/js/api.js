@@ -185,3 +185,8 @@ function showToast(message, type = 'info', timeout = 3200) {
         setTimeout(() => toast.remove(), 300);
     }, timeout);
 }
+
+function todayIso() {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}

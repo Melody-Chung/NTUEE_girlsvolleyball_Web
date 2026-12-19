@@ -120,6 +120,46 @@ CREATE TABLE IF NOT EXISTS board_posts (
 );
 CREATE INDEX IF NOT EXISTS idx_attendance_ranges_date ON attendance_ranges(date, username);
 CREATE INDEX IF NOT EXISTS idx_board_parent ON board_posts(parent_id, id);
+CREATE TABLE IF NOT EXISTS drive_sync (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL,
+    ref TEXT NOT NULL,
+    folder_path TEXT NOT NULL DEFAULT '',
+    name TEXT NOT NULL DEFAULT '',
+    mime TEXT NOT NULL DEFAULT '',
+    drive_file_id TEXT,
+    status TEXT NOT NULL DEFAULT 'pending',
+    attempts INTEGER NOT NULL DEFAULT 0,
+    error TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS posts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    category TEXT NOT NULL,
+    title TEXT NOT NULL,
+    body TEXT NOT NULL DEFAULT '',
+    event_date TEXT NOT NULL,
+    end_date TEXT,
+    visibility TEXT NOT NULL DEFAULT 'members',
+    author TEXT,
+    auto INTEGER NOT NULL DEFAULT 0,
+    meta TEXT NOT NULL DEFAULT '{}',
+    videos TEXT NOT NULL DEFAULT '[]',
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS post_photos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    post_id INTEGER NOT NULL,
+    filename TEXT NOT NULL UNIQUE,
+    caption TEXT NOT NULL DEFAULT '',
+    uploaded_by TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_drive_sync_status ON drive_sync(status, id);
+CREATE INDEX IF NOT EXISTS idx_posts_cat_date ON posts(category, event_date);
+CREATE INDEX IF NOT EXISTS idx_post_photos_post ON post_photos(post_id);
 CREATE INDEX IF NOT EXISTS idx_videos_section ON videos(section_id);
 CREATE INDEX IF NOT EXISTS idx_job_runs_job ON job_runs(job, id);
 """
@@ -129,6 +169,8 @@ MIGRATIONS = [
     ("users", "created_at", "TEXT"),
     ("users", "last_login_at", "TEXT"),
     ("users", "member_type", "TEXT NOT NULL DEFAULT 'active'"),
+    ("videos", "yt_video_id", "TEXT"),
+    ("videos", "source", "TEXT"),
 ]
 
 _IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")

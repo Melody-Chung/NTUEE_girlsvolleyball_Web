@@ -33,10 +33,10 @@ def create_app() -> Flask:
     security.configure_app(app)
 
     db.init_schema()
-    from .blueprints import auth, content, lottery, matches, media, members, settings
+    from .blueprints import auth, content, integrations, lottery, matches, media, members, posts, settings
 
     auth.ensure_bootstrap_admin()
-    for module in (auth, content, lottery, matches, media, members, settings):
+    for module in (auth, content, integrations, lottery, matches, media, members, posts, settings):
         app.register_blueprint(module.bp)
 
     version = {"value": asset_version(app)}

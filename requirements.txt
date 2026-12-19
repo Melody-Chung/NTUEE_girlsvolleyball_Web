@@ -8,6 +8,7 @@ numpy>=1.26
 python-dotenv>=1.0
 tzdata>=2024.1
 gunicorn>=22
+Pillow>=10.3
 
 # Only for scripts/migrate_from_supabase.py (one-off import of the old data):
 # supabase>=2.0

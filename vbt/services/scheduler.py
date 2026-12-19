@@ -5,6 +5,9 @@ Jobs (each enabled / timed from the settings page):
 * auto pull  – fetch lottery results from the rent site (default: 20th 10:05)
 * reminder   – flag "time to submit tickets" banner for captains (default: 15th)
 * FB post    – publish the month's court list to the team's Facebook Page
+* 練球文      – on practice days, post the day's courts / menu / leave list (once per day)
+* Drive queue – copy new photos and posts to Google Drive (every few minutes)
+* YouTube     – pull new videos from the configured playlists (hourly)
 
 Each job runs at most once per month.  A lease row in ``system_data`` makes
 sure only one process runs jobs even if several web workers are started.
@@ -19,7 +22,7 @@ from datetime import datetime
 
 from .. import config, db
 from ..team_config import get_config
-from . import jobs
+from . import google, jobs, posts
 from . import lottery_data as ld
 
 try:
@@ -95,6 +98,9 @@ def planned_runs(cfg=None):
                               auto["auto_pull_minute"]),
         "reminder": describe(auto["submit_reminder_enabled"], "reminder", auto["submit_day"], auto["submit_hour"]),
         "fb_post": describe(auto["fb_auto_post_enabled"], "fb_post", auto["fb_post_day"], auto["fb_post_hour"]),
+        "practice_post": {"enabled": cfg["posts"]["practice_post_enabled"],
+                          "next_run": posts.next_practice_post_time(moment),
+                          "last_period": marks.get("practice_post")},
         "timezone": config.TIMEZONE,
     }
 
@@ -120,6 +126,26 @@ def tick():
                 jobs.post_schedule_to_facebook(ld.month_offset(1, moment.date()), source="scheduler")
             except Exception as error:  # noqa: BLE001 - logged in job_runs
                 print(f"[scheduler] facebook post failed: {error}")
+    for day in posts.practice_days_due(moment):
+        if _mark("practice_post", day):
+            try:
+                posts.create_practice_post(day)
+            except Exception as error:  # noqa: BLE001 - keep the scheduler alive
+                print(f"[scheduler] practice post failed: {error}")
+    _periodic(cfg, moment)
+
+
+def _periodic(cfg, moment):
+    """Interval jobs; marks hold the last slot so restarts don't re-run them immediately."""
+    google_cfg = cfg["google"]
+    if google.mirror_enabled() and _mark("drive_queue", moment.strftime("%Y-%m-%dT%H:") + f"{moment.minute // 5:02d}"):
+        google.process_queue(20)
+    if google_cfg["youtube_sync_enabled"] and google_cfg["youtube_playlists"] \
+            and _mark("youtube_sync", moment.strftime("%Y-%m-%dT%H")):
+        try:
+            google.sync_youtube()
+        except Exception as error:  # noqa: BLE001 - recorded in google state
+            google._save_state(last_error=f"YouTube 同步失敗：{error}"[:300])
 
 
 def _loop():

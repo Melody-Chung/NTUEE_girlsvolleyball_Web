@@ -314,8 +314,9 @@ function refreshThemeSensitiveViews() {
 }
 
 // Pages that were merged: old ids still work (bookmarks, banners, saved last section).
-const SECTION_ALIASES = { strategy: 'schedule', menu: 'videos' };
+const SECTION_ALIASES = { strategy: 'schedule', menu: 'videos', 'team-videos': 'team-data', 'team-docs': 'team-data', posts: 'team-data', 'video-analysis': 'videos', 'court-status': 'schedule' };
 
+const SECTION_ANCHORS = { posts: 'posts', menu: 'menu', 'team-videos': 'team-videos', 'team-docs': 'team-docs', 'video-analysis': 'videos', 'court-status': 'schedule' };
 function resolveSection(sectionId) {
     return SECTION_ALIASES[sectionId] || sectionId;
 }
@@ -351,6 +352,8 @@ function showSection(sectionId) {
     const requested = sectionId;
     sectionId = resolveSection(sectionId);
     if (requested === 'strategy' && isCaptainRole()) setTimeout(openStrategyFold, 0);
+    const anchor = SECTION_ANCHORS[requested];
+    if (anchor && requested !== 'strategy') setTimeout(() => document.getElementById(anchor)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 250);
     if (!canAccessSection(sectionId, currentRole())) {
         if (!currentRole() && document.getElementById(sectionId)) openLogin();
         sectionId = 'home';
@@ -411,11 +414,10 @@ async function ensureSectionDataLoaded(sectionId, options = {}) {
     } else if (sectionId === 'menu' && currentRole()) {
         await ensureTrainingMenu();
     } else if (sectionId === 'videos') {
-        await loadVideoSections();
         initVideoImprovementPanel();
         if (currentRole()) await ensureTrainingMenu();
     } else if (sectionId === 'team-data') {
-        await loadTeamResources();
+        await Promise.all([loadTeamResources(), loadVideoSections(), initPostsPanel()]);
     } else if (sectionId === 'approval' && currentRole() === 'captain') {
         await Promise.all([loadPendingUsers(), loadTeamMembers()]);
     } else if (sectionId === 'matches' && currentRole()) {

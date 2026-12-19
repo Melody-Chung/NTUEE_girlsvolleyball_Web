@@ -155,5 +155,169 @@ class SmokeTest(unittest.TestCase):
         self.assertLess(low, high)  # busier slot has more competition
 
 
+    def test_zz_posts_images_and_google(self):
+        import io
+        from unittest import mock
+
+        from PIL import Image
+
+        from vbt import db as vdb
+        from vbt.services import google, posts as post_svc
+
+        c = self.app.test_client()
+        csrf = lambda: {"X-CSRF-Token": c.get("/api/me").json["csrf_token"]}  # noqa: E731
+        login = lambda u, p: c.post("/api/login", json={"username": u, "password": p}, headers=csrf())  # noqa: E731
+        if login("cap", "Captain123").status_code != 200:
+            c.post("/api/register", json={"username": "cap", "password": "Captain123"}, headers=csrf())
+            self.assertEqual(login("cap", "Captain123").status_code, 200)
+        for name in ("poster1", "poster2"):
+            c.post("/api/logout", headers=csrf())
+            c.post("/api/register", json={"username": name, "password": "Member1234"}, headers=csrf())
+            login("cap", "Captain123")
+        for user in c.get("/api/pending_users").json:
+            if user["username"] in ("poster1", "poster2"):
+                c.post("/api/approve_user", json={"user_id": user["id"], "action": "approve"}, headers=csrf())
+
+        # security headers
+        page = c.get("/")
+        self.assertIn("default-src 'self'", page.headers.get("Content-Security-Policy", ""))
+        self.assertIn("object-src 'none'", page.headers["Content-Security-Policy"])
+
+        # Google endpoints are captain-only; a forged callback is refused
+        self.assertEqual(c.get("/api/google/status").status_code, 200)
+        r = c.get("/google/callback?state=forged&code=x")
+        self.assertIn("google_error", r.headers["Location"])
+        r = c.get("/google/connect")  # not configured yet -> back to the site with an error
+        self.assertIn("google_error", r.headers["Location"])
+
+        c.post("/api/logout", headers=csrf())
+        login("poster1", "Member1234")
+        self.assertEqual(c.get("/api/google/status").status_code, 403)
+        r = c.post("/api/posts", json={"category": "practice", "title": "x", "event_date": "2026-01-01"}, headers=csrf())
+        self.assertEqual(r.status_code, 400)  # 練球文 is auto / captain only
+        r = c.post("/api/posts", json={"category": "match", "title": "", "event_date": "2026-01-01"}, headers=csrf())
+        self.assertEqual(r.status_code, 400)
+        r = c.post("/api/posts", json={"category": "trip", "title": "隊遊", "event_date": "2026-02-03",
+                                       "end_date": "2026-02-01"}, headers=csrf())
+        self.assertEqual(r.status_code, 400)  # end before start
+        r = c.post("/api/posts", json={
+            "category": "match", "title": "大電盃 <b>決賽</b>", "event_date": "2025-11-30", "visibility": "members",
+            "body": "100% 拚了", "videos": ["https://youtu.be/dQw4w9WgXcQ", "https://evil.example/x"]}, headers=csrf())
+        self.assertEqual(r.status_code, 201, r.json)
+        match_post = r.json
+        self.assertEqual(match_post["videos"], ["dQw4w9WgXcQ"])
+        public = c.post("/api/posts", json={"category": "trip", "title": "墾丁隊遊", "event_date": "2026-07-01",
+                                            "end_date": "2026-07-03", "visibility": "public"}, headers=csrf()).json
+
+        # photos: EXIF/GPS stripped, fake images rejected
+        img = Image.new("RGB", (800, 600), "orange")
+        exif = Image.Exif()
+        exif[0x010F] = "PhoneMaker"
+        exif[0x8825] = {1: "N", 2: (25.0, 1.0, 0.0), 3: "E", 4: (121.0, 32.0, 0.0)}
+        raw = io.BytesIO()
+        img.save(raw, "JPEG", exif=exif)
+        self.assertIn(b"PhoneMaker", raw.getvalue())
+        files = {"file": [(io.BytesIO(raw.getvalue()), "IMG_1.jpg"), (io.BytesIO(b"<svg onload=alert(1)>"), "x.jpg")]}
+        r = c.post(f"/api/posts/{match_post['id']}/photos", data=files, headers=csrf(),
+                   content_type="multipart/form-data")
+        self.assertEqual(r.json["saved"], 1)
+        self.assertEqual(len(r.json["rejected"]), 1)
+        photo_url = r.json["post"]["photos"][0]["url"]
+        stored = c.get(photo_url)
+        self.assertEqual(stored.status_code, 200)
+        self.assertNotIn(b"PhoneMaker", stored.data)
+        self.assertFalse(Image.open(io.BytesIO(stored.data)).getexif())
+        c.post(f"/api/posts/{public['id']}/photos", data={"file": [(io.BytesIO(raw.getvalue()), "p.jpg")]},
+               headers=csrf(), content_type="multipart/form-data")
+
+        # search (LIKE wildcards are escaped), archive counts
+        self.assertEqual(c.get("/api/posts?q=100%").json["total"], 1)
+        self.assertEqual(c.get("/api/posts?q=%25%25").json["total"], 0)
+        self.assertEqual(c.get("/api/posts?category=trip&year=2026&month=7").json["total"], 1)
+        self.assertIn("2025", c.get("/api/posts/archive").json["years"])
+
+        # someone else can't edit or delete; the captain can
+        c.post("/api/logout", headers=csrf())
+        login("poster2", "Member1234")
+        self.assertFalse(c.get(f"/api/posts/{match_post['id']}").json["can_edit"])
+        self.assertEqual(c.put(f"/api/posts/{match_post['id']}", json={**match_post, "title": "hack"},
+                               headers=csrf()).status_code, 403)
+        self.assertEqual(c.delete(f"/api/posts/{match_post['id']}", headers=csrf()).status_code, 403)
+
+        # logged out: only public posts and public photos
+        c.post("/api/logout", headers=csrf())
+        listing = c.get("/api/posts").json
+        self.assertEqual([p["title"] for p in listing["posts"]], ["墾丁隊遊"])
+        self.assertEqual(c.get(f"/api/posts/{match_post['id']}").status_code, 404)
+        self.assertEqual(c.get(photo_url).status_code, 404)
+        self.assertEqual(c.get(listing["posts"][0]["photos"][0]["url"]).status_code, 200)
+        self.assertEqual(c.post("/api/posts", json={"category": "match", "title": "x", "event_date": "2026-01-01"},
+                                headers=csrf()).status_code, 401)
+
+        login("cap", "Captain123")
+        r = c.put(f"/api/posts/{match_post['id']}", json={**match_post, "title": "大電盃決賽"}, headers=csrf())
+        self.assertEqual(r.json["title"], "大電盃決賽")
+
+        # automatic practice post: once per day, editable afterwards
+        first = post_svc.create_practice_post("2026-03-02")
+        self.assertEqual(first["category"], "practice")
+        self.assertTrue(first["auto"])
+        self.assertIsNone(post_svc.create_practice_post("2026-03-02"))
+        self.assertEqual(c.post("/api/posts/practice_now", json={"date": "2026-03-02"}, headers=csrf()).json["id"],
+                         first["id"])
+
+        # YouTube playlist sync: new videos added once, private/deleted skipped
+        settings = c.get("/api/settings").json["config"]
+        settings["google"]["youtube_playlists"] = [{"playlist_id": "https://www.youtube.com/playlist?list=PLtest1234567",
+                                                    "section_title": "比賽影片"}]
+        saved = c.post("/api/settings", json=settings, headers=csrf()).json["config"]
+        self.assertEqual(saved["google"]["youtube_playlists"][0]["playlist_id"], "PLtest1234567")
+        items = [{"snippet": {"title": "大電盃 G1"}, "contentDetails": {"videoId": "abcdefghijk",
+                                                                       "videoPublishedAt": "2026-03-01T10:00:00Z"}},
+                 {"snippet": {"title": "Private video"}, "contentDetails": {"videoId": "zzzzzzzzzzz"}}]
+        with mock.patch.object(google, "_playlist_items", return_value=items), \
+                mock.patch.object(google, "get_secret", return_value="key"):
+            self.assertEqual(google.sync_youtube()["added"], 1)
+            self.assertEqual(google.sync_youtube()["added"], 0)
+        self.assertEqual(len(vdb.select("videos", "id", [("eq", "yt_video_id", "abcdefghijk")])), 1)
+
+        # Drive queue only fills while backup is on, and post docs escape user text
+        google.enqueue("post_doc", str(match_post["id"]), "x", "y")
+        self.assertEqual(vdb.select("drive_sync", "id"), [])
+        vdb.update("posts", {"body": "<script>alert(1)</script>"}, [("eq", "id", public["id"])])
+        doc = post_svc.post_as_html(public["id"])
+        self.assertIn("&lt;script&gt;", doc)
+        self.assertNotIn("<script>", doc)
+
+        # with Drive on: photos + a Google Doc per post are uploaded; failures retry, edits replace the doc
+        settings = c.get("/api/settings").json["config"]
+        settings["google"]["drive_enabled"] = True
+        c.post("/api/settings", json=settings, headers=csrf())
+        uploads, trashed = [], []
+
+        def fake_upload(content, name, mime, folder_id, convert_to=None):
+            uploads.append((name, folder_id, convert_to))
+            return f"drive-{len(uploads)}"
+
+        with mock.patch.object(google, "mirror_enabled", return_value=True), \
+                mock.patch.object(google, "ensure_folder", side_effect=lambda path: "folder:" + path), \
+                mock.patch.object(google, "upload_bytes", side_effect=fake_upload), \
+                mock.patch.object(google, "trash_file", side_effect=trashed.append), \
+                mock.patch.object(google, "kick"):
+            queued = post_svc.backfill_drive()
+            self.assertGreaterEqual(queued, 4)
+            self.assertEqual(google.process_queue(50), queued)
+            docs = [u for u in uploads if u[2] == google.DOC_MIME]
+            self.assertTrue(any("貼文/比賽/2025" in u[1] for u in docs))
+            self.assertTrue(any(u[1].startswith("folder:貼文/隊遊/2026/") for u in uploads if u[2] is None))
+            self.assertEqual(post_svc.backfill_drive(), 0)  # nothing new
+            post_svc.queue_post(public["id"])  # edited post -> new doc, old one trashed
+            google.process_queue(10)
+            self.assertEqual(len(trashed), 1)
+        self.assertEqual(google.queue_stats()["pending"], 0)
+
+        self.assertEqual(c.delete(f"/api/posts/{match_post['id']}", headers=csrf()).status_code, 200)
+        self.assertEqual(c.get(photo_url).status_code, 404)
+
 if __name__ == "__main__":
     unittest.main()

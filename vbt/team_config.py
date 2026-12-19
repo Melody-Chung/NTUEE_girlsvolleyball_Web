@@ -79,13 +79,29 @@ DEFAULT_CONFIG = {
         "post_template": "📅 {month} 場地單出爐！\n{schedule}\n\n詳細請看：{site_url}",
         "site_url": "",
     },
+    "google": {
+        # OAuth client (Google Cloud console, type "Web application"); the secret is stored encrypted.
+        "client_id": "",
+        "drive_enabled": False,
+        "drive_folder_name": "",
+        "youtube_sync_enabled": False,
+        # [{"playlist_id": "PL...", "section_title": "大電盃"}]
+        "youtube_playlists": [],
+    },
+    "posts": {
+        "practice_post_enabled": False,
+        # minutes before the first slot starts (e.g. 360 -> 12:00 for an 18:00 practice)
+        "practice_post_lead_minutes": 360,
+        "practice_post_skip_no_court": False,
+        "default_visibility": "members",
+    },
     "security": {
         "registration_open": True,
         "session_days": 30,
     },
 }
 
-SECRET_FIELDS = {"ntu_passwords", "fb_page_token"}
+SECRET_FIELDS = {"ntu_passwords", "fb_page_token", "google_client_secret", "google_refresh_token", "youtube_api_key"}
 
 
 # ---------------------------------------------------------------------------
@@ -138,6 +154,9 @@ def secret_presence() -> dict:
     return {
         "ntu_passwords": {label: True for label, token in ntu.items() if token},
         "fb_page_token": bool(stored.get("fb_page_token")),
+        "google_client_secret": bool(stored.get("google_client_secret")),
+        "google_connected": bool(stored.get("google_refresh_token")),
+        "youtube_api_key": bool(stored.get("youtube_api_key")),
     }
 
 
@@ -307,10 +326,39 @@ def validate(payload: dict) -> dict:
     fb["post_template"] = _clean_str(fb["post_template"], 3000) or DEFAULT_CONFIG["facebook"]["post_template"]
     fb["site_url"] = _clean_url(fb["site_url"])
 
+    google = cfg["google"]
+    client_id = _clean_str(google["client_id"], 200)
+    google["client_id"] = client_id if re.match(r"^[\w.-]+\.apps\.googleusercontent\.com$", client_id) else ""
+    google["drive_enabled"] = bool(google["drive_enabled"])
+    google["drive_folder_name"] = _clean_str(google["drive_folder_name"], 80)
+    google["youtube_sync_enabled"] = bool(google["youtube_sync_enabled"])
+    playlists = []
+    for item in (google.get("youtube_playlists") or [])[:20]:
+        playlist_id = parse_playlist_id((item or {}).get("playlist_id"))
+        if playlist_id and all(p["playlist_id"] != playlist_id for p in playlists):
+            playlists.append({"playlist_id": playlist_id,
+                              "section_title": _clean_str((item or {}).get("section_title"), 60) or "YouTube"})
+    google["youtube_playlists"] = playlists
+
+    posts = cfg["posts"]
+    posts["practice_post_enabled"] = bool(posts["practice_post_enabled"])
+    posts["practice_post_lead_minutes"] = _clean_int(posts["practice_post_lead_minutes"], 360, 0, 1440)
+    posts["practice_post_skip_no_court"] = bool(posts["practice_post_skip_no_court"])
+    posts["default_visibility"] = posts["default_visibility"] if posts["default_visibility"] in {"members", "public"} else "members"
+
     sec = cfg["security"]
     sec["registration_open"] = bool(sec["registration_open"])
     sec["session_days"] = _clean_int(sec["session_days"], 30, 1, 180)
     return cfg
+
+
+def parse_playlist_id(value) -> str:
+    """Accept a bare playlist id or any YouTube URL with ?list=..."""
+    text = _clean_str(value, 300)
+    match = re.search(r"[?&]list=([A-Za-z0-9_-]{10,64})", text)
+    if match:
+        return match.group(1)
+    return text if re.fullmatch(r"[A-Za-z0-9_-]{10,64}", text) else ""
 
 
 def save_config(payload: dict) -> dict:
@@ -358,4 +406,5 @@ def public_config() -> dict:
             "late_slot_weight": cfg["lottery"]["late_slot_weight"],
         },
         "security": {"registration_open": cfg["security"]["registration_open"]},
+        "posts": {"default_visibility": cfg["posts"]["default_visibility"]},
     }
