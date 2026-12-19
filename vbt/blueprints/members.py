@@ -1,9 +1,9 @@
 """Per-member home: attendance (leave / "I'm coming") and the team board.
 
-Attendance model
-  * active members (現役) are expected at every practice; they record status="absent" (請假) per slot.
-  * retired members (退休) are not expected; they record status="attend" (會來) per slot.
-  A missing row therefore means "default" for that member type.
+Attendance model (free time ranges inside the practice window)
+  * active members (現役) are expected for the whole practice; they record status="absent" (請假) ranges.
+  * retired members (退休) are not expected; they record status="attend" (會來) ranges.
+  Anything not covered by a range is the default for that member type.
 """
 from __future__ import annotations
 
@@ -18,6 +18,7 @@ from ..team_config import get_config
 
 bp = Blueprint("members", __name__)
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+TIME_RE = re.compile(r"^(\d{1,2}):(\d{2})$")
 MAX_REASON = 200
 MAX_POST = 2000
 
@@ -34,8 +35,24 @@ def _now() -> str:
     return datetime.now().isoformat(timespec="seconds")
 
 
-def _slot_keys() -> list[str]:
-    return [slot["key"] for slot in get_config()["venue"]["slots"]]
+def _practice_window() -> tuple[int, int]:
+    slots = get_config()["venue"]["slots"]
+    start = min(int(slot.get("start_hour", 18)) for slot in slots) * 60 if slots else 18 * 60
+    end = max(int(slot.get("end_hour", 22)) for slot in slots) * 60 if slots else 22 * 60
+    return start, end
+
+
+def _parse_time(value) -> int | None:
+    """'18:30' -> 1110; also accepts an int number of minutes."""
+    if isinstance(value, int):
+        return value
+    match = TIME_RE.match(str(value or "").strip())
+    if not match:
+        return None
+    hours, minutes = int(match.group(1)), int(match.group(2))
+    if hours > 24 or minutes > 59 or (hours == 24 and minutes):
+        return None
+    return hours * 60 + minutes
 
 
 def _member_type(user) -> str:
@@ -54,7 +71,7 @@ def _team_users() -> list[dict]:
 
 
 def _public_row(row, viewer_is_captain: bool, viewer: str):
-    item = {k: row.get(k) for k in ("id", "username", "date", "slot_key", "status", "updated_at")}
+    item = {k: row.get(k) for k in ("id", "username", "date", "start_min", "end_min", "status", "created_at")}
     private = bool(row.get("private"))
     item["private"] = private
     item["reason"] = row.get("reason") or ""
@@ -64,7 +81,7 @@ def _public_row(row, viewer_is_captain: bool, viewer: str):
 
 
 # ---------------------------------------------------------------------------
-# attendance
+# attendance (free time ranges)
 # ---------------------------------------------------------------------------
 
 @bp.route("/api/attendance", methods=["GET"])
@@ -74,7 +91,7 @@ def list_attendance():
     end = request.args.get("to") or (date.fromisoformat(start) + timedelta(days=60)).isoformat()
     if not DATE_RE.match(start) or not DATE_RE.match(end):
         return jsonify({"error": "日期格式錯誤。"}), 400
-    rows = db.select("attendance", "*", [("gte", "date", start), ("lte", "date", end)], order_by="date")
+    rows = db.select("attendance_ranges", "*", [("gte", "date", start), ("lte", "date", end)], order_by="date")
     viewer = current_username()
     captain = is_captain()
     return jsonify([_public_row(r, captain, viewer) for r in rows])
@@ -85,7 +102,6 @@ def list_attendance():
 def save_attendance():
     data = request.json or {}
     day = str(data.get("date") or "")
-    slots = data.get("slots") or []
     if not DATE_RE.match(day):
         return jsonify({"error": "請選擇日期。"}), 400
     try:
@@ -94,66 +110,83 @@ def save_attendance():
         return jsonify({"error": "日期格式錯誤。"}), 400
     if day < _today():
         return jsonify({"error": "不能登記過去的日期。"}), 400
-    valid = set(_slot_keys())
-    slots = [s for s in slots if s in valid]
-    if not slots:
-        return jsonify({"error": "請至少選一個時段。"}), 400
+    start, end = _parse_time(data.get("start")), _parse_time(data.get("end"))
+    window_start, window_end = _practice_window()
+    if start is None or end is None:
+        return jsonify({"error": "請選擇開始與結束時間。"}), 400
+    if end <= start:
+        return jsonify({"error": "結束時間要晚於開始時間。"}), 400
+    start, end = max(start, window_start), min(end, window_end)
+    if end <= start:
+        return jsonify({"error": "時間不在練球時段內。"}), 400
     user = current_user()
     status = _status_for(user)
     reason = str(data.get("reason") or "").strip()[:MAX_REASON]
     if status == "absent" and not reason:
         return jsonify({"error": "請填寫請假原因。"}), 400
     private = 1 if data.get("private") else 0
+
+    # Merge with this member's overlapping or touching ranges on the same day.
     conn = db.connect()
     with conn:
-        for slot in slots:
-            conn.execute(
-                "INSERT INTO attendance (username, date, slot_key, status, reason, private, created_at, updated_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
-                "ON CONFLICT(username, date, slot_key) DO UPDATE SET status=excluded.status, "
-                "reason=excluded.reason, private=excluded.private, updated_at=excluded.updated_at",
-                (user["username"], day, slot, status, reason, private, _now(), _now()),
-            )
-    audit("attendance_set", f"{day} {','.join(slots)} {status}")
-    return jsonify({"status": "success"})
+        existing = conn.execute(
+            "SELECT id, start_min, end_min FROM attendance_ranges WHERE username=? AND date=? AND status=?",
+            (user["username"], day, status),
+        ).fetchall()
+        merged_ids = []
+        for row in existing:
+            if row["start_min"] <= end and row["end_min"] >= start:
+                start, end = min(start, row["start_min"]), max(end, row["end_min"])
+                merged_ids.append(row["id"])
+        if merged_ids:
+            conn.execute(f"DELETE FROM attendance_ranges WHERE id IN ({','.join('?' for _ in merged_ids)})", merged_ids)
+        cursor = conn.execute(
+            "INSERT INTO attendance_ranges (username, date, start_min, end_min, status, reason, private, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (user["username"], day, start, end, status, reason, private, _now()),
+        )
+    audit("attendance_set", f"{day} {start}-{end} {status}")
+    return jsonify({"status": "success", "id": cursor.lastrowid, "start_min": start, "end_min": end})
 
 
-@bp.route("/api/attendance", methods=["DELETE"])
+@bp.route("/api/attendance/<int:record_id>", methods=["DELETE"])
 @login_required
-def cancel_attendance():
-    data = request.json or {}
-    day = str(data.get("date") or "")
-    slots = data.get("slots") or _slot_keys()
-    if not DATE_RE.match(day):
-        return jsonify({"error": "日期格式錯誤。"}), 400
-    db.delete("attendance", [("eq", "username", current_username()), ("eq", "date", day), ("in", "slot_key", slots)])
+def cancel_attendance(record_id):
+    row = db.select_one("attendance_ranges", "id, username", [("eq", "id", record_id)])
+    if not row:
+        return jsonify({"error": "找不到這筆登記。"}), 404
+    if row["username"] != current_username() and not is_captain():
+        return jsonify({"error": "只能取消自己的登記。"}), 403
+    db.delete("attendance_ranges", [("eq", "id", record_id)])
     return jsonify({"status": "success"})
 
 
 @bp.route("/api/attendance/roster", methods=["GET"])
 @captain_required
 def roster():
+    """Everyone's ranges for one day; the browser draws the headcount timeline from it."""
     day = request.args.get("date") or _today()
     if not DATE_RE.match(day):
         return jsonify({"error": "日期格式錯誤。"}), 400
-    users = _team_users()
-    rows = db.select("attendance", "*", [("eq", "date", day)])
-    by_key = {(r["username"], r["slot_key"]): r for r in rows}
-    slots = []
-    for slot in get_config()["venue"]["slots"]:
-        coming, absent, retired = [], [], []
-        for user in users:
-            record = by_key.get((user["username"], slot["key"]))
-            if _member_type(user) == "retired":
-                if record and record["status"] == "attend":
-                    retired.append({"username": user["username"], "note": record.get("reason") or ""})
-            elif record and record["status"] == "absent":
-                absent.append({"username": user["username"], "reason": record.get("reason") or ""})
-            else:
-                coming.append({"username": user["username"]})
-        slots.append({"key": slot["key"], "label": slot["label"], "coming": coming, "absent": absent,
-                      "retired": retired})
-    return jsonify({"date": day, "slots": slots})
+    rows = db.select("attendance_ranges", "*", [("eq", "date", day)], order_by="start_min")
+    by_user: dict[str, list] = {}
+    for row in rows:
+        by_user.setdefault(row["username"], []).append(
+            {"id": row["id"], "start_min": row["start_min"], "end_min": row["end_min"], "status": row["status"],
+             "reason": row.get("reason") or ""})
+    members = []
+    for user in _team_users():
+        member_type = _member_type(user)
+        wanted = "attend" if member_type == "retired" else "absent"
+        ranges = [r for r in by_user.get(user["username"], []) if r["status"] == wanted]
+        if member_type == "retired" and not ranges:
+            continue  # retired members only appear when they said they are coming
+        members.append({"username": user["username"], "member_type": member_type, "ranges": ranges})
+    window_start, window_end = _practice_window()
+    slots = [{"key": s["key"], "label": s["label"], "start_min": int(s["start_hour"]) * 60,
+              "end_min": int(s["end_hour"]) * 60} for s in get_config()["venue"]["slots"]]
+    return jsonify({"date": day, "window": {"start_min": window_start, "end_min": window_end},
+                    "slots": slots, "members": members})
 
 
 # ---------------------------------------------------------------------------
@@ -173,7 +206,7 @@ def board():
         post["replies"] = by_parent.get(post["id"], [])
     viewer = current_username()
     captain = is_captain()
-    rows = db.select("attendance", "*", [("gte", "date", _today())], order_by="date", limit=300)
+    rows = db.select("attendance_ranges", "*", [("gte", "date", _today())], order_by="date", limit=300)
     types = {u["username"]: _member_type(u) for u in _team_users()}
     attendance = [dict(_public_row(r, captain, viewer), member_type=types.get(r["username"], "active"))
                   for r in rows]

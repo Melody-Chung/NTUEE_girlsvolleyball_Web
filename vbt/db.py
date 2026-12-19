@@ -98,17 +98,18 @@ CREATE TABLE IF NOT EXISTS audit_log (
     ip TEXT,
     created_at TEXT DEFAULT CURRENT_TIMESTAMP
 );
-CREATE TABLE IF NOT EXISTS attendance (
+-- Free-form attendance: active members record leave ranges, retired members record attend ranges.
+-- Times are minutes after midnight, so 18:30 -> 1110.
+CREATE TABLE IF NOT EXISTS attendance_ranges (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     username TEXT NOT NULL,
     date TEXT NOT NULL,
-    slot_key TEXT NOT NULL,
+    start_min INTEGER NOT NULL,
+    end_min INTEGER NOT NULL,
     status TEXT NOT NULL,
     reason TEXT NOT NULL DEFAULT '',
     private INTEGER NOT NULL DEFAULT 0,
-    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
-    updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE(username, date, slot_key)
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP
 );
 CREATE TABLE IF NOT EXISTS board_posts (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -117,7 +118,7 @@ CREATE TABLE IF NOT EXISTS board_posts (
     parent_id INTEGER,
     created_at TEXT DEFAULT CURRENT_TIMESTAMP
 );
-CREATE INDEX IF NOT EXISTS idx_attendance_date ON attendance(date);
+CREATE INDEX IF NOT EXISTS idx_attendance_ranges_date ON attendance_ranges(date, username);
 CREATE INDEX IF NOT EXISTS idx_board_parent ON board_posts(parent_id, id);
 CREATE INDEX IF NOT EXISTS idx_videos_section ON videos(section_id);
 CREATE INDEX IF NOT EXISTS idx_job_runs_job ON job_runs(job, id);

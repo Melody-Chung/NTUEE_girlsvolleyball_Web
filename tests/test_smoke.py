@@ -92,33 +92,46 @@ class SmokeTest(unittest.TestCase):
 
         c.post("/api/logout", headers=csrf())
         login("active1", "Member1234")
-        r = c.post("/api/attendance", json={"date": day, "slots": ["slot1"]}, headers=csrf())
+        r = c.post("/api/attendance", json={"date": day, "start": "18:00", "end": "19:00"}, headers=csrf())
         self.assertEqual(r.status_code, 400)  # reason required for leave
-        r = c.post("/api/attendance", json={"date": day, "slots": ["slot1"], "reason": "期中考", "private": True},
+        r = c.post("/api/attendance", json={"date": day, "start": "19:00", "end": "18:30", "reason": "x"},
                    headers=csrf())
+        self.assertEqual(r.status_code, 400)  # end before start
+        r = c.post("/api/attendance", json={"date": day, "start": "18:30", "end": "19:30", "reason": "期中考",
+                                            "private": True}, headers=csrf())
         self.assertEqual(r.status_code, 200)
+        # overlapping range merges into 18:30-20:15; times outside the window are clamped
+        r = c.post("/api/attendance", json={"date": day, "start": "19:00", "end": "20:15", "reason": "期中考"},
+                   headers=csrf()).json
+        self.assertEqual((r["start_min"], r["end_min"]), (18 * 60 + 30, 20 * 60 + 15))
+        r = c.post("/api/attendance", json={"date": day, "start": "21:30", "end": "23:59", "reason": "趕車"},
+                   headers=csrf()).json
+        self.assertEqual(r["end_min"], 22 * 60)
         self.assertEqual(c.get("/api/attendance/roster").status_code, 403)
         post = c.post("/api/board", json={"body": "週五要帶球"}, headers=csrf()).json["post"]
 
         c.post("/api/logout", headers=csrf())
         login("retired1", "Member1234")
         self.assertEqual(c.get("/api/me").json["user"]["member_type"], "retired")
-        r = c.post("/api/attendance", json={"date": day, "slots": ["slot1", "slot2"]}, headers=csrf())
+        r = c.post("/api/attendance", json={"date": day, "start": "20:00", "end": "22:00"}, headers=csrf())
         self.assertEqual(r.status_code, 200)  # retired: "I'm coming", no reason needed
         board = c.get("/api/board").json
-        leave = [a for a in board["attendance"] if a["username"] == "active1"][0]
-        self.assertEqual(leave["reason"], "")  # private reason hidden from other members
+        leaves = [a for a in board["attendance"] if a["username"] == "active1"]
+        self.assertEqual(len(leaves), 2)
+        self.assertTrue(all(a["reason"] == "" for a in leaves if a["private"]))  # private reason hidden
+        self.assertEqual(c.delete(f"/api/attendance/{leaves[0]['id']}", headers=csrf()).status_code, 403)
         self.assertEqual(c.delete(f"/api/board/{post['id']}", headers=csrf()).status_code, 403)
         c.post("/api/board", json={"body": "收到", "parent_id": post["id"]}, headers=csrf())
 
         c.post("/api/logout", headers=csrf())
         login("cap", "Captain123")
         roster = c.get(f"/api/attendance/roster?date={day}").json
-        slot1 = roster["slots"][0]
-        self.assertIn({"username": "active1", "reason": "期中考"}, slot1["absent"])
-        self.assertNotIn("active1", [u["username"] for u in slot1["coming"]])
-        self.assertNotIn("retired1", [u["username"] for u in slot1["coming"]])
-        self.assertEqual([u["username"] for u in slot1["retired"]], ["retired1"])
+        self.assertEqual(roster["window"], {"start_min": 18 * 60, "end_min": 22 * 60})
+        members = {m["username"]: m for m in roster["members"]}
+        self.assertEqual([(r["start_min"], r["end_min"]) for r in members["active1"]["ranges"]],
+                         [(18 * 60 + 30, 20 * 60 + 15), (21 * 60 + 30, 22 * 60)])
+        self.assertEqual(members["active1"]["ranges"][0]["reason"], "期中考")  # captain sees private reason
+        self.assertEqual(members["retired1"]["member_type"], "retired")
         self.assertEqual(len(c.get("/api/board").json["posts"][0]["replies"]), 1)
         self.assertEqual(c.delete(f"/api/board/{post['id']}", headers=csrf()).status_code, 200)
 
