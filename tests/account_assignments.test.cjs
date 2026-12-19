@@ -50,6 +50,22 @@ vm.runInContext(`
     assert.equal(plan.accounts.find(account => account.account === b.account).assignments[0].date, first);
     assert.deepEqual(getStoredAccountPlanRows(month), fullRows);
 
+    // Reordering within a full account preserves tickets and persists the order.
+    const beforeOrder = plan.accounts.find(account => account.account === a.account).assignments.map(createStrategyPoolKey);
+    const readOrder = () => getAccountAssignmentPlan(month, fullRows).accounts
+        .find(account => account.account === a.account).assignments.map(createStrategyPoolKey);
+    assert.equal(moveAccountTicket(month, a.account, 0, a.account, 2), true);
+    assert.deepEqual(readOrder(), [beforeOrder[1], beforeOrder[2], beforeOrder[0], ...beforeOrder.slice(3)]);
+    assert.equal(moveAccountTicket(month, a.account, 2, a.account, 0), true);
+    assert.deepEqual(readOrder(), beforeOrder);
+    assert.equal(moveAccountTicket(month, a.account, 0, a.account), true);
+    assert.deepEqual(readOrder(), [...beforeOrder.slice(1), beforeOrder[0]]);
+    const finalOrder = readOrder();
+    assert.equal(moveAccountTicket(month, a.account, 0, a.account, 0), false);
+    assert.equal(moveAccountTicket(month, a.account, 0, a.account, 99), false);
+    assert.deepEqual(readOrder(), finalOrder);
+    assert.deepEqual(getStoredAccountPlanRows(month), fullRows);
+
     // Changing the distribution resets manual owners.
     fullRows[20].slot1['Court 4'] = 1;
     saveAccountPlanRows(month, fullRows);
@@ -67,5 +83,5 @@ vm.runInContext(`
     const capacity = buildAccountAssignmentsFromRows(fifty);
     assert.equal(capacity.unassigned.length, 0);
     assert(capacity.accounts.every(account => account.ticketsUsed === 10));
-    console.log('PASS: move, swap at capacity, persistence, month isolation, reset, duplicate protection, 50-ticket capacity');
+    console.log('PASS: move, swap, same-account reorder, persistence, month isolation, reset, duplicate protection, capacity');
 `, context);

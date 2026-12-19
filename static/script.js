@@ -5659,28 +5659,35 @@ function moveAccountTicket(monthId, sourceName, sourceIndex, targetName, targetI
     const plan = getAccountAssignmentPlan(monthId, rows);
     const source = plan.accounts.find((account) => account.account === sourceName);
     const target = plan.accounts.find((account) => account.account === targetName);
-    if (!source || !target || source === target || !Number.isInteger(sourceIndex)) return false;
+    if (!source || !target || !Number.isInteger(sourceIndex)) return false;
     const ticket = source.assignments[sourceIndex];
     if (!ticket) return false;
     const swap = targetIndex !== null;
     const other = swap && Number.isInteger(targetIndex) ? target.assignments[targetIndex] : null;
     if (swap && !other) return false;
-    if (!swap && target.assignments.length >= 10) {
-        alert('此帳號已滿 10 張，請拖到其中一張籤上交換。');
-        return false;
-    }
-    const duplicate = (items, item, excluded) => items.some((entry, index) => index !== excluded && createStrategyPoolKey(entry) === createStrategyPoolKey(item));
-    if (duplicate(target.assignments, ticket, swap ? targetIndex : -1)
-        || (swap && duplicate(source.assignments, other, sourceIndex))) {
-        alert('同一帳號不能重複投同日期、時段及場地。');
-        return false;
-    }
-    if (swap) {
-        source.assignments[sourceIndex] = other;
-        target.assignments[targetIndex] = ticket;
-    } else {
+    if (source === target) {
+        const destination = swap ? targetIndex : source.assignments.length - 1;
+        if (sourceIndex === destination) return false;
         source.assignments.splice(sourceIndex, 1);
-        target.assignments.push(ticket);
+        source.assignments.splice(destination, 0, ticket);
+    } else {
+        if (!swap && target.assignments.length >= 10) {
+            alert('此帳號已滿 10 張，請拖到其中一張籤上交換。');
+            return false;
+        }
+        const duplicate = (items, item, excluded) => items.some((entry, index) => index !== excluded && createStrategyPoolKey(entry) === createStrategyPoolKey(item));
+        if (duplicate(target.assignments, ticket, swap ? targetIndex : -1)
+            || (swap && duplicate(source.assignments, other, sourceIndex))) {
+            alert('同一帳號不能重複投同日期、時段及場地。');
+            return false;
+        }
+        if (swap) {
+            source.assignments[sourceIndex] = other;
+            target.assignments[targetIndex] = ticket;
+        } else {
+            source.assignments.splice(sourceIndex, 1);
+            target.assignments.push(ticket);
+        }
     }
     try {
         localStorage.setItem(accountAssignmentStorageKey(monthId), JSON.stringify({
@@ -6511,7 +6518,7 @@ function renderIndependentAccountPlanSection() {
         </div>
         <div class="strategy-note">獨立投籤草稿 ｜ 目標月份：${escapeHtml(monthId)} ｜ 目前總籤數：<strong>${totalTickets}</strong></div>
         ${renderAccountPlanEditorTable(monthId, visibleRows)}
-        <p class="strategy-note">A～E 每個帳號最多 10 張。拖到其他帳號的空白處可移轉，拖到另一張籤上可交換；也可點選籤再點選目的地（鍵盤 Enter／空白鍵選取，Esc 取消）。調整會自動儲存於此瀏覽器。修改上方籤數或帶入新的策略後會重新分配。</p>
+        <p class="strategy-note">A～E 每個帳號最多 10 張。同帳號內拖到另一張籤可調整順序，拖到空白處可移到最後。跨帳號拖到空白處可移轉，拖到另一張籤上可交換；也可點選籤再點選目的地（鍵盤 Enter／空白鍵選取，Esc 取消）。調整會自動儲存於此瀏覽器。修改上方籤數或帶入新的策略後會重新分配。</p>
     `;
 
     html += '<div class="court-dashboard-container"><div class="probability-matrix"><table class="court-table probability-table account-plan-table"><thead><tr><th>帳號</th><th>已用</th><th>投籤位置</th></tr></thead><tbody>';
