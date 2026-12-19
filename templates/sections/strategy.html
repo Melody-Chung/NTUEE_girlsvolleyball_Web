@@ -3,11 +3,16 @@
 {% set courts = app_config.venue.lottery_courts %}
 {% set total_tickets = app_config.lottery.accounts | length * app_config.lottery.tickets_per_account %}
 {% set slots = app_config.venue.slots %}
-<div id="strategy" class="content-section" data-access="captain" style="display:none;">
-    <div class="section-heading">
-        <h3 class="section-title">投籤、機率與策略</h3>
-        <p class="section-subtitle">{{ app_config.lottery.accounts | length }} 個帳號 × 每個 {{ app_config.lottery.tickets_per_account }} 張籤，共 {{ total_tickets }} 張。流程：看機率 → 產生策略 → 分配到帳號 → 用小幫手送出。</p>
-    </div>
+<details id="strategy" class="fold-section captain-only auth-only" data-access="captain" ontoggle="onStrategyFoldToggle(this)">
+    <summary class="fold-section__summary">
+        <span class="fold-section__icon"><i class="fas fa-dice"></i></span>
+        <span class="fold-section__text">
+            <strong>投籤、機率與策略</strong>
+            <small>{{ app_config.lottery.accounts | length }} 個帳號 × 每個 {{ app_config.lottery.tickets_per_account }} 張籤，共 {{ total_tickets }} 張。看機率 → 產生策略 → 分配到帳號 → 用小幫手送出。</small>
+        </span>
+        <span class="fold-section__chev"><i class="fas fa-chevron-down"></i></span>
+    </summary>
+    <div class="fold-section__body">
 
     <div class="card">
         <div class="strategy-panel-header">
@@ -107,4 +112,5 @@
         <div id="lottery-display-selected" class="court-display-area" style="display: none;"></div>
         <div id="lottery-display-saved" class="court-display-area" style="display: none;"></div>
     </div>
-</div>
+    </div>
+</details>

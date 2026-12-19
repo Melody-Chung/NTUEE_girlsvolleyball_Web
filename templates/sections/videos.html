@@ -1,5 +1,9 @@
 <div id="videos" class="content-section" data-access="member" style="display:none;">
-    <h3 class="section-title">動作分析</h3>
+    <div class="section-heading">
+        <h3 class="section-title">訓練與影片</h3>
+        <p class="section-subtitle">上方是影片與動作分析，下方是訓練菜單（隊長可以更新菜單）。</p>
+    </div>
+    <h4 class="subsection-title">動作分析</h4>
 
     <div class="card video-frame-dashboard">
         <div class="video-frame-dashboard__header">
@@ -75,7 +79,7 @@
         </div>
     </div>
 
-    <h3 class="section-title">&#x5f71;&#x7247;</h3>
+    <h4 class="subsection-title">影片</h4>
     <div class="card video-control-card">
         <div class="video-control-grid">
             <div class="video-control-block">
@@ -100,4 +104,6 @@
     </div>
 
     <div id="video-sections-container" class="video-sections-container"></div>
+
+    {% include "sections/menu.html" %}
 </div>

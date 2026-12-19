@@ -306,13 +306,34 @@ function syncThemeModeButton() {
 
 function refreshThemeSensitiveViews() {
     const strategySection = document.getElementById('strategy');
-    if (!strategySection || strategySection.style.display !== 'block') return;
+    const schedule = document.getElementById('schedule');
+    if (!strategySection || !strategySection.open || !schedule || schedule.style.display !== 'block') return;
     loadLotteryDashboard().catch((error) => {
         console.error('Failed to refresh strategy views after theme change:', error);
     });
 }
 
+// Pages that were merged: old ids still work (bookmarks, banners, saved last section).
+const SECTION_ALIASES = { strategy: 'schedule', menu: 'videos' };
+
+function resolveSection(sectionId) {
+    return SECTION_ALIASES[sectionId] || sectionId;
+}
+
+function onStrategyFoldToggle(details) {
+    if (!details.open || !isCaptainRole()) return;
+    ensureSectionDataLoaded('strategy').catch((error) => console.error('Failed to load lottery tools', error));
+}
+
+function openStrategyFold() {
+    const fold = document.getElementById('strategy');
+    if (!fold) return;
+    fold.open = true;
+    setTimeout(() => fold.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
+}
+
 function canAccessSection(sectionId, role) {
+    sectionId = resolveSection(sectionId);
     const targetSection = document.getElementById(sectionId);
     if (!targetSection) return false;
     const access = targetSection.dataset.access || '';
@@ -322,11 +343,14 @@ function canAccessSection(sectionId, role) {
 }
 
 function getInitialSection(role) {
-    const savedSection = sessionStorage.getItem(LAST_SECTION_KEY) || 'home';
+    const savedSection = resolveSection(sessionStorage.getItem(LAST_SECTION_KEY) || 'home');
     return canAccessSection(savedSection, role) ? savedSection : 'home';
 }
 
 function showSection(sectionId) {
+    const requested = sectionId;
+    sectionId = resolveSection(sectionId);
+    if (requested === 'strategy' && isCaptainRole()) setTimeout(openStrategyFold, 0);
     if (!canAccessSection(sectionId, currentRole())) {
         if (!currentRole() && document.getElementById(sectionId)) openLogin();
         sectionId = 'home';
@@ -389,6 +413,7 @@ async function ensureSectionDataLoaded(sectionId, options = {}) {
     } else if (sectionId === 'videos') {
         await loadVideoSections();
         initVideoImprovementPanel();
+        if (currentRole()) await ensureTrainingMenu();
     } else if (sectionId === 'team-data') {
         await loadTeamResources();
     } else if (sectionId === 'approval' && currentRole() === 'captain') {
