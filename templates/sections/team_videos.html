@@ -4,22 +4,20 @@
     <div class="card video-control-card">
         <div class="video-control-grid">
             <div class="video-control-block">
-                <div class="video-control-block__header">
-                    <h4 style="margin: 0;">新增比賽分類</h4>
-                    <button class="primary-btn" onclick="createVideoSection()" style="padding: 6px 16px; font-size: 0.9em;">建立</button>
-                </div>
-                <input type="text" id="video-section-title" placeholder="例如：大電盃" class="video-control-input">
+                <h4 class="inline-form__title">新增比賽分類</h4>
+                <form class="inline-form" onsubmit="event.preventDefault(); createVideoSection()">
+                    <input type="text" id="video-section-title" placeholder="例如：大電盃" class="video-control-input inline-form__md" aria-label="分類名稱">
+                    <button type="submit" class="court-btn court-btn--primary">建立</button>
+                </form>
             </div>
             <div class="video-control-block">
-                <div class="video-control-block__header">
-                    <h4 style="margin: 0;">將影片 / 播放清單加入分類</h4>
-                    <button class="primary-btn" onclick="addVideo()" style="padding: 6px 16px; font-size: 0.9em;">加入</button>
-                </div>
-                <div class="video-add-grid">
-                    <select id="video-section-select" class="video-control-input"></select>
-                    <input type="text" id="video-title" placeholder="自訂標題（可選）" class="video-control-input">
-                    <input type="text" id="video-url" placeholder="貼上 YouTube 影片或播放清單連結..." class="video-control-input">
-                </div>
+                <h4 class="inline-form__title">把影片／播放清單加入分類</h4>
+                <form class="inline-form" onsubmit="event.preventDefault(); addVideo()">
+                    <select id="video-section-select" class="video-control-input inline-form__sm" aria-label="分類"></select>
+                    <input type="text" id="video-title" placeholder="自訂標題（可選）" class="video-control-input inline-form__sm" aria-label="標題">
+                    <input type="text" id="video-url" placeholder="YouTube 影片或播放清單連結" class="video-control-input inline-form__lg" aria-label="連結">
+                    <button type="submit" class="court-btn court-btn--primary">加入</button>
+                </form>
             </div>
         </div>
     </div>

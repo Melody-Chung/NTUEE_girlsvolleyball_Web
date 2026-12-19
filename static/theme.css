@@ -661,8 +661,8 @@ body:not(.role-captain) .menu-sub .captain-only { display: none !important; }
 
 /* --- posts (資料 → 貼文) ------------------------------------------------------ */
 .posts-block { margin-bottom: 28px; }
-.posts-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.posts-head .subsection-title { flex: 1; margin-bottom: 0; }
+.posts-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 26px; }
+.posts-head .subsection-title { flex: 1; margin: 0; }
 .posts-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; margin: 14px 0 16px; }
 .posts-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .posts-chip {
@@ -993,3 +993,56 @@ body.is-menu-dragging, body.is-menu-dragging * { cursor: grabbing !important; us
     .mb-filters .menu-toolbar-actions { margin-left: 0; }
     .mb-auto__panel { right: auto; left: 0; }
 }
+
+/* --- Form sweep: one control height, sensible widths, inputs and their button on one row ------- */
+:root { --control-h: 38px; }
+.inline-form__title { margin: 0 0 8px; font-size: 0.95rem; font-weight: 800; color: var(--ink); }
+.inline-form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.inline-form .court-btn { height: var(--control-h); flex-shrink: 0; }
+.inline-form__sm { flex: 0 1 200px; }
+.inline-form__md { flex: 0 1 320px; }
+.inline-form__lg { flex: 1 1 280px; max-width: 520px; }
+.video-control-block { gap: 0; }
+.video-control-input, #team-data .video-control-input, .court-date-picker,
+.menu-inline-field input, .menu-inline-field select,
+.settings-field input[type="text"], .settings-field input[type="number"], .settings-field input[type="date"], .settings-field select {
+    height: var(--control-h); min-height: 0; padding: 0 12px; box-sizing: border-box;
+    border: 1px solid var(--line-strong); border-radius: 10px; background: var(--input-bg); color: var(--ink);
+    font: inherit; font-size: 0.93rem;
+}
+.video-control-input { width: auto; min-width: 0; }
+.video-control-input:focus, .court-date-picker:focus, .menu-inline-field input:focus, .menu-inline-field select:focus {
+    outline: none; border-color: var(--accent-color); box-shadow: 0 0 0 3px var(--accent-soft-bg, rgba(0,0,0,.06));
+}
+select.video-control-input, .menu-inline-field select, .settings-field select { padding-right: 28px; }
+.court-date-picker { width: auto; max-width: 220px; border-radius: 10px; padding: 0 12px; }
+#frame-analysis-url { flex: 1 1 260px; max-width: 520px; }
+.video-frame-dashboard__inline { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.video-frame-dashboard__inline .court-btn { height: var(--control-h); }
+.menu-inline-field input[type="number"] { width: 96px !important; }
+.mb-filters .menu-inline-field input, .mb-filters .menu-inline-field select { width: 110px !important; }
+/* settings: text fields don't need to span 700px */
+.settings-field input[type="text"], .settings-field input[type="url"] { max-width: 480px; }
+.settings-field input[type="number"] { max-width: 140px; }
+.settings-field input[type="date"], .settings-field select { max-width: 280px; }
+@media (max-width: 640px) {
+    .inline-form > .video-control-input, .inline-form__sm, .inline-form__md, .inline-form__lg { flex: 1 1 100%; max-width: none; }
+    .inline-form .court-btn { flex: 1 1 100%; }
+    .court-date-picker { max-width: none; width: 100%; }
+}
+.settings-table input:not([type="checkbox"]) { height: var(--control-h); padding: 0 10px; max-width: 260px; }
+.settings-table input[type="number"], .settings-table td:first-child input[type="text"] { max-width: 110px; }
+.settings-table td { padding: 5px 8px; }
+.settings-field--action .court-btn { align-self: flex-start; height: var(--control-h); }
+.field-inline input, .strategy-month-controls input, .strategy-range-controls input, .strategy-weight-controls input {
+    height: var(--control-h); min-height: 0; padding: 0 10px; box-sizing: border-box; border: 1px solid var(--line-strong); border-radius: 10px;
+}
+.scraper-card__controls .court-btn { height: var(--control-h); }
+.court-date-panel { width: auto; max-width: 100%; flex: 0 0 auto !important; }
+.court-date-tools { flex-wrap: nowrap !important; }
+@media (max-width: 640px) { .court-date-tools { flex-wrap: wrap !important; } .court-date-panel { flex: 1 1 100% !important; } }
+.court-date-tools { display: flex !important; flex-wrap: wrap; align-items: center; gap: 8px !important; width: auto !important; }
+.court-date-tools .court-btn { height: var(--control-h); }
+@media (max-width: 640px) { .court-date-panel { width: 100%; } .court-date-tools .court-btn { flex: 1; } }
+.mh-field select { height: var(--control-h); padding-top: 0; padding-bottom: 0; }
+.strategy-date-manager__field input { height: var(--control-h); min-height: 0; padding: 0 10px; box-sizing: border-box; border: 1px solid var(--line-strong); border-radius: 10px; }

@@ -10,28 +10,24 @@
     <div class="card video-control-card captain-only auth-only">
         <div class="video-control-grid">
             <div class="video-control-block">
-                <div class="video-control-block__header">
-                    <h4 style="margin: 0;">新增資料分類</h4>
-                    <button class="primary-btn" onclick="createTeamResourceSection()" style="padding: 6px 16px; font-size: 0.9em;">建立</button>
-                </div>
-                <div class="team-resource-section-grid">
-                    <input type="text" id="team-resource-section-title" placeholder="例如：比賽資訊 / 現任資料 / 歷屆資料" class="video-control-input">
-                    <select id="team-resource-section-visibility" class="video-control-input">
-                        <option value="captain">只有隊長可見</option>
-                        <option value="all">隊長隊員可見</option>
+                <h4 class="inline-form__title">新增資料分類</h4>
+                <form class="inline-form" onsubmit="event.preventDefault(); createTeamResourceSection()">
+                    <input type="text" id="team-resource-section-title" placeholder="例如：比賽資訊、歷屆資料" class="video-control-input inline-form__md" aria-label="分類名稱">
+                    <select id="team-resource-section-visibility" class="video-control-input inline-form__sm" aria-label="誰看得到">
+                        <option value="captain">只有隊長看得到</option>
+                        <option value="all">所有隊員看得到</option>
                     </select>
-                </div>
+                    <button type="submit" class="court-btn court-btn--primary">建立</button>
+                </form>
             </div>
             <div class="video-control-block">
-                <div class="video-control-block__header">
-                    <h4 style="margin: 0;">加入 Google 文件</h4>
-                    <button class="primary-btn" onclick="addTeamResourceItem()" style="padding: 6px 16px; font-size: 0.9em;">加入</button>
-                </div>
-                <div class="video-add-grid">
-                    <select id="team-resource-section-select" class="video-control-input"></select>
-                    <input type="text" id="team-resource-title" placeholder="文件名稱" class="video-control-input">
-                    <input type="text" id="team-resource-url" placeholder="Google Docs / Sheets / Forms / Notion 連結..." class="video-control-input">
-                </div>
+                <h4 class="inline-form__title">加入文件連結</h4>
+                <form class="inline-form" onsubmit="event.preventDefault(); addTeamResourceItem()">
+                    <select id="team-resource-section-select" class="video-control-input inline-form__sm" aria-label="分類"></select>
+                    <input type="text" id="team-resource-title" placeholder="文件名稱" class="video-control-input inline-form__sm" aria-label="文件名稱">
+                    <input type="text" id="team-resource-url" placeholder="Google 文件、試算表、表單或 Notion 連結" class="video-control-input inline-form__lg" aria-label="連結">
+                    <button type="submit" class="court-btn court-btn--primary">加入</button>
+                </form>
             </div>
         </div>
     </div>

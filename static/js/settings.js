@@ -207,7 +207,7 @@ function renderVenueSettings() {
             <table class="settings-table"><thead><tr><th>代號</th><th>開始（時）</th><th>結束（時）</th><th></th></tr></thead><tbody>${slotRows}</tbody></table>
             <button type="button" class="link-btn" onclick="addSlotRow()">＋ 新增時段</button>
             <div class="settings-field"><span class="settings-field__label">練球星期</span><div class="chip-row">${weekdays}</div>
-            <small class="settings-field__hint">每半學期換練球日時直接在這裡改；機率模型會自動用「本學期」與「長期」兩種統計。</small></div>
+            <small class="settings-field__hint">這是每週固定的練球日：首頁「練球日曆」還沒排的月份會照這個；要逐日調整（不練、改時間）請到練球日曆。機率模型也用這個算「本學期」與「長期」。</small></div>
         `),
         card('投籤規則', `
             <div class="settings-grid">
