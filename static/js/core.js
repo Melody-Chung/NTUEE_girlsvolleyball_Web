@@ -405,7 +405,7 @@ async function ensureSectionDataLoaded(sectionId, options = {}) {
     if (!force && sectionLoadState[sectionId]) return;
 
     if (sectionId === 'home') {
-        await Promise.all([loadGallery(), currentRole() ? loadMemberHome() : Promise.resolve()]);
+        await Promise.all([loadGallery(), initPracticeCalendar(), currentRole() ? loadMemberHome() : Promise.resolve()]);
     } else if (sectionId === 'schedule') {
         await loadCourtStatus();
     } else if (sectionId === 'strategy') {

@@ -8,7 +8,7 @@ from datetime import date, datetime, timedelta
 
 from .. import db
 from ..team_config import get_config, slot_defs
-from . import facebook, google
+from . import facebook, google, practice_days
 from . import lottery_data as ld
 
 CATEGORIES = {
@@ -236,7 +236,8 @@ def practice_body(snap: dict) -> str:
     """
     d = date.fromisoformat(snap["date"])
     slots = snap["slots"]
-    window = f"{_fmt(min(s['start'] for s in slots))}-{_fmt(max(s['end'] for s in slots))}" if slots else ""
+    info = practice_days.day_info(d)
+    window = f"{_fmt(info['start_min'])}-{_fmt(info['end_min'])}"
     lines = [f"{d.month}/{d.day}（{WEEKDAYS[d.weekday()]}）{window}",
              " ".join(f"{s['name']}{'、'.join(s['courts']) if s['courts'] else 'x'}" for s in slots)]
     menu = snap["menu"]
@@ -270,6 +271,13 @@ def _write_practice_post(day: str, existing=None) -> int:
     return post_id
 
 
+def refresh_practice_post(day: str) -> None:
+    """Re-render an existing auto 練球文 (e.g. the captain changed that day's time)."""
+    existing = _practice_row(day)
+    if existing:
+        _write_practice_post(day, existing)
+
+
 def ensure_practice_post(day: str) -> int:
     """The 練球文 for ``day`` (created now if needed, e.g. when the first leave comes in)."""
     return _write_practice_post(day, _practice_row(day))
@@ -290,9 +298,12 @@ def create_practice_post(day: str, force: bool = False) -> dict | None:
 
 # --- leave / "I'm coming" as comments under the day's 練球文 -------------------------------
 
-def range_label(start: int, end: int) -> str:
+def range_label(start: int, end: int, day: str | None = None) -> str:
     slots = practice_snapshot_slots()
-    if slots and start <= min(s["start"] for s in slots) and end >= max(s["end"] for s in slots):
+    window = practice_days.day_info(day) if day else None
+    if window and start <= window["start_min"] and end >= window["end_min"]:
+        return "整場"
+    if not window and slots and start <= min(s["start"] for s in slots) and end >= max(s["end"] for s in slots):
         return "整場"
     for slot in slots:
         if start == slot["start"] and end == slot["end"]:
@@ -307,7 +318,7 @@ def practice_snapshot_slots() -> list[dict]:
 
 
 def attendance_comment_text(row) -> str:
-    label = range_label(row["start_min"], row["end_min"])
+    label = range_label(row["start_min"], row["end_min"], row["date"])
     reason = (row.get("reason") or "").strip()
     if row["status"] == "attend":
         return f"會來 {label}" + (f"：{reason}" if reason else "")
@@ -337,31 +348,28 @@ def remove_attendance_comment(attendance_id: int) -> int:
 
 
 def practice_days_due(moment: datetime) -> list[str]:
-    """Practice dates whose auto post time has passed today (same-day only, no back-fill)."""
+    """Today, if it is a practice day (calendar) and its auto post time has passed (no back-fill)."""
     cfg = get_config()
     if not cfg["posts"]["practice_post_enabled"]:
         return []
-    today = moment.date()
-    if today.weekday() not in set(cfg["lottery"]["practice_weekdays"]):
+    info = practice_days.day_info(moment.date())
+    if not info["practice"]:
         return []
-    slots = slot_defs()
-    first_start = min(s["start_hour"] for s in slots) * 60 if slots else 18 * 60
-    post_at = max(0, first_start - cfg["posts"]["practice_post_lead_minutes"])
+    post_at = max(0, info["start_min"] - cfg["posts"]["practice_post_lead_minutes"])
     if moment.hour * 60 + moment.minute < post_at:
         return []
-    return [today.isoformat()]
+    return [info["date"]]
 
 
 def next_practice_post_time(moment: datetime) -> str:
     cfg = get_config()
-    weekdays = set(cfg["lottery"]["practice_weekdays"])
-    if not cfg["posts"]["practice_post_enabled"] or not weekdays:
+    if not cfg["posts"]["practice_post_enabled"]:
         return ""
-    slots = slot_defs()
-    first_start = min(s["start_hour"] for s in slots) * 60 if slots else 18 * 60
-    post_at = max(0, first_start - cfg["posts"]["practice_post_lead_minutes"])
-    for offset in range(0, 8):
-        day = moment.date() + timedelta(days=offset)
-        if day.weekday() in weekdays and (offset or moment.hour * 60 + moment.minute < post_at):
-            return f"{day.isoformat()} {_fmt(post_at)}"
+    now_min = moment.hour * 60 + moment.minute
+    for info in practice_days.range_infos(moment.date(), moment.date() + timedelta(days=40)):
+        if not info["practice"]:
+            continue
+        post_at = max(0, info["start_min"] - cfg["posts"]["practice_post_lead_minutes"])
+        if info["date"] != moment.date().isoformat() or now_min < post_at:
+            return f"{info['date']} {_fmt(post_at)}"
     return ""

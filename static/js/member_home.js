@@ -4,6 +4,8 @@
 
 const memberHomeState = {
     attendance: [],
+    upcoming: [],
+    selectedDate: '',
     menu: null,
     rosterDate: '',
     roster: null,
@@ -74,31 +76,13 @@ function mhSlots() {
     }));
 }
 
-function mhWindow() {
+// Practice time of the date picked in the leave form (from the practice calendar).
+function mhWindow(dateIso = memberHomeState.selectedDate) {
+    const day = memberHomeState.upcoming.find((d) => d.date === dateIso);
+    if (day) return { start: day.start_min, end: day.end_min };
     const slots = mhSlots();
     if (!slots.length) return { start: 18 * 60, end: 22 * 60 };
     return { start: Math.min(...slots.map((s) => s.start_min)), end: Math.max(...slots.map((s) => s.end_min)) };
-}
-
-// Config stores practice weekdays Python-style (Mon=0); JS getDay() has Sun=0.
-function mhPracticeJsWeekdays() {
-    const days = APP_CONFIG.lottery?.practice_weekdays;
-    return new Set((Array.isArray(days) ? days : []).map((d) => (Number(d) + 1) % 7));
-}
-
-// Upcoming practice dates. Today counts until practice has ended.
-function mhUpcomingPracticeDates(count = 8) {
-    const weekdays = mhPracticeJsWeekdays();
-    if (!weekdays.size) return [];
-    const now = new Date();
-    const dates = [];
-    const cursor = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    if (now.getHours() * 60 + now.getMinutes() >= mhWindow().end) cursor.setDate(cursor.getDate() + 1);
-    for (let i = 0; i < 120 && dates.length < count; i += 1) {
-        if (weekdays.has(cursor.getDay())) dates.push(mhIsoDate(cursor));
-        cursor.setDate(cursor.getDate() + 1);
-    }
-    return dates;
 }
 
 function mhDaysUntil(iso) {
@@ -141,13 +125,16 @@ async function loadMemberHome({ keepFeed = false } = {}) {
     memberHomeState.loading = true;
     try {
         if (!keepFeed && typeof loadHomeFeed === 'function') loadHomeFeed();
-        const [attendance, menu] = await Promise.all([
+        const [attendance, menu, upcoming] = await Promise.all([
             apiJson('/api/attendance').catch(() => []),
             apiJson('/api/practice_menu').catch(() => null),
+            apiJson('/api/practice_calendar/upcoming').catch(() => []),
         ]);
         memberHomeState.attendance = attendance;
         memberHomeState.menu = menu;
-        const dates = mhUpcomingPracticeDates(8);
+        memberHomeState.upcoming = upcoming;
+        const dates = upcoming.map((d) => d.date);
+        if (!dates.includes(memberHomeState.selectedDate)) memberHomeState.selectedDate = dates[0] || '';
         if (!memberHomeState.rosterDate) memberHomeState.rosterDate = dates[0] || mhIsoDate(new Date());
         await renderMemberHome(dates);
         if (isCaptainRole()) loadAttendanceRoster();
@@ -173,7 +160,7 @@ async function renderNextPracticeCard(dateIso) {
     const box = document.getElementById('mh-next');
     if (!box) return;
     if (!dateIso) {
-        box.innerHTML = `<h4 class="mh-card-title">下次練球</h4><p class="strategy-note">還沒設定練球星期，請隊長到「系統設定 → 場地與投籤」設定。</p>`;
+        box.innerHTML = `<h4 class="mh-card-title">下次練球</h4><p class="strategy-note">近期沒有排練球。隊長可以在下方「練球日曆」排練球日。</p>`;
         return;
     }
     const summary = await mhCourtSummary(dateIso);
@@ -205,6 +192,7 @@ async function renderNextPracticeCard(dateIso) {
         <div class="mh-next__date">
             <strong>${escapeHtml(mhDateLabel(dateIso))}</strong>
             <span>${escapeHtml(mhRelative(dateIso))}</span>
+            <em class="mh-next__time">${mhFmt(mhWindow(dateIso).start)}–${mhFmt(mhWindow(dateIso).end)}</em>
         </div>
         <div class="mh-slots">${slotRows}</div>
         <div class="mh-menu">
@@ -235,8 +223,17 @@ function renderAttendanceForm(dates) {
     const box = document.getElementById('mh-leave');
     if (!box) return;
     const retired = mhMemberType() === 'retired';
+    if (!dates.length) {
+        box.innerHTML = `<h4 class="mh-card-title">${retired ? '我會來練球' : '請假'}</h4><p class="strategy-note">近期沒有排練球。</p>`;
+        return;
+    }
     const win = mhWindow();
-    const options = dates.map((iso) => `<option value="${iso}">${escapeHtml(mhDateLabel(iso))}・${escapeHtml(mhRelative(iso))}</option>`).join('');
+    const timeNote = (iso) => {
+        const w = mhWindow(iso);
+        const d = mhWindow(dates[0]);
+        return w.start === d.start && w.end === d.end ? '' : `（${mhFmt(w.start)}–${mhFmt(w.end)}）`;
+    };
+    const options = dates.map((iso) => `<option value="${iso}" ${iso === memberHomeState.selectedDate ? 'selected' : ''}>${escapeHtml(mhDateLabel(iso))}・${escapeHtml(mhRelative(iso))}${timeNote(iso)}</option>`).join('');
     const presets = mhPresets(retired).map((preset) => `
         <button type="button" class="mh-preset" data-start="${preset.start}" data-end="${preset.end}" onclick="applyMhPreset(this)">${escapeHtml(preset.label)}</button>`).join('');
     const ticks = mhSlots().map((slot) => `<span style="left:${((slot.start_min - win.start) / (win.end - win.start)) * 100}%">${escapeHtml(slotHalfLabel(slot.key) || '')}</span>`).join('');
@@ -258,11 +255,9 @@ function renderAttendanceForm(dates) {
         <form class="mh-form" onsubmit="submitAttendance(event)">
             <label class="mh-field">
                 <span>日期</span>
-                <select id="mh-date" onchange="toggleMhCustomDate(this.value)">
+                <select id="mh-date" onchange="changeMhDate(this.value)">
                     ${options}
-                    <option value="custom">其他日期…</option>
                 </select>
-                <input type="date" id="mh-date-custom" min="${mhIsoDate(new Date())}" hidden>
             </label>
             <div class="mh-field">
                 <span>${retired ? '會來的時間' : '不在的時間'}</span>
@@ -316,15 +311,21 @@ function updateMhRangePreview() {
     });
 }
 
-function toggleMhCustomDate(value) {
-    const input = document.getElementById('mh-date-custom');
-    if (input) input.hidden = value !== 'custom';
+// Another date can have another practice time: redraw presets / time pickers for it.
+function changeMhDate(value) {
+    const reason = document.getElementById('mh-reason')?.value || '';
+    const isPrivate = document.getElementById('mh-private')?.checked || false;
+    memberHomeState.selectedDate = value;
+    renderAttendanceForm(memberHomeState.upcoming.map((d) => d.date));
+    document.getElementById('mh-reason').value = reason;
+    const box = document.getElementById('mh-private');
+    if (box) box.checked = isPrivate;
 }
 
 async function submitAttendance(event) {
     event.preventDefault();
     const select = document.getElementById('mh-date');
-    const date = select.value === 'custom' ? document.getElementById('mh-date-custom').value : select.value;
+    const date = select.value;
     const start = document.getElementById('mh-start').value;
     const end = document.getElementById('mh-end').value;
     const reason = document.getElementById('mh-reason').value.trim();

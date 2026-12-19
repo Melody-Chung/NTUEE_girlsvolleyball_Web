@@ -89,9 +89,28 @@ class SmokeTest(unittest.TestCase):
                    headers=csrf())
         self.assertEqual(r.status_code, 200)
         day = (date.today() + timedelta(days=3)).isoformat()
+        off_day = (date.today() + timedelta(days=4)).isoformat()
+        # practice calendar: captain marks the days; everyone (even logged out) can read it
+        r = c.put(f"/api/practice_calendar/{day}", json={"practice": True}, headers=csrf())
+        self.assertEqual((r.status_code, r.json["start_min"], r.json["end_min"]), (200, 18 * 60, 22 * 60))
+        self.assertEqual(c.put(f"/api/practice_calendar/{off_day}", json={"practice": False},
+                               headers=csrf()).status_code, 200)
+        self.assertEqual(c.put(f"/api/practice_calendar/{day}", json={"practice": True, "start": "20:00",
+                                                                     "end": "19:00"}, headers=csrf()).status_code, 400)
+        far = (date.today() + timedelta(days=80)).isoformat()
+        self.assertEqual(c.put(f"/api/practice_calendar/{far}", json={"practice": True}, headers=csrf()).status_code, 400)
+        cal = c.get(f"/api/practice_calendar?month={day[:7]}").json
+        self.assertTrue(cal["configured"] and cal["editable"])
+        self.assertTrue(next(d for d in cal["days"] if d["date"] == day)["practice"])
 
         c.post("/api/logout", headers=csrf())
+        self.assertEqual(c.get(f"/api/practice_calendar?month={day[:7]}").status_code, 200)
+        self.assertEqual(c.put(f"/api/practice_calendar/{day}", json={"practice": True}, headers=csrf()).status_code, 401)
         login("active1", "Member1234")
+        self.assertIn(day, [d["date"] for d in c.get("/api/practice_calendar/upcoming").json])
+        r = c.post("/api/attendance", json={"date": off_day, "start": "18:00", "end": "19:00", "reason": "x"},
+                   headers=csrf())
+        self.assertEqual(r.status_code, 400)  # no practice that day
         r = c.post("/api/attendance", json={"date": day, "start": "18:00", "end": "19:00"}, headers=csrf())
         self.assertEqual(r.status_code, 400)  # reason required for leave
         r = c.post("/api/attendance", json={"date": day, "start": "19:00", "end": "18:30", "reason": "x"},

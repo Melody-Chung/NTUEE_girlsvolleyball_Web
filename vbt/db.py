@@ -151,6 +151,14 @@ CREATE TABLE IF NOT EXISTS post_photos (
 );
 CREATE INDEX IF NOT EXISTS idx_drive_sync_status ON drive_sync(status, id);
 CREATE INDEX IF NOT EXISTS idx_posts_cat_date ON posts(category, event_date);
+CREATE TABLE IF NOT EXISTS practice_days (
+    date TEXT PRIMARY KEY,
+    practice INTEGER NOT NULL DEFAULT 1,
+    start_min INTEGER NOT NULL,
+    end_min INTEGER NOT NULL,
+    updated_by TEXT,
+    updated_at TEXT
+);
 CREATE TABLE IF NOT EXISTS post_comments (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     post_id INTEGER NOT NULL,

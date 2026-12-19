@@ -18,6 +18,7 @@ from flask import Blueprint, jsonify, request
 from .. import config, db
 from ..security import audit, captain_required, current_user, current_username, is_captain, login_required
 from ..services import posts as posts_svc
+from ..services import practice_days
 from ..team_config import get_config
 
 bp = Blueprint("members", __name__)
@@ -38,11 +39,12 @@ def _now() -> str:
     return datetime.now().isoformat(timespec="seconds")
 
 
-def _practice_window() -> tuple[int, int]:
-    slots = get_config()["venue"]["slots"]
-    start = min(int(slot.get("start_hour", 18)) for slot in slots) * 60 if slots else 18 * 60
-    end = max(int(slot.get("end_hour", 22)) for slot in slots) * 60 if slots else 22 * 60
-    return start, end
+def _practice_window(day: str | None = None) -> tuple[int, int]:
+    """That day's practice time from the calendar (default: the court slots' span)."""
+    if day:
+        info = practice_days.day_info(day)
+        return info["start_min"], info["end_min"]
+    return practice_days.default_window()
 
 
 def _parse_time(value) -> int | None:
@@ -115,8 +117,10 @@ def save_attendance():
         return jsonify({"error": "日期格式錯誤。"}), 400
     if day < _today():
         return jsonify({"error": "不能登記過去的日期。"}), 400
+    if not practice_days.is_practice_day(day):
+        return jsonify({"error": "這天沒有排練球。"}), 400
     start, end = _parse_time(data.get("start")), _parse_time(data.get("end"))
-    window_start, window_end = _practice_window()
+    window_start, window_end = _practice_window(day)
     if start is None or end is None:
         return jsonify({"error": "請選擇開始與結束時間。"}), 400
     if end <= start:
@@ -191,7 +195,7 @@ def roster():
         if member_type == "retired" and not ranges:
             continue  # retired members only appear when they said they are coming
         members.append({"username": user["username"], "member_type": member_type, "ranges": ranges})
-    window_start, window_end = _practice_window()
+    window_start, window_end = _practice_window(day)
     slots = [{"key": s["key"], "label": s["label"], "start_min": int(s["start_hour"]) * 60,
               "end_min": int(s["end_hour"]) * 60} for s in get_config()["venue"]["slots"]]
     return jsonify({"date": day, "window": {"start_min": window_start, "end_min": window_end},
