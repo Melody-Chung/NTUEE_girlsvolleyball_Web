@@ -1,0 +1,17 @@
+.git
+.gitignore
+.claude
+.env
+.env.*
+data
+*.db
+*.sqlite
+*.sqlite3
+__pycache__
+*.py[cod]
+tests
+node_modules
+Procfile
+DEPLOY.md
+docker-compose.yml
+Dockerfile

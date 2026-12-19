@@ -1,0 +1,17 @@
+services:
+  web:
+    build: .
+    image: team-court-manager:latest
+    restart: unless-stopped
+    ports:
+      # Only expose on localhost; put Nginx/Caddy (HTTPS) in front of it.
+      - "127.0.0.1:8000:8000"
+    environment:
+      TZ: Asia/Taipei
+      # Set to 1 once the site is served over HTTPS.
+      VBT_COOKIE_SECURE: "${VBT_COOKIE_SECURE:-1}"
+      # Optional: set these instead of letting the app generate them in /data.
+      # FLASK_SECRET_KEY: "..."
+      # VBT_ENCRYPTION_KEY: "..."
+    volumes:
+      - ./data:/data
