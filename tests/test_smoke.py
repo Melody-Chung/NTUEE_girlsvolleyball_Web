@@ -673,7 +673,7 @@ class SmokeTest(unittest.TestCase):
             self.assertEqual(login("cap", "Captain123").status_code, 200)
         today = date.today()
         sunday = today - timedelta(days=(today.weekday() + 1) % 7)
-        far, near = today + timedelta(days=10), today + timedelta(days=3)
+        far = today + timedelta(days=10)
         def practice_posts():
             out, page = set(), 1
             while True:
@@ -682,6 +682,10 @@ class SmokeTest(unittest.TestCase):
                 if page * data["page_size"] >= data["total"]:
                     return out
                 page += 1
+
+        taken = practice_posts()  # earlier tests left 練球文 (with leaves) on some days
+        near = next(today + timedelta(days=n) for n in range(1, 7)
+                    if (today + timedelta(days=n)).isoformat() not in taken)
 
         # mid-semester: today is in week 2
         c.put("/api/practice_calendar/semester_start", json={"date": (sunday - timedelta(days=7)).isoformat()},
@@ -703,7 +707,7 @@ class SmokeTest(unittest.TestCase):
                    headers=csrf())
         self.assertEqual(r.status_code, 200)
         self.assertIn(near.isoformat(), practice_posts())
-        c.delete(f"/api/attendance/{c.get('/api/attendance').json[-1]['id']}", headers=csrf())
+        c.delete(f"/api/attendance/{r.json['id']}", headers=csrf())
 
         # today is week 16: the days after it are 寒訓 / 暑訓 and go out at once
         c.put("/api/practice_calendar/semester_start", json={"date": (sunday - timedelta(weeks=15)).isoformat()},
@@ -711,8 +715,16 @@ class SmokeTest(unittest.TestCase):
         upcoming = {d["date"]: d for d in c.get("/api/practice_calendar/upcoming").json}
         self.assertEqual((upcoming[far.isoformat()]["published"], upcoming[far.isoformat()]["publish_on"]), (True, ""))
         self.assertIn(far.isoformat(), practice_posts())
+
+        # taking a day off the calendar removes its 練球文, unless someone commented on it
+        far_post = c.get(f"/api/posts/next_practice?date={far.isoformat()}").json["post"]
+        c.post(f"/api/posts/{far_post['id']}/comments", json={"body": "那天可以"}, headers=csrf())
         for day in (far, near):
             c.put(f"/api/practice_calendar/{day.isoformat()}", json={"practice": False}, headers=csrf())
+        left = practice_posts()
+        self.assertNotIn(near.isoformat(), left)
+        self.assertIn(far.isoformat(), left)
+        c.delete(f"/api/posts/{far_post['id']}", headers=csrf())
 
 if __name__ == "__main__":
     unittest.main()

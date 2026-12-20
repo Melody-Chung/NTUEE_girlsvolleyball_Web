@@ -77,6 +77,8 @@ def calendar_set(day):
     if practice:
         posts_svc.refresh_practice_post(day)  # time changed -> the 練球文 shows the new time
         posts_svc.publish_due_practice_posts(_today(), [day])  # a 寒訓 / 暑訓 day goes out right away
+    else:
+        posts_svc.withdraw_practice_posts([day])  # no practice: its 練球文 goes (kept if anyone commented)
     audit("practice_day", f"{day} {'on' if practice else 'off'} {start}-{end}")
     return jsonify(info)
 
@@ -108,6 +110,11 @@ def calendar_reset(month):
     if month not in _editable_months():
         return jsonify({"error": "只能排這個月和下個月。"}), 400
     pd.reset_month(month)
+    days = [r["event_date"] for r in db.select("posts", "event_date", [
+        ("eq", "category", "practice"), ("eq", "auto", 1),
+        ("gte", "event_date", f"{month}-01"), ("lte", "event_date", f"{month}-31")])]
+    posts_svc.withdraw_practice_posts(days)  # back to the weekly days: drop the ones that aren't
+    posts_svc.publish_due_practice_posts(_today())
     audit("practice_month_reset", month)
     return jsonify(pd.month_view(month))
 

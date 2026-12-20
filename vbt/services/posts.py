@@ -435,6 +435,26 @@ def _delete_comments(ids: list[int]) -> None:
     db.delete("notifications", [("in", "comment_id", [*ids, *replies])])
 
 
+def withdraw_practice_posts(days) -> list[str]:
+    """Days taken off the calendar lose their auto 練球文, unless someone has commented on it
+    (a leave is a comment), it has photos, or a captain edited it. Returns the days removed."""
+    removed = []
+    for day in days:
+        day = _as_date(day).isoformat()
+        row = _practice_row(day)
+        if not row or practice_days.is_practice_day(day):
+            continue
+        if db.select_one("post_comments", "id", [("eq", "post_id", row["id"])]) \
+                or db.select_one("post_photos", "id", [("eq", "post_id", row["id"])]) \
+                or json.loads(row.get("meta") or "{}").get("edited"):
+            continue
+        db.delete("posts", [("eq", "id", row["id"])])
+        db.delete("notifications", [("eq", "post_id", row["id"])])
+        db.delete("post_follows", [("eq", "post_id", row["id"])])
+        removed.append(day)
+    return removed
+
+
 # --- when 練球文 go out ----------------------------------------------------------------
 # During the semester a practice's 練球文 goes out 7 days before it; practices in the break
 # (寒訓 / 暑訓) go out as soon as they are on the calendar, all at once. Leave can only be asked
