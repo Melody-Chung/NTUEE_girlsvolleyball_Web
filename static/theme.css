@@ -1469,3 +1469,16 @@ button.sidebar-brand { border-bottom: 0; border-radius: 11px; padding: 10px 10px
 }
 .sidebar-back:hover { background: rgba(255, 255, 255, 0.07); color: #fff; }
 .sidebar-back:focus-visible { outline: 2px solid var(--interactive-color); outline-offset: 2px; }
+
+/* ☰: a centered square button, the lines in the middle of the hover */
+.sidebar-toggle {
+    width: 42px !important; height: 42px !important; padding: 0 !important;
+    align-items: center !important; justify-content: center; gap: 5px !important;
+    border-radius: 12px; transition: background 0.15s, box-shadow 0.15s;
+}
+.sidebar-toggle__bar { width: 20px !important; }
+.sidebar-toggle:hover { background: color-mix(in srgb, var(--ink) 7%, transparent); }
+.sidebar-toggle:active { background: color-mix(in srgb, var(--ink) 11%, transparent); }
+.sidebar-toggle:focus-visible { outline: 2px solid var(--interactive-color); outline-offset: 2px; }
+.sidebar-toggle-wrapper { left: 14px; }
+@media (max-width: 900px) { .sidebar-toggle-wrapper { left: 6px; } }

@@ -13,6 +13,7 @@ const settingsState = {
 };
 
 const SETTINGS_TABS = [
+    { key: 'members', label: '帳號' },
     { key: 'team', label: '球隊資訊' },
     { key: 'venue', label: '場地與投籤' },
     { key: 'accounts', label: '台大場租帳號' },
@@ -85,6 +86,7 @@ function renderSettingsPage() {
         <button type="button" class="settings-tab${settingsState.tab === tab.key ? ' active' : ''}" onclick="switchSettingsTab('${tab.key}')">${tab.label}</button>
     `).join('');
     const renderers = {
+        members: renderMemberSettings,
         team: renderTeamSettings,
         venue: renderVenueSettings,
         accounts: renderAccountSettings,
@@ -115,6 +117,18 @@ function renderSettingsPage() {
             setSettingsValue(input.dataset.path, value);
         });
     });
+}
+
+// 帳號: sign-up approvals and the roster (roles, active / retired).
+function renderMemberSettings() {
+    setTimeout(() => {
+        loadPendingUsers();
+        loadTeamMembers();
+    }, 0);
+    return card('待審核帳號', '<div id="pending-users-container"><p class="panel-placeholder">待審核名單載入中...</p></div>',
+        '審核新隊員申請，通過後即可使用系統。')
+        + card('目前名單與權限', '<div id="team-members-container"><p class="panel-placeholder">隊員名單載入中...</p></div>',
+            '管理隊員權限、現役或退休，方便學期交接時調整角色。');
 }
 
 // --- small form helpers ---------------------------------------------------

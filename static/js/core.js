@@ -348,7 +348,7 @@ function refreshThemeSensitiveViews() {
 }
 
 // Pages that were merged: old ids still work (bookmarks, banners, saved last section).
-const SECTION_ALIASES = { strategy: 'schedule', menu: 'training-menu', 'team-videos': 'team-data', 'team-docs': 'team-data', 'video-analysis': 'videos', 'court-status': 'schedule' };
+const SECTION_ALIASES = { approval: 'settings', strategy: 'schedule', menu: 'training-menu', 'team-videos': 'team-data', 'team-docs': 'team-data', 'video-analysis': 'videos', 'court-status': 'schedule' };
 
 const SECTION_ANCHORS = { 'team-videos': 'team-videos', 'team-docs': 'team-docs', 'court-status': 'schedule' };
 function resolveSection(sectionId) {
@@ -386,6 +386,10 @@ function showSection(sectionId) {
     const requested = sectionId;
     sectionId = resolveSection(sectionId);
     if (requested === 'strategy' && isCaptainRole()) setTimeout(openStrategyFold, 0);
+    if (requested === 'approval' && typeof settingsState !== 'undefined') { // 帳號 now lives in 設定
+        settingsState.tab = 'members';
+        sessionStorage.setItem('vbt_settings_tab', 'members');
+    }
     const anchor = SECTION_ANCHORS[requested];
     if (anchor && requested !== 'strategy') setTimeout(() => document.getElementById(anchor)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 250);
     if (!canAccessSection(sectionId, currentRole())) {
@@ -455,8 +459,6 @@ async function ensureSectionDataLoaded(sectionId, options = {}) {
         return;
     } else if (sectionId === 'team-data') {
         await Promise.all([loadTeamResources(), loadVideoSections()]);
-    } else if (sectionId === 'approval' && currentRole() === 'captain') {
-        await Promise.all([loadPendingUsers(), loadTeamMembers()]);
     } else if (sectionId === 'matches' && currentRole()) {
         await initMatchTracker();
     } else if (sectionId === 'lineup' && currentRole()) {

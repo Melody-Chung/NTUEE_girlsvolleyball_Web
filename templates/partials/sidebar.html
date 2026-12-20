@@ -2,9 +2,10 @@
     <button type="button" class="sidebar-back" onclick="closeSidebar()" aria-label="收起選單" title="收起選單"><i class="fas fa-arrow-left"></i></button>
     <button type="button" class="sidebar-brand" onclick="showSection('home')" aria-label="回到首頁" title="回到首頁">
         <span class="sidebar-brand__logo"><i class="fas fa-volleyball-ball"></i></span>
-        <span class="sidebar-brand__name"><span data-team-name>{{ app_config.team.name }}</span>首頁</span>
+        <span class="sidebar-brand__name" data-team-name>{{ app_config.team.name }}</span>
     </button>
     <ul class="menu-list">
+        <li data-section="home" onclick="showSection('home')" class="active"><i class="fas fa-home"></i><span>首頁</span></li>
         <li data-section="schedule" onclick="showSection('schedule')" class="has-sub"><i class="fas fa-calendar-alt"></i><span>場地</span>
             <div class="menu-sub"><button type="button" onclick="event.stopPropagation(); showSection('court-status')">場地狀態</button><button type="button" class="captain-only auth-only" onclick="event.stopPropagation(); showSection('strategy')">投籤策略</button></div></li>
         <li data-section="videos" data-also="training-menu" onclick="showSection('videos')" class="auth-only has-sub"><i class="fas fa-dumbbell"></i><span>訓練</span>
@@ -13,7 +14,6 @@
             <div class="menu-sub"><button type="button" onclick="event.stopPropagation(); showSection('matches')">比賽記分</button><button type="button" onclick="event.stopPropagation(); showSection('lineup')">排隊形</button></div></li>
         <li data-section="team-data" data-also="posts" onclick="showSection('team-data')" class="auth-only has-sub"><i class="fas fa-folder-open"></i><span>資料</span>
             <div class="menu-sub"><button type="button" class="auth-only" onclick="event.stopPropagation(); showSection('posts')">貼文</button><button type="button" class="auth-only" onclick="event.stopPropagation(); showSection('team-videos')">影片</button><button type="button" class="auth-only" onclick="event.stopPropagation(); showSection('team-docs')">文件與連結</button></div></li>
-        <li data-section="approval" onclick="showSection('approval')" class="captain-only auth-only"><i class="fas fa-user-check"></i><span>帳號</span></li>
         <li data-section="settings" onclick="showSection('settings')" class="captain-only auth-only"><i class="fas fa-cog"></i><span>設定</span></li>
     </ul>
     <div class="sidebar-tools" id="sidebar-tools">
