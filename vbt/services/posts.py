@@ -345,7 +345,7 @@ def refresh_practice_post(day: str) -> None:
 
 
 def ensure_practice_post(day: str) -> int:
-    """The 練球文 for ``day`` (created now if needed, e.g. when the first leave comes in)."""
+    """The 練球文 for ``day`` (created if missing). Callers check is_practice_published first."""
     return _write_practice_post(day, _practice_row(day))
 
 
@@ -435,29 +435,54 @@ def _delete_comments(ids: list[int]) -> None:
     db.delete("notifications", [("in", "comment_id", [*ids, *replies])])
 
 
-def practice_days_due(moment: datetime) -> list[str]:
-    """Today, if it is a practice day (calendar) and its auto post time has passed (no back-fill)."""
-    cfg = get_config()
-    if not cfg["posts"]["practice_post_enabled"]:
-        return []
-    info = practice_days.day_info(moment.date())
-    if not info["practice"]:
-        return []
-    post_at = max(0, info["start_min"] - cfg["posts"]["practice_post_lead_minutes"])
-    if moment.hour * 60 + moment.minute < post_at:
-        return []
-    return [info["date"]]
+# --- when 練球文 go out ----------------------------------------------------------------
+# During the semester a practice's 練球文 goes out 7 days before it; practices in the break
+# (寒訓 / 暑訓) go out as soon as they are on the calendar, all at once. Leave can only be asked
+# for on a practice whose 練球文 is out. Nothing else (picking a date, a comment) creates one.
+PUBLISH_DAYS_BEFORE = 7
+PUBLISH_HORIZON_DAYS = 150  # how far ahead break practices are published
+
+
+def _as_date(day) -> date:
+    return day if isinstance(day, date) else date.fromisoformat(str(day))
+
+
+def is_break_day(day) -> bool:
+    d = _as_date(day)
+    return semester_of(d) is not None and semester_week(d) is None
+
+
+def practice_publish_date(day) -> date | None:
+    """The day the 練球文 for ``day`` goes out; None = right away (寒訓 / 暑訓)."""
+    d = _as_date(day)
+    return None if is_break_day(d) else d - timedelta(days=PUBLISH_DAYS_BEFORE)
+
+
+def is_practice_published(day, today) -> bool:
+    if _practice_row(str(day)):
+        return True
+    publish = practice_publish_date(day)
+    return publish is None or _as_date(today) >= publish
+
+
+def publish_due_practice_posts(today, days: list[str] | None = None) -> list[str]:
+    """Create the 練球文 that are due and missing (idempotent). Returns the days created."""
+    today = _as_date(today)
+    if days is None:
+        days = [i["date"] for i in practice_days.range_infos(today, today + timedelta(days=PUBLISH_HORIZON_DAYS))
+                if i["practice"]]
+    created = []
+    for day in days:
+        if day >= today.isoformat() and is_practice_published(day, today) and not _practice_row(day):
+            _write_practice_post(day)
+            created.append(day)
+    return created
 
 
 def next_practice_post_time(moment: datetime) -> str:
-    cfg = get_config()
-    if not cfg["posts"]["practice_post_enabled"]:
-        return ""
-    now_min = moment.hour * 60 + moment.minute
-    for info in practice_days.range_infos(moment.date(), moment.date() + timedelta(days=40)):
-        if not info["practice"]:
-            continue
-        post_at = max(0, info["start_min"] - cfg["posts"]["practice_post_lead_minutes"])
-        if info["date"] != moment.date().isoformat() or now_min < post_at:
-            return f"{info['date']} {_fmt(post_at)}"
+    """When the next not-yet-published 練球文 goes out (for the settings page)."""
+    today = moment.date()
+    for info in practice_days.range_infos(today, today + timedelta(days=60)):
+        if info["practice"] and not is_practice_published(info["date"], today):
+            return f"{practice_publish_date(info['date']).isoformat()} 00:00"
     return ""

@@ -560,6 +560,9 @@ class SmokeTest(unittest.TestCase):
         as_user("noti1")
         post = c.post("/api/posts", json={"category": "other", "body": "週六要不要加練？"}, headers=csrf()).json
         self.assertTrue(post["following"])  # the author follows their own post
+        plain = c.get("/api/posts?category=plain").json["posts"]
+        self.assertIn(post["id"], [p["id"] for p in plain])
+        self.assertFalse(any(p["category"] in ("practice", "match") for p in plain))
         as_user("noti2")
         self.assertFalse(c.get(f"/api/posts/{post['id']}").json["following"])
         top = c.post(f"/api/posts/{post['id']}/comments", json={"body": "我可以"}, headers=csrf()).json["comments"][-1]
@@ -657,6 +660,59 @@ class SmokeTest(unittest.TestCase):
         login("cap", "Captain123")
         self.assertEqual(c.delete(f"/api/lineups/{lineup['id']}", headers=csrf()).status_code, 200)
         self.assertEqual(c.get(f"/api/lineups").json, [])
+
+    def test_zz_publish_rules(self):
+        """練球文: 7 days before (semester), right away for 寒訓 / 暑訓; leave only once it is out."""
+        from datetime import date, timedelta
+
+        c = self.app.test_client()
+        csrf = lambda: {"X-CSRF-Token": c.get("/api/me").json["csrf_token"]}  # noqa: E731
+        login = lambda u, p: c.post("/api/login", json={"username": u, "password": p}, headers=csrf())  # noqa: E731
+        if login("cap", "Captain123").status_code != 200:
+            c.post("/api/register", json={"username": "cap", "password": "Captain123"}, headers=csrf())
+            self.assertEqual(login("cap", "Captain123").status_code, 200)
+        today = date.today()
+        sunday = today - timedelta(days=(today.weekday() + 1) % 7)
+        far, near = today + timedelta(days=10), today + timedelta(days=3)
+        def practice_posts():
+            out, page = set(), 1
+            while True:
+                data = c.get(f"/api/posts?category=practice&page={page}").json
+                out |= {p["event_date"] for p in data["posts"]}
+                if page * data["page_size"] >= data["total"]:
+                    return out
+                page += 1
+
+        # mid-semester: today is in week 2
+        c.put("/api/practice_calendar/semester_start", json={"date": (sunday - timedelta(days=7)).isoformat()},
+              headers=csrf())
+        for day in (far, near):
+            self.assertEqual(c.put(f"/api/practice_calendar/{day.isoformat()}", json={"practice": True},
+                                   headers=csrf()).status_code, 200)
+        upcoming = {d["date"]: d for d in c.get("/api/practice_calendar/upcoming").json}
+        self.assertEqual((upcoming[far.isoformat()]["published"], upcoming[far.isoformat()]["publish_on"]),
+                         (False, (far - timedelta(days=7)).isoformat()))
+        self.assertTrue(upcoming[near.isoformat()]["published"])
+        r = c.post("/api/attendance", json={"date": far.isoformat(), "start": "18:00", "end": "19:00", "reason": "x"},
+                   headers=csrf())
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("才會發", r.json["error"])
+        self.assertEqual(c.get(f"/api/posts/next_practice?date={far.isoformat()}").status_code, 400)
+        self.assertNotIn(far.isoformat(), practice_posts())  # nothing created early
+        r = c.post("/api/attendance", json={"date": near.isoformat(), "start": "18:00", "end": "19:00", "reason": "x"},
+                   headers=csrf())
+        self.assertEqual(r.status_code, 200)
+        self.assertIn(near.isoformat(), practice_posts())
+        c.delete(f"/api/attendance/{c.get('/api/attendance').json[-1]['id']}", headers=csrf())
+
+        # today is week 16: the days after it are 寒訓 / 暑訓 and go out at once
+        c.put("/api/practice_calendar/semester_start", json={"date": (sunday - timedelta(weeks=15)).isoformat()},
+              headers=csrf())
+        upcoming = {d["date"]: d for d in c.get("/api/practice_calendar/upcoming").json}
+        self.assertEqual((upcoming[far.isoformat()]["published"], upcoming[far.isoformat()]["publish_on"]), (True, ""))
+        self.assertIn(far.isoformat(), practice_posts())
+        for day in (far, near):
+            c.put(f"/api/practice_calendar/{day.isoformat()}", json={"practice": False}, headers=csrf())
 
 if __name__ == "__main__":
     unittest.main()

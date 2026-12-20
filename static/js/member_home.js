@@ -138,8 +138,10 @@ async function loadMemberHome({ keepFeed = false } = {}) {
         ]);
         memberHomeState.attendance = attendance;
         memberHomeState.menu = menu;
-        memberHomeState.upcoming = upcoming;
-        const dates = upcoming.map((d) => d.date);
+        // only practices whose 練球文 is out (7 days before; 寒訓 / 暑訓 right away) can be picked
+        memberHomeState.upcoming = upcoming.filter((d) => d.published !== false);
+        memberHomeState.nextUnpublished = upcoming.find((d) => d.published === false) || null;
+        const dates = memberHomeState.upcoming.map((d) => d.date);
         if (!dates.includes(memberHomeState.selectedDate)) memberHomeState.selectedDate = dates[0] || '';
         renderMemberGreeting();
         if (typeof renderHomeComposer === 'function' && !document.querySelector('#mh-compose form')) renderHomeComposer();
@@ -216,7 +218,26 @@ function mhDateOptions() {
         const time = w.start === first.start && w.end === first.end ? '' : `（${mhFmt(w.start)}–${mhFmt(w.end)}）`;
         const mark = mineDates.has(iso) ? (retired ? '・已登記' : '・已請假') : '';
         return `<option value="${iso}" ${iso === memberHomeState.selectedDate ? 'selected' : ''}>${escapeHtml(mhDateLabel(iso))}・${escapeHtml(mhRelative(iso))}${time}${mark}</option>`;
-    }).join('');
+    }).join('') + (memberHomeState.nextUnpublished
+        ? `<option disabled>${escapeHtml(mhDateLabel(memberHomeState.nextUnpublished.date))}・${escapeHtml(mhPublishText(memberHomeState.nextUnpublished))}</option>` : '');
+}
+
+// "1/5 發文" for a practice whose 練球文 isn't out yet.
+function mhPublishText(day) {
+    const d = new Date(`${day.publish_on}T00:00:00`);
+    return `練球文 ${d.getMonth() + 1}/${d.getDate()} 發，發了才能請假`;
+}
+
+// No 練球文 is out yet: say when the next one comes.
+function mhNoPracticeCard() {
+    const next = memberHomeState.nextUnpublished;
+    if (!next) return '';
+    return `
+        <article class="card mh-next-post">
+            <i class="far fa-calendar-alt"></i>
+            <div><strong>下一次練球 ${escapeHtml(mhDateLabel(next.date))}</strong>
+            <p>${escapeHtml(mhPublishText(next))}。學期中練球文在練球前 7 天發；寒訓、暑訓排好就會一次發出來。</p></div>
+        </article>`;
 }
 
 // Body of the pinned 練球文.

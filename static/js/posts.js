@@ -410,7 +410,7 @@ function renderHomeFeed() {
     if (pinned) mhSaveDraft();
     const latest = postsState.feed.filter((p) => !pinned || p.id !== pinned.id);
     const matches = typeof mhMatchPosts === 'function' ? mhMatchPosts() : [];
-    box.innerHTML = `${pinned ? renderPostCard(pinned, { pinned: true }) : ''}
+    box.innerHTML = `${pinned ? renderPostCard(pinned, { pinned: true }) : (typeof mhNoPracticeCard === 'function' ? mhNoPracticeCard() : '')}
         ${matches.map((p) => renderPostCard(p)).join('')}
         ${latest.length ? `<div class="fb-feed__label">最新貼文</div>${latest.map((p) => renderPostCard(p)).join('')}` : '<p class="panel-placeholder">還沒有貼文，寫第一篇吧！</p>'}
         <div class="fb-feed__more"><button type="button" class="court-btn" onclick="showSection('posts')">看全部貼文${postsState.feedTotal > latest.length ? `（還有 ${postsState.feedTotal - latest.length} 篇）` : ''} <i class="fas fa-arrow-right"></i></button></div>`;
@@ -428,7 +428,9 @@ async function loadAllPosts(more = false) {
     postsState.allLoading = true;
     const page = more ? postsState.allPage + 1 : 1;
     try {
-        const data = await apiJson(`/api/posts?page=${page}`);
+        const filter = postsState.filter || '';
+        const data = await apiJson(`/api/posts?page=${page}${filter ? `&category=${filter}` : ''}`);
+        if (filter !== (postsState.filter || '')) return; // the filter changed while loading
         const seen = new Set(more ? postsState.all.map((p) => p.id) : []);
         postsState.all = [...(more ? postsState.all : []), ...data.posts.filter((p) => !seen.has(p.id))];
         postsState.allPage = page;
@@ -443,11 +445,28 @@ async function loadAllPosts(more = false) {
     watchPostsSentinel();
 }
 
+// 全部 / 練球文 / 比賽文 / 一般貼文 on the 貼文 page.
+function setPostsFilter(filter) {
+    postsState.filter = filter;
+    document.querySelectorAll('#posts-filter [data-filter]').forEach((btn) => {
+        const on = btn.dataset.filter === filter;
+        btn.classList.toggle('is-active', on);
+        btn.setAttribute('aria-checked', on ? 'true' : 'false');
+    });
+    postsState.all = [];
+    postsState.allTotal = 0;
+    postsState.allLoading = false;
+    const box = document.getElementById('posts-feed');
+    if (box) box.innerHTML = '<p class="panel-placeholder">載入中…</p>';
+    loadAllPosts();
+}
+
 function renderAllPosts() {
     const box = document.getElementById('posts-feed');
     const sentinel = document.getElementById('posts-sentinel');
     if (!box) return;
-    box.innerHTML = postsState.all.length ? postsState.all.map((p) => renderPostCard(p)).join('') : '<p class="panel-placeholder">還沒有貼文。</p>';
+    const empty = { practice: '還沒有練球文。', match: '還沒有比賽文。', plain: '還沒有一般貼文。' }[postsState.filter] || '還沒有貼文。';
+    box.innerHTML = postsState.all.length ? postsState.all.map((p) => renderPostCard(p)).join('') : `<p class="panel-placeholder">${empty}</p>`;
     if (sentinel) {
         const more = postsState.all.length < postsState.allTotal;
         sentinel.innerHTML = more

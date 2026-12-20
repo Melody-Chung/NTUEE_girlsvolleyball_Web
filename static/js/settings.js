@@ -477,12 +477,12 @@ function renderAutomationSettings() {
             <p class="settings-note">${renderScheduleLine(schedule.fb_post)}　需要在 Facebook 分頁設定粉專 ID 與權杖。</p>
         `),
         card('自動練球文', `
-            ${toggleInput('posts.practice_post_enabled', '練球日自動發一篇練球文（場地、菜單、請假名單）')}
-            <div class="settings-grid">
-                ${field('第一段開始前幾分鐘發文', numberInput('posts.practice_post_lead_minutes', 0, 1440), '例如 18:00 開始、填 360 就是 12:00 發文')}
-            </div>
-            ${toggleInput('posts.practice_post_skip_no_court', '那天沒場就不發')}
-            <p class="settings-note">${renderScheduleLine(schedule.practice_post)}　練球文發在「資料 → 貼文」，隊長之後可以再編輯。</p>
+            <ul class="settings-rules">
+                <li>學期中：每次練球的練球文在<strong>練球前 7 天</strong>自動發。</li>
+                <li>寒訓、暑訓（第 16 週之後）：在練球日曆排好就<strong>一次全部發出來</strong>。</li>
+                <li>練球文發了之後隊員才能請假；請假會變成練球文底下的留言。</li>
+            </ul>
+            <p class="settings-note">${schedule.practice_post?.next_run ? `下一篇：<strong>${escapeHtml(schedule.practice_post.next_run.slice(0, 10))}</strong> 發` : '排好的練球都已經發了練球文'}。練球文在首頁置頂，也會出現在「資料 → 貼文」，隊長之後可以再編輯。</p>
             <div class="settings-actions">
                 <input type="date" id="settings-practice-date" value="${escapeHtml(todayIso())}">
                 <button type="button" class="court-btn" onclick="runPracticePostNow(this)">立即產生這天的練球文</button>

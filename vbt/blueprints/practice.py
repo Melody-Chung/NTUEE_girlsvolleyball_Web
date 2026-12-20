@@ -46,7 +46,14 @@ def calendar_month():
 @bp.route("/api/practice_calendar/upcoming", methods=["GET"])
 @login_required
 def calendar_upcoming():
-    return jsonify(pd.upcoming(count=8))
+    """Next practice days, each with whether its 練球文 is out (leave only on those)."""
+    today = _today()
+    out = []
+    for info in pd.upcoming(count=8):
+        publish = posts_svc.practice_publish_date(info["date"])
+        out.append({**info, "published": posts_svc.is_practice_published(info["date"], today),
+                    "publish_on": publish.isoformat() if publish else ""})
+    return jsonify(out)
 
 
 @bp.route("/api/practice_calendar/<day>", methods=["PUT"])
@@ -69,6 +76,7 @@ def calendar_set(day):
     info = pd.set_day(day, practice, start, end, current_username())
     if practice:
         posts_svc.refresh_practice_post(day)  # time changed -> the 練球文 shows the new time
+        posts_svc.publish_due_practice_posts(_today(), [day])  # a 寒訓 / 暑訓 day goes out right away
     audit("practice_day", f"{day} {'on' if practice else 'off'} {start}-{end}")
     return jsonify(info)
 
@@ -89,6 +97,7 @@ def calendar_semester_start():
                                              ("gte", "event_date", start.isoformat()), ("lte", "event_date", until)])
     for row in days:
         posts_svc.refresh_practice_post(row["event_date"])
+    posts_svc.publish_due_practice_posts(_today())  # the break may have moved: publish its practices
     audit("semester_start", start.isoformat())
     return jsonify(posts_svc.semester_info(date.fromisoformat(_today())) | {"set": start.isoformat()})
 

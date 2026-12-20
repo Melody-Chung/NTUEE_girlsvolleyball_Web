@@ -98,7 +98,7 @@ def planned_runs(cfg=None):
                               auto["auto_pull_minute"]),
         "reminder": describe(auto["submit_reminder_enabled"], "reminder", auto["submit_day"], auto["submit_hour"]),
         "fb_post": describe(auto["fb_auto_post_enabled"], "fb_post", auto["fb_post_day"], auto["fb_post_hour"]),
-        "practice_post": {"enabled": cfg["posts"]["practice_post_enabled"],
+        "practice_post": {"enabled": True,
                           "next_run": posts.next_practice_post_time(moment),
                           "last_period": marks.get("practice_post")},
         "timezone": config.TIMEZONE,
@@ -126,12 +126,12 @@ def tick():
                 jobs.post_schedule_to_facebook(ld.month_offset(1, moment.date()), source="scheduler")
             except Exception as error:  # noqa: BLE001 - logged in job_runs
                 print(f"[scheduler] facebook post failed: {error}")
-    for day in posts.practice_days_due(moment):
-        if _mark("practice_post", day):
-            try:
-                posts.create_practice_post(day)
-            except Exception as error:  # noqa: BLE001 - keep the scheduler alive
-                print(f"[scheduler] practice post failed: {error}")
+    # 練球文: 7 days before each practice (寒訓 / 暑訓 as soon as they are on the calendar)
+    if _mark("practice_post", moment.strftime("%Y-%m-%dT%H")):
+        try:
+            posts.publish_due_practice_posts(moment.date())
+        except Exception as error:  # noqa: BLE001 - keep the scheduler alive
+            print(f"[scheduler] practice post failed: {error}")
     _periodic(cfg, moment)
 
 

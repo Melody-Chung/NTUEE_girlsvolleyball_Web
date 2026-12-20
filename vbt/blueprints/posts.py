@@ -134,6 +134,8 @@ def list_posts():
     category = request.args.get("category") or ""
     if category == "general":  # what people wrote: no auto 練球文 / 比賽文
         where.append("auto = 0 AND category != 'practice'")
+    elif category == "plain":  # the 貼文 page's 一般貼文 filter: neither 練球文 nor 比賽文
+        where.append("category NOT IN ('practice', 'match')")
     elif category in svc.CATEGORIES:
         where.append("category = ?")
         params.append(category)
@@ -371,10 +373,15 @@ def next_practice_post():
     The home page shows it pinned as the practice card itself: leave form inside, leaves as its
     comments; picking another date in the card switches to that day's post. Only upcoming practice
     days are allowed, so nobody can create posts for arbitrary dates."""
-    days = [d["date"] for d in practice_days.upcoming()]
+    today = _today()
+    upcoming = [d["date"] for d in practice_days.upcoming()]
+    svc.publish_due_practice_posts(today, upcoming)  # in case the scheduler hasn't run yet
+    days = [d for d in upcoming if svc.is_practice_published(d, today)]
     if not days:
         return jsonify({"date": "", "post": None})
     day = request.args.get("date") or days[0]
+    if day in upcoming and day not in days:
+        return jsonify({"error": "這天的練球文還沒發。"}), 400
     if day not in days:
         return jsonify({"error": "這天沒有排練球。"}), 400
     return jsonify({"date": day, "post": _full(svc.ensure_practice_post(day))})
@@ -383,7 +390,7 @@ def next_practice_post():
 @bp.route("/api/posts/upcoming_matches", methods=["GET"])
 @login_required
 def upcoming_match_posts():
-    """Match posts from 10 days before the match: the home page shows them under the 練球文."""
+    """Match posts from 14 days before the match: the home page shows them under the 練球文."""
     out = []
     for match in cup_matches.upcoming():
         post = _full(match["post_id"]) if match.get("post_id") else None

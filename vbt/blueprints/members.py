@@ -119,6 +119,9 @@ def save_attendance():
         return jsonify({"error": "不能登記過去的日期。"}), 400
     if not practice_days.is_practice_day(day):
         return jsonify({"error": "這天沒有排練球。"}), 400
+    if not posts_svc.is_practice_published(day, _today()):
+        publish = posts_svc.practice_publish_date(day)
+        return jsonify({"error": f"這天的練球文 {publish.month}/{publish.day} 才會發，發了之後才能請假。"}), 400
     start, end = _parse_time(data.get("start")), _parse_time(data.get("end"))
     window_start, window_end = _practice_window(day)
     if start is None or end is None:

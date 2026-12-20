@@ -1440,3 +1440,14 @@ button.sidebar-brand:focus-visible { outline: 2px solid var(--interactive-color)
     .lu-bar__name { max-width: none; }
     .lu-main, .lu-side { padding: 10px; }
 }
+
+/* no 練球文 out yet: when the next one comes */
+.mh-next-post { display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; margin: 0; }
+.mh-next-post > i { font-size: 1.3rem; color: var(--interactive-color); margin-top: 2px; }
+.mh-next-post strong { color: var(--ink); }
+.mh-next-post p { margin: 4px 0 0; font-size: 0.88rem; color: var(--ink-2); line-height: 1.5; }
+
+/* 貼文 page filter */
+.posts-filter { display: flex; width: fit-content; max-width: 100%; margin: 0 0 14px; overflow-x: auto; }
+.posts-filter .pc-seg__btn { white-space: nowrap; }
+.settings-rules { margin: 0 0 10px; padding-left: 1.2em; display: grid; gap: 4px; font-size: 0.9rem; color: var(--ink-2); line-height: 1.5; }
