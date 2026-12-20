@@ -435,31 +435,48 @@ def _delete_comments(ids: list[int]) -> None:
     db.delete("notifications", [("in", "comment_id", [*ids, *replies])])
 
 
+def _remove_untouched_practice_post(row) -> bool:
+    """Delete an auto 練球文 nobody has touched: kept if someone commented on it (a leave is a
+    comment), it has photos, or a captain edited it."""
+    if db.select_one("post_comments", "id", [("eq", "post_id", row["id"])]) \
+            or db.select_one("post_photos", "id", [("eq", "post_id", row["id"])]) \
+            or json.loads(row.get("meta") or "{}").get("edited"):
+        return False
+    db.delete("posts", [("eq", "id", row["id"])])
+    db.delete("notifications", [("eq", "post_id", row["id"])])
+    db.delete("post_follows", [("eq", "post_id", row["id"])])
+    return True
+
+
 def withdraw_practice_posts(days) -> list[str]:
-    """Days taken off the calendar lose their auto 練球文, unless someone has commented on it
-    (a leave is a comment), it has photos, or a captain edited it. Returns the days removed."""
+    """Days taken off the calendar lose their (untouched) auto 練球文. Returns the days removed."""
     removed = []
     for day in days:
         day = _as_date(day).isoformat()
         row = _practice_row(day)
-        if not row or practice_days.is_practice_day(day):
-            continue
-        if db.select_one("post_comments", "id", [("eq", "post_id", row["id"])]) \
-                or db.select_one("post_photos", "id", [("eq", "post_id", row["id"])]) \
-                or json.loads(row.get("meta") or "{}").get("edited"):
-            continue
-        db.delete("posts", [("eq", "id", row["id"])])
-        db.delete("notifications", [("eq", "post_id", row["id"])])
-        db.delete("post_follows", [("eq", "post_id", row["id"])])
-        removed.append(day)
+        if row and not practice_days.is_practice_day(day) and _remove_untouched_practice_post(row):
+            removed.append(day)
+    return removed
+
+
+def retract_early_practice_posts(today) -> list[str]:
+    """Take back (untouched) auto 練球文 that went out before their publish day under the
+    current rule, e.g. after the rule or the semester's first week changed."""
+    today = _as_date(today)
+    rows = db.select("posts", "*", [("eq", "category", "practice"), ("eq", "auto", 1),
+                                    ("gt", "event_date", today.isoformat())])
+    removed = []
+    for row in rows:
+        if today < practice_publish_date(row["event_date"]) and _remove_untouched_practice_post(row):
+            removed.append(row["event_date"])
     return removed
 
 
 # --- when 練球文 go out ----------------------------------------------------------------
-# During the semester a practice's 練球文 goes out 7 days before it; practices in the break
-# (寒訓 / 暑訓) go out as soon as they are on the calendar, all at once. Leave can only be asked
-# for on a practice whose 練球文 is out. Nothing else (picking a date, a comment) creates one.
-PUBLISH_DAYS_BEFORE = 7
+# Weeks run Sunday to Saturday and 練球文 go out a week at a time: each Saturday puts out every
+# practice of the coming week, in the semester and in the break (寒訓 / 暑訓) alike, never two
+# weeks at once. A practice added after its publish day goes out right away. Leave can only be asked for on a
+# practice whose 練球文 is out. Nothing else (picking a date, a comment) creates one.
 PUBLISH_HORIZON_DAYS = 150  # how far ahead break practices are published
 
 
@@ -472,17 +489,15 @@ def is_break_day(day) -> bool:
     return semester_of(d) is not None and semester_week(d) is None
 
 
-def practice_publish_date(day) -> date | None:
-    """The day the 練球文 for ``day`` goes out; None = right away (寒訓 / 暑訓)."""
-    d = _as_date(day)
-    return None if is_break_day(d) else d - timedelta(days=PUBLISH_DAYS_BEFORE)
+def practice_publish_date(day) -> date:
+    """The Saturday the 練球文 for ``day`` goes out (the one before its week)."""
+    return week_sunday(_as_date(day)) - timedelta(days=1)
 
 
 def is_practice_published(day, today) -> bool:
     if _practice_row(str(day)):
         return True
-    publish = practice_publish_date(day)
-    return publish is None or _as_date(today) >= publish
+    return _as_date(today) >= practice_publish_date(day)
 
 
 def publish_due_practice_posts(today, days: list[str] | None = None) -> list[str]:

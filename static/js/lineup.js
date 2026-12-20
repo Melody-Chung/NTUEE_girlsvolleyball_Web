@@ -7,9 +7,10 @@
 const LU_DRAFT_KEY = 'vbt_lineup_draft';
 const LU_ROLES = [
     { key: 'S', label: '舉球', short: '舉', color: '#257de0', ink: '#fff' },
-    { key: 'OH', label: '主攻', short: '攻', color: '#ec4647', ink: '#fff' },
-    { key: 'MB', label: '副攻', short: '副', color: '#008a17', ink: '#fff' },
+    { key: 'OH', label: '大砲', short: '砲', color: '#ec4647', ink: '#fff' },
+    { key: 'MB', label: '攔中', short: '攔', color: '#008a17', ink: '#fff' },
     { key: 'OP', label: '對角', short: '對', color: '#00b894', ink: '#10231d' },
+    { key: 'BK', label: '背', short: '背', color: '#c2349b', ink: '#fff' },
     { key: 'L', label: '自由', short: '自', color: '#f2a600', ink: '#2a1d00' },
     { key: '', label: '未定', short: '?', color: '#8a8f98', ink: '#fff' },
 ];
@@ -162,6 +163,15 @@ function luStrokePath(stroke) {
     return `<path class="lu-stroke" d="${d}" stroke="${escapeHtml(stroke.color || LU_PENS[0])}" ${stroke.kind === 'arrow' ? `marker-end="url(#lu-arrow-${LU_PENS.indexOf(stroke.color) >= 0 ? LU_PENS.indexOf(stroke.color) : 0})"` : ''}/>`;
 }
 
+// A volleyball: three swirled panels (yellow / blue / white), a seam inside each.
+const LU_BALL_ART = [
+    ['M0 0Q-0.508 -0.356 0 -1A1 1 0 0 1 0.866 0.5Q0.562 -0.262 0 0Z', 'lu-ball__panel--a'],
+    ['M0 0Q0.562 -0.262 0.866 0.5A1 1 0 0 1 -0.866 0.5Q-0.054 0.618 0 0Z', 'lu-ball__panel--b'],
+    ['M0 0Q-0.054 0.618 -0.866 0.5A1 1 0 0 1 0 -1Q-0.508 -0.356 0 0Z', 'lu-ball__panel--c'],
+].map(([d, cls]) => `<path class="lu-ball__panel ${cls}" d="${d}"/>`).join('')
+    + '<path class="lu-ball__seam" d="M0.616 -0.788Q0.395 -0.144 0.51 0.206M0.375 0.927Q-0.073 0.414 -0.433 0.339M-0.99 -0.139Q-0.322 -0.27 -0.077 -0.545"/>'
+    + '<circle class="lu-ball__rim" r="1"/>';
+
 function luTokenSvg(player, [x, y], index) {
     const role = luRole(player.role);
     const selected = luState.selected === player.id;
@@ -207,8 +217,7 @@ function luBoardSvg() {
             ${d.players.map((p, i) => luTokenSvg(p, luPlayerPos(frame, p, i), i)).join('')}
             <g class="lu-ball" data-kind="ball" style="transform: translate(${bx}px, ${by}px)" role="button" aria-label="排球">
                 <circle class="lu-token__hit" r="0.8"/>
-                <circle class="lu-ball__disc" r="0.34"/>
-                <path class="lu-ball__seam" d="M-0.34 0 Q0 -0.18 0.34 0 M-0.2 -0.28 Q0.05 0 -0.12 0.32 M0.2 -0.28 Q0.02 0.02 0.14 0.31"/>
+                <g class="lu-ball__art" transform="scale(0.36)">${LU_BALL_ART}</g>
             </g>
         </svg>`;
 }
@@ -225,7 +234,7 @@ function luSteps() {
                 ${frames.length > 1 ? `<button type="button" class="court-btn" onclick="luPlay()"><i class="fas fa-${luState.playTimer ? 'stop' : 'play'}"></i> ${luState.playTimer ? '停止' : '播放'}</button>
                 <button type="button" class="court-btn lu-danger" onclick="luDeleteStep()" title="刪除這一步"><i class="far fa-trash-alt"></i></button>` : ''}
             </div>
-            <textarea class="lu-note" rows="2" maxlength="500" placeholder="講解（第 ${luState.step + 1} 步）：例如 舉球員從 1 號位插上，主攻準備攻擊…" oninput="luSetNote(this.value)">${escapeHtml(luFrame().note || '')}</textarea>
+            <textarea class="lu-note" rows="2" maxlength="500" placeholder="講解（第 ${luState.step + 1} 步）：例如 舉球員從 1 號位插上，大砲準備攻擊…" oninput="luSetNote(this.value)">${escapeHtml(luFrame().note || '')}</textarea>
         </div>`;
 }
 
@@ -263,8 +272,8 @@ function luPanel() {
         <h4 class="lu-side__title">球員 <small>${players.length} 人</small></h4>
         <ul class="lu-players">${rows}</ul>
         <button type="button" class="court-btn lu-add" onclick="luAddPlayer()" ${players.length >= LU_MAX_PLAYERS ? 'disabled' : ''}><i class="fas fa-user-plus"></i> 新增球員（放在場邊）</button>
-        <div class="lu-legend">${LU_ROLES.slice(0, 5).map((r) => `<span><i style="background:${r.color}; color:${r.ink}">${r.short}</i>${r.label}</span>`).join('')}</div>
-        <p class="lu-side__hint">前 6 位在場上（1–6 號位），按「輪轉」會順時針換位置；之後加的人先放場邊，可以拖進場（例如自由球員換副攻）。</p>`;
+        <div class="lu-legend">${LU_ROLES.filter((r) => r.key).map((r) => `<span><i style="background:${r.color}; color:${r.ink}">${r.short}</i>${r.label}</span>`).join('')}</div>
+        <p class="lu-side__hint">前 6 位在場上（1–6 號位），按「輪轉」會順時針換位置；之後加的人先放場邊，可以拖進場（例如自由球員換攔中）。</p>`;
 }
 
 // --- board interaction ---------------------------------------------------------------

@@ -478,8 +478,8 @@ function renderAutomationSettings() {
         `),
         card('自動練球文', `
             <ul class="settings-rules">
-                <li>學期中：每次練球的練球文在<strong>練球前 7 天</strong>自動發。</li>
-                <li>寒訓、暑訓（第 16 週之後）：在練球日曆排好就<strong>一次全部發出來</strong>。</li>
+                <li>每週六自動發<strong>下週（日到六）</strong>所有練球的練球文；學期中、寒訓、暑訓都一樣，一次只發一週。</li>
+                <li>在日曆把某天改成不練，那天的練球文會自動刪掉（有人請假或留言的會保留）。</li>
                 <li>練球文發了之後隊員才能請假；請假會變成練球文底下的留言。</li>
             </ul>
             <p class="settings-note">${schedule.practice_post?.next_run ? `下一篇：<strong>${escapeHtml(schedule.practice_post.next_run.slice(0, 10))}</strong> 發` : '排好的練球都已經發了練球文'}。練球文在首頁置頂，也會出現在「資料 → 貼文」，隊長之後可以再編輯。</p>

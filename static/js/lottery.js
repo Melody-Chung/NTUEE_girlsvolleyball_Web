@@ -1423,7 +1423,7 @@ function renderIndependentAccountPlanSection() {
     let html = `
         <div class="strategy-panel-header">
             <div>
-                <h4 class="strategy-panel-title">帳號投籤分配</h4>
+                <h4 class="strategy-panel-title"><span class="step-dot">2</span>帳號投籤分配</h4>
             </div>
             <div class="strategy-weight-controls">
                 <button class="court-btn" type="button" onclick="importStrategyToAccountPlan()">一鍵帶入策略分析結果</button>

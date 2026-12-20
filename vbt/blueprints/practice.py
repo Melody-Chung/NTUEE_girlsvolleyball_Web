@@ -52,7 +52,7 @@ def calendar_upcoming():
     for info in pd.upcoming(count=8):
         publish = posts_svc.practice_publish_date(info["date"])
         out.append({**info, "published": posts_svc.is_practice_published(info["date"], today),
-                    "publish_on": publish.isoformat() if publish else ""})
+                    "publish_on": publish.isoformat()})
     return jsonify(out)
 
 
@@ -99,7 +99,8 @@ def calendar_semester_start():
                                              ("gte", "event_date", start.isoformat()), ("lte", "event_date", until)])
     for row in days:
         posts_svc.refresh_practice_post(row["event_date"])
-    posts_svc.publish_due_practice_posts(_today())  # the break may have moved: publish its practices
+    posts_svc.retract_early_practice_posts(_today())  # the break may have moved: take back /
+    posts_svc.publish_due_practice_posts(_today())    # put out what that changes
     audit("semester_start", start.isoformat())
     return jsonify(posts_svc.semester_info(date.fromisoformat(_today())) | {"set": start.isoformat()})
 

@@ -18,7 +18,7 @@ MAX_NAME = 40
 MAX_BYTES = 200_000
 MAX_PLAYERS = 14
 MAX_FRAMES = 30
-ROLES = {"S", "OH", "MB", "OP", "L", ""}
+ROLES = {"S", "OH", "MB", "OP", "BK", "L", ""}  # 舉球 大砲 攔中 對角 背 自由
 
 
 def _payload(row) -> dict:

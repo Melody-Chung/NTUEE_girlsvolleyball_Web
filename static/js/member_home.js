@@ -236,7 +236,7 @@ function mhNoPracticeCard() {
         <article class="card mh-next-post">
             <i class="far fa-calendar-alt"></i>
             <div><strong>下一次練球 ${escapeHtml(mhDateLabel(next.date))}</strong>
-            <p>${escapeHtml(mhPublishText(next))}。學期中練球文在練球前 7 天發；寒訓、暑訓排好就會一次發出來。</p></div>
+            <p>${escapeHtml(mhPublishText(next))}。每週六會發下週（日到六）的練球文。</p></div>
         </article>`;
 }
 

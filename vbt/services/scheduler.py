@@ -126,9 +126,12 @@ def tick():
                 jobs.post_schedule_to_facebook(ld.month_offset(1, moment.date()), source="scheduler")
             except Exception as error:  # noqa: BLE001 - logged in job_runs
                 print(f"[scheduler] facebook post failed: {error}")
-    # 練球文: 7 days before each practice (寒訓 / 暑訓 as soon as they are on the calendar)
-    if _mark("practice_post", moment.strftime("%Y-%m-%dT%H")):
+    # 練球文: each Saturday the coming week's (semester and 寒訓 / 暑訓 alike)
+    rule_changed = _mark("practice_post_rule", "weekly-saturday")  # once: take back what the old rule put out early
+    if rule_changed or _mark("practice_post", moment.strftime("%Y-%m-%dT%H")):
         try:
+            if rule_changed:
+                posts.retract_early_practice_posts(moment.date())
             posts.publish_due_practice_posts(moment.date())
         except Exception as error:  # noqa: BLE001 - keep the scheduler alive
             print(f"[scheduler] practice post failed: {error}")

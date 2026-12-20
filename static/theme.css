@@ -1393,8 +1393,12 @@ button.sidebar-brand:focus-visible { outline: 2px solid var(--interactive-color)
 .lu-token__name--muted { fill: #5b6475; font-weight: 600; }
 .lu-token--opp .lu-token__disc { fill: #59606d; }
 .lu-token--opp .lu-token__role { fill: #fff; }
-.lu-ball__disc { fill: #ffd94a; stroke: #1d4f9a; stroke-width: 0.06; }
-.lu-ball__seam { fill: none; stroke: #1d4f9a; stroke-width: 0.045; stroke-linecap: round; pointer-events: none; }
+.lu-ball__panel { stroke: #1d3f7a; stroke-width: 0.1; stroke-linejoin: round; }
+.lu-ball__panel--a { fill: #ffd94a; }
+.lu-ball__panel--b { fill: #2563c9; }
+.lu-ball__panel--c { fill: #fbfaf5; }
+.lu-ball__seam { fill: none; stroke: #1d3f7a; stroke-width: 0.075; stroke-linecap: round; pointer-events: none; }
+.lu-ball__rim { fill: none; stroke: #1d3f7a; stroke-width: 0.12; }
 .lu-board.is-animating .lu-token, .lu-board.is-animating .lu-ball { transition: transform 0.7s cubic-bezier(0.4, 0, 0.2, 1); }
 
 .lu-steps { display: grid; gap: 8px; margin-top: 10px; }
@@ -1451,3 +1455,17 @@ button.sidebar-brand:focus-visible { outline: 2px solid var(--interactive-color)
 .posts-filter { display: flex; width: fit-content; max-width: 100%; margin: 0 0 14px; overflow-x: auto; }
 .posts-filter .pc-seg__btn { white-space: nowrap; }
 .settings-rules { margin: 0 0 10px; padding-left: 1.2em; display: grid; gap: 4px; font-size: 0.9rem; color: var(--ink-2); line-height: 1.5; }
+
+/* brand hover: a rounded box like the menu items; the divider sits below it, outside the box */
+button.sidebar-brand { border-bottom: 0; border-radius: 11px; padding: 10px 10px; margin-bottom: 14px; }
+.sidebar-brand + .menu-list { border-top: 1px solid rgba(255, 255, 255, 0.07); padding-top: 14px; }
+
+/* back arrow at the sidebar's top left: closes the menu */
+.sidebar-back {
+    align-self: flex-start; display: inline-grid; place-items: center;
+    width: 36px; height: 36px; margin: -6px 0 6px 2px; padding: 0;
+    border: 0; border-radius: 10px; background: none; cursor: pointer;
+    color: rgba(235, 240, 248, 0.66); font-size: 1rem; transition: background 0.15s, color 0.15s;
+}
+.sidebar-back:hover { background: rgba(255, 255, 255, 0.07); color: #fff; }
+.sidebar-back:focus-visible { outline: 2px solid var(--interactive-color); outline-offset: 2px; }

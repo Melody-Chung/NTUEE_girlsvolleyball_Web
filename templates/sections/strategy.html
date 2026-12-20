@@ -7,8 +7,8 @@
     <summary class="fold-section__summary">
         <span class="fold-section__icon"><i class="fas fa-dice"></i></span>
         <span class="fold-section__text">
-            <strong>投籤、機率與策略</strong>
-            <small>{{ app_config.lottery.accounts | length }} 個帳號 × 每個 {{ app_config.lottery.tickets_per_account }} 張籤，共 {{ total_tickets }} 張。看機率 → 產生策略 → 分配到帳號 → 用小幫手送出。</small>
+            <strong>投籤策略</strong>
+            <small>{{ app_config.lottery.accounts | length }} 個帳號 × 每個 {{ app_config.lottery.tickets_per_account }} 張籤，共 {{ total_tickets }} 張。產生策略 → 分配到帳號 → 用小幫手送出。</small>
         </span>
         <span class="fold-section__chev"><i class="fas fa-chevron-down"></i></span>
     </summary>
@@ -17,36 +17,17 @@
     <div class="card">
         <div class="strategy-panel-header">
             <div>
-                <h4 class="strategy-panel-title"><span class="step-dot">1</span>機率分析</h4>
-                <p class="card-subtitle">中籤率 = 你的籤數 ÷（你的籤數 + 其他人的籤數）。模型會估計每個時段的競爭籤數，並把資料少的時段向相似時段借力。</p>
-            </div>
-        </div>
-        {{ court_filter('probability-court-filter', 'probability-court', courts) }}
-        <div class="strategy-filter-row">
-            {{ weekday_filter('probability-weekday-filter', 'probability-weekday', practice_days) }}
-            <div class="strategy-range-controls" id="probability-range-controls" style="display:none;">
-                <label><span>開始月份</span><input type="month" id="probability-start-month" placeholder="YYYY-MM" inputmode="numeric"></label>
-                <label><span>結束月份</span><input type="month" id="probability-end-month" placeholder="YYYY-MM" inputmode="numeric"></label>
-            </div>
-            <button class="court-btn" onclick="refreshLotteryDashboard(this)"><i class="fas fa-redo"></i> 重新分析</button>
-        </div>
-        {{ scope_tabs('probability') }}
-        <div id="probability-summary" class="strategy-summary"></div>
-        <div id="probability-semester-panel"></div>
-        <div id="probability-all-panel" style="display: none;"></div>
-        <div id="probability-selected-panel" style="display: none;"></div>
-    </div>
-
-    <div class="card">
-        <div class="strategy-panel-header">
-            <div>
-                <h4 class="strategy-panel-title"><span class="step-dot">2</span>策略分析</h4>
+                <h4 class="strategy-panel-title"><span class="step-dot">1</span>策略分析</h4>
                 <p class="card-subtitle">在籤數上限內，找出讓「預期練球場次」最多的投法；可以手動調整每個位置的張數。</p>
             </div>
         </div>
         {{ court_filter('strategy-court-filter', 'strategy-court', courts) }}
         <div class="strategy-filter-row">
             {{ weekday_filter('strategy-weekday-filter', 'strategy-weekday', practice_days) }}
+            <div class="strategy-range-controls" id="strategy-range-controls" style="display:none;">
+                <label><span>開始月份</span><input type="month" id="probability-start-month" placeholder="YYYY-MM" inputmode="numeric"></label>
+                <label><span>結束月份</span><input type="month" id="probability-end-month" placeholder="YYYY-MM" inputmode="numeric"></label>
+            </div>
             <div class="strategy-weight-controls">
                 {% if slots | length > 1 %}
                 <label title="晚的時段相對早的時段有多重要">
@@ -88,7 +69,7 @@
     <div class="card">
         <div class="strategy-panel-header">
             <div>
-                <h4 class="strategy-panel-title">投籤紀錄</h4>
+                <h4 class="strategy-panel-title"><span class="step-dot">3</span>投籤紀錄</h4>
                 <p class="card-subtitle">實際送出的籤，會用來訓練機率模型。</p>
             </div>
         </div>

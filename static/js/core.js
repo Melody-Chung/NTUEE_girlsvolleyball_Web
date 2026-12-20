@@ -348,9 +348,9 @@ function refreshThemeSensitiveViews() {
 }
 
 // Pages that were merged: old ids still work (bookmarks, banners, saved last section).
-const SECTION_ALIASES = { strategy: 'schedule', menu: 'videos', 'team-videos': 'team-data', 'team-docs': 'team-data', 'video-analysis': 'videos', 'court-status': 'schedule' };
+const SECTION_ALIASES = { strategy: 'schedule', menu: 'training-menu', 'team-videos': 'team-data', 'team-docs': 'team-data', 'video-analysis': 'videos', 'court-status': 'schedule' };
 
-const SECTION_ANCHORS = { menu: 'menu', 'team-videos': 'team-videos', 'team-docs': 'team-docs', 'video-analysis': 'videos', 'court-status': 'schedule' };
+const SECTION_ANCHORS = { 'team-videos': 'team-videos', 'team-docs': 'team-docs', 'court-status': 'schedule' };
 function resolveSection(sectionId) {
     return SECTION_ALIASES[sectionId] || sectionId;
 }
@@ -446,11 +446,10 @@ async function ensureSectionDataLoaded(sectionId, options = {}) {
     } else if (sectionId === 'strategy') {
         renderIndependentAccountPlanSection();
         await Promise.all([loadLotteryBids(), loadLotteryDashboard()]);
-    } else if (sectionId === 'menu' && currentRole()) {
+    } else if (sectionId === 'training-menu' && currentRole()) {
         await ensureTrainingMenu();
     } else if (sectionId === 'videos') {
         initVideoImprovementPanel();
-        if (currentRole()) await ensureTrainingMenu();
     } else if (sectionId === 'posts' && currentRole()) {
         await loadAllPosts(); // always fresh: new posts and comments since the last visit
         return;

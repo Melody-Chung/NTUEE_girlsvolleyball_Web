@@ -662,8 +662,11 @@ class SmokeTest(unittest.TestCase):
         self.assertEqual(c.get(f"/api/lineups").json, [])
 
     def test_zz_publish_rules(self):
-        """練球文: 7 days before (semester), right away for 寒訓 / 暑訓; leave only once it is out."""
+        """練球文 go out on Saturdays, the coming week's (semester and 寒訓 / 暑訓);
+        leave only once it is out; a day taken off the calendar loses an untouched 練球文."""
         from datetime import date, timedelta
+
+        from vbt.services import posts as posts_svc
 
         c = self.app.test_client()
         csrf = lambda: {"X-CSRF-Token": c.get("/api/me").json["csrf_token"]}  # noqa: E731
@@ -673,7 +676,8 @@ class SmokeTest(unittest.TestCase):
             self.assertEqual(login("cap", "Captain123").status_code, 200)
         today = date.today()
         sunday = today - timedelta(days=(today.weekday() + 1) % 7)
-        far = today + timedelta(days=10)
+        saturday = today.weekday() == 5  # today is the publish day for next week
+
         def practice_posts():
             out, page = set(), 1
             while True:
@@ -683,48 +687,73 @@ class SmokeTest(unittest.TestCase):
                     return out
                 page += 1
 
-        taken = practice_posts()  # earlier tests left 練球文 (with leaves) on some days
-        near = next(today + timedelta(days=n) for n in range(1, 7)
-                    if (today + timedelta(days=n)).isoformat() not in taken)
+        def set_day(day, on):
+            r = c.put(f"/api/practice_calendar/{day.isoformat()}", json={"practice": on}, headers=csrf())
+            self.assertEqual(r.status_code, 200)
 
-        # mid-semester: today is in week 2
-        c.put("/api/practice_calendar/semester_start", json={"date": (sunday - timedelta(days=7)).isoformat()},
-              headers=csrf())
-        for day in (far, near):
-            self.assertEqual(c.put(f"/api/practice_calendar/{day.isoformat()}", json={"practice": True},
-                                   headers=csrf()).status_code, 200)
-        upcoming = {d["date"]: d for d in c.get("/api/practice_calendar/upcoming").json}
-        self.assertEqual((upcoming[far.isoformat()]["published"], upcoming[far.isoformat()]["publish_on"]),
-                         (False, (far - timedelta(days=7)).isoformat()))
-        self.assertTrue(upcoming[near.isoformat()]["published"])
-        r = c.post("/api/attendance", json={"date": far.isoformat(), "start": "18:00", "end": "19:00", "reason": "x"},
-                   headers=csrf())
+        def upcoming():
+            return {d["date"]: d for d in c.get("/api/practice_calendar/upcoming").json}
+
+        def set_start(day):
+            c.put("/api/practice_calendar/semester_start", json={"date": day.isoformat()}, headers=csrf())
+
+        taken = practice_posts()  # earlier tests left 練球文 (with leaves) on some days
+        # a day whose week goes out on or before today: this week, or next week on a Saturday
+        near = next(d for d in (today + timedelta(days=n) for n in range(1, 8))
+                    if d.isoformat() not in taken and (d <= sunday + timedelta(days=6) or saturday))
+        later = sunday + timedelta(days=17)  # the week after next
+
+        # mid-semester (today is in week 2): this week is out, the week after next is not
+        set_start(sunday - timedelta(days=7))
+        for day in (near, later):
+            set_day(day, True)
+        up = upcoming()
+        self.assertEqual((up[later.isoformat()]["published"], up[later.isoformat()]["publish_on"]),
+                         (False, (sunday + timedelta(days=13)).isoformat()))  # the Saturday before its week
+        self.assertTrue(up[near.isoformat()]["published"])
+        r = c.post("/api/attendance", json={"date": later.isoformat(), "start": "18:00", "end": "19:00",
+                                            "reason": "x"}, headers=csrf())
         self.assertEqual(r.status_code, 400)
         self.assertIn("才會發", r.json["error"])
-        self.assertEqual(c.get(f"/api/posts/next_practice?date={far.isoformat()}").status_code, 400)
-        self.assertNotIn(far.isoformat(), practice_posts())  # nothing created early
-        r = c.post("/api/attendance", json={"date": near.isoformat(), "start": "18:00", "end": "19:00", "reason": "x"},
-                   headers=csrf())
+        self.assertEqual(c.get(f"/api/posts/next_practice?date={later.isoformat()}").status_code, 400)
+        self.assertNotIn(later.isoformat(), practice_posts())  # nothing created early
+        r = c.post("/api/attendance", json={"date": near.isoformat(), "start": "18:00", "end": "19:00",
+                                            "reason": "x"}, headers=csrf())
         self.assertEqual(r.status_code, 200)
         self.assertIn(near.isoformat(), practice_posts())
         c.delete(f"/api/attendance/{r.json['id']}", headers=csrf())
 
-        # today is week 16: the days after it are 寒訓 / 暑訓 and go out at once
-        c.put("/api/practice_calendar/semester_start", json={"date": (sunday - timedelta(weeks=15)).isoformat()},
-              headers=csrf())
-        upcoming = {d["date"]: d for d in c.get("/api/practice_calendar/upcoming").json}
-        self.assertEqual((upcoming[far.isoformat()]["published"], upcoming[far.isoformat()]["publish_on"]), (True, ""))
-        self.assertIn(far.isoformat(), practice_posts())
+        # 寒訓 / 暑訓 (today is in week 16, the break starts next week): also one week at a time
+        set_start(sunday - timedelta(weeks=15))
+        next_week = sunday + timedelta(days=8)
+        third_week = sunday + timedelta(days=22)
+        for day in (next_week, third_week):
+            set_day(day, True)
+        self.assertEqual(posts_svc.practice_publish_date(next_week), sunday + timedelta(days=6))
+        self.assertEqual(posts_svc.is_practice_published(next_week, today), saturday)
+        self.assertFalse(posts_svc.is_practice_published(later, today))
+        self.assertFalse(posts_svc.is_practice_published(third_week, today))
+        self.assertNotIn(third_week.isoformat(), practice_posts())
+
+        # one that went out too early is taken back when the rule is applied again
+        posts_svc.ensure_practice_post(third_week.isoformat())
+        set_start(sunday - timedelta(weeks=15))
+        self.assertNotIn(third_week.isoformat(), practice_posts())
 
         # taking a day off the calendar removes its 練球文, unless someone commented on it
-        far_post = c.get(f"/api/posts/next_practice?date={far.isoformat()}").json["post"]
-        c.post(f"/api/posts/{far_post['id']}/comments", json={"body": "那天可以"}, headers=csrf())
-        for day in (far, near):
-            c.put(f"/api/practice_calendar/{day.isoformat()}", json={"practice": False}, headers=csrf())
+        kept = c.get(f"/api/posts/next_practice?date={near.isoformat()}").json["post"]
+        c.post(f"/api/posts/{kept['id']}/comments", json={"body": "那天可以"}, headers=csrf())
+        gone = next(d for d in (today + timedelta(days=n) for n in range(1, 8))
+                    if d != near and d.isoformat() not in taken and (d <= sunday + timedelta(days=6) or saturday))
+        set_day(gone, True)
+        self.assertIn(gone.isoformat(), practice_posts())
+        for day in (near, gone, later, next_week, third_week):
+            set_day(day, False)
         left = practice_posts()
-        self.assertNotIn(near.isoformat(), left)
-        self.assertIn(far.isoformat(), left)
-        c.delete(f"/api/posts/{far_post['id']}", headers=csrf())
+        self.assertNotIn(gone.isoformat(), left)
+        self.assertIn(near.isoformat(), left)
+        c.delete(f"/api/posts/{kept['id']}", headers=csrf())
+
 
 if __name__ == "__main__":
     unittest.main()
