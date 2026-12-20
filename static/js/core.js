@@ -460,6 +460,8 @@ async function ensureSectionDataLoaded(sectionId, options = {}) {
         await Promise.all([loadPendingUsers(), loadTeamMembers()]);
     } else if (sectionId === 'matches' && currentRole()) {
         await initMatchTracker();
+    } else if (sectionId === 'lineup' && currentRole()) {
+        await loadLineupBoard();
     } else if (sectionId === 'settings' && currentRole() === 'captain') {
         await loadSettingsPage();
     }

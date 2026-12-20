@@ -611,5 +611,52 @@ class SmokeTest(unittest.TestCase):
         c.post("/api/logout", headers=csrf())
         self.assertEqual(c.get("/api/notifications").status_code, 401)
 
+    def test_zz_lineups(self):
+        c = self.app.test_client()
+        csrf = lambda: {"X-CSRF-Token": c.get("/api/me").json["csrf_token"]}  # noqa: E731
+        login = lambda u, p: c.post("/api/login", json={"username": u, "password": p}, headers=csrf())  # noqa: E731
+        if login("cap", "Captain123").status_code != 200:
+            c.post("/api/register", json={"username": "cap", "password": "Captain123"}, headers=csrf())
+            self.assertEqual(login("cap", "Captain123").status_code, 200)
+        c.post("/api/logout", headers=csrf())
+        c.post("/api/register", json={"username": "lineup1", "password": "Member1234"}, headers=csrf())
+        login("cap", "Captain123")
+        for user in c.get("/api/pending_users").json:
+            if user["username"] == "lineup1":
+                c.post("/api/approve_user", json={"user_id": user["id"], "action": "approve"}, headers=csrf())
+
+        data = {"court": "half", "players": [{"id": "p1", "name": "小明", "role": "S", "slot": 1}],
+                "frames": [{"pos": {"p1": [7.5, 15.5]}, "ball": [4.5, 12], "strokes": [], "note": "發球"}]}
+        self.assertEqual(c.post("/api/lineups", json={"name": "", "data": data}, headers=csrf()).status_code, 400)
+        bad = {**data, "players": [{"id": "p1", "role": "XX"}]}
+        self.assertEqual(c.post("/api/lineups", json={"name": "x", "data": bad}, headers=csrf()).status_code, 400)
+        self.assertEqual(c.post("/api/lineups", json={"name": "x", "data": {**data, "frames": []}},
+                                headers=csrf()).status_code, 400)
+        huge = {**data, "frames": [{"strokes": [{"pts": [[1.0, 2.0]] * 20000}]}]}
+        self.assertEqual(c.post("/api/lineups", json={"name": "x", "data": huge}, headers=csrf()).status_code, 400)
+        made = c.post("/api/lineups", json={"name": "5-1 接發 R1", "data": data}, headers=csrf())
+        self.assertEqual(made.status_code, 201)
+        lineup = made.json
+        self.assertEqual(lineup["data"]["frames"][0]["note"], "發球")
+        data["frames"].append({"pos": {"p1": [6, 11]}, "ball": [6, 10], "strokes": [], "note": "舉球"})
+        self.assertEqual(len(c.put(f"/api/lineups/{lineup['id']}", json={"name": "5-1 接發 R1", "data": data},
+                                   headers=csrf()).json["data"]["frames"]), 2)
+        names = [m["username"] for m in c.get("/api/lineups/members").json]
+        self.assertIn("lineup1", names)
+
+        # members can look and use the board, but saving to the team list is captain-only
+        c.post("/api/logout", headers=csrf())
+        login("lineup1", "Member1234")
+        self.assertEqual([x["name"] for x in c.get("/api/lineups").json if x["id"] == lineup["id"]], ["5-1 接發 R1"])
+        self.assertEqual(c.post("/api/lineups", json={"name": "x", "data": data}, headers=csrf()).status_code, 403)
+        self.assertEqual(c.put(f"/api/lineups/{lineup['id']}", json={"name": "x", "data": data},
+                               headers=csrf()).status_code, 403)
+        self.assertEqual(c.delete(f"/api/lineups/{lineup['id']}", headers=csrf()).status_code, 403)
+        c.post("/api/logout", headers=csrf())
+        self.assertEqual(c.get("/api/lineups").status_code, 401)
+        login("cap", "Captain123")
+        self.assertEqual(c.delete(f"/api/lineups/{lineup['id']}", headers=csrf()).status_code, 200)
+        self.assertEqual(c.get(f"/api/lineups").json, [])
+
 if __name__ == "__main__":
     unittest.main()
