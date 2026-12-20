@@ -230,7 +230,7 @@ function openMemberDialog(username) {
             <div class="tm-card__badges">${memberBadges(m)}${m.member_type !== 'retired' ? '<span class="tm-badge">現役</span>' : ''}</div>
             ${isCaptainRole(currentRole()) ? `
                 <form class="tm-dialog__title" onsubmit="saveMemberTitle(event, '${escapeHtml(username)}')">
-                    <label><span>職位（隊長設定）</span>
+                    <label><span>設定職位 <small>只有隊長看得到這格，大家看到的是名字下面的標籤</small></span>
                         <input name="title" maxlength="20" list="tm-titles" value="${escapeHtml(m.title || '')}" placeholder="例如 隊長、器材；沒有就空著"></label>
                     <datalist id="tm-titles">${TEAM_TITLES.map((t) => `<option value="${t}"></option>`).join('')}</datalist>
                     <button type="submit" class="court-btn court-btn--sm">儲存</button>
