@@ -14,7 +14,7 @@ const VB = {
     BALL_R: 15, P_R: 27, P_LEG: 16, G: 820, G_P: 2300, JUMP: 860, SPEED: 340, STEP: 1 / 120,
     CONTACT_Y: 378, SPIKE_Y: 232,
     COURT_L: 34, COURT_R: 926, // the end lines: a ball landing past them is 出界
-    DIVE_SPEED: 660, DIVE_T: 0.32, DIVE_REST: 0.32, COMBO_GAP: 0.15, RECV_T: 0.28, PERFECT_T: [0.015, 0.13],
+    DIVE_SPEED: 660, DIVE_T: 0.32, DIVE_REST: 0.32, COMBO_GAP: 0.15, RECV_T: 0.5, PERFECT_T: [0.015, 0.13], RECV_PERFECT: [0.01, 0.22],
 };
 VB.GROUND_Y = VB.FLOOR - VB.P_R - VB.P_LEG;
 
@@ -25,9 +25,9 @@ const VB_TEAMS = [
 const VB_LEVELS = {
     // dig: chance to get a spike back; shank: chance to misjudge an easy ball; block / dive / quick / super:
     // how often the computer tries those; hit: how close the ball is when it swings (closer = better timed)
-    easy: { label: '簡單', react: 0.26, noise: 22, speed: 0.8, attack: 0.45, dig: 0.3, shank: 0.12, block: 0.12, dive: 0.2, quick: 0, super: 0.4, hit: [70, 210], take: 0.85, judge: 0.5, jumpServe: 0, tip: 0 },
-    normal: { label: '普通', react: 0.15, noise: 12, speed: 0.92, attack: 0.78, dig: 0.5, shank: 0.06, block: 0.35, dive: 0.45, quick: 0.2, super: 0.6, hit: [60, 150], take: 1, judge: 0.8, jumpServe: 0.3, tip: 0.05 },
-    hard: { label: '困難', react: 0.08, noise: 5, speed: 1.04, attack: 0.95, dig: 0.55, shank: 0.03, block: 0.6, dive: 0.7, quick: 0.4, super: 1, hit: [52, 112], take: 1.1, judge: 0.95, jumpServe: 0.6, tip: 0.07 },
+    easy: { label: '簡單', react: 0.26, noise: 22, speed: 0.8, attack: 0.45, dig: 0.3, shank: 0.12, block: 0.12, dive: 0.2, quick: 0, super: 0.4, hit: [70, 210], assist: 0.9, take: 0.85, judge: 0.5, jumpServe: 0, tip: 0 },
+    normal: { label: '普通', react: 0.15, noise: 12, speed: 0.92, attack: 0.78, dig: 0.5, shank: 0.06, block: 0.35, dive: 0.45, quick: 0.2, super: 0.6, hit: [60, 150], assist: 0.8, take: 1, judge: 0.8, jumpServe: 0.3, tip: 0.05 },
+    hard: { label: '困難', react: 0.08, noise: 5, speed: 1.04, attack: 0.95, dig: 0.55, shank: 0.03, block: 0.6, dive: 0.7, quick: 0.4, super: 1, hit: [52, 112], assist: 0.4, take: 1.1, judge: 0.95, jumpServe: 0.6, tip: 0.07 },
 };
 const VB_ORDER_KINDS = {
     any: { label: '任意', icon: '🏐', base: 60, color: '#22c55e' },
@@ -165,7 +165,7 @@ function vbRenderLobby() {
             <span class="vbx-mode__text">${text}</span>
         </button>`;
     const moves = [
-        ['接', '<kbd>S</kbd> 球到身上時按', '要對準時機；沒按的話球會從身上彈走。打到手臂前面球往前，後面就往後。'],
+        ['接', '球來之前按 <kbd>S</kbd>（可以按住）', '按得剛好是「完美接球」，傳得最準；忘了按偶爾也能勉強接到，但困難模式很少。打到手臂前面球往前，後面就往後。'],
         ['扣殺', '空中按 <kbd>Space</kbd>', '球快碰到手才按是「完美扣殺」；太早按只會輕扣。'],
         ['瞄準', '扣的時候按住方向', '往前＝打深（小心出界）、往後＝打網前、不按＝找空檔。'],
         ['飛撲', '方向 + <kbd>S</kbd>', '球還很遠時，往球的方向撲過去救球。'],
@@ -552,7 +552,8 @@ function vbStepPlayers(s, dt, frozen) {
         } else {
             const speed = VB.SPEED * (p.ctrl === 'cpu' ? VB_LEVELS[s.level].speed : 1);
             p.vx = p.aim * speed;
-            if (p.recv > 0 && p.onGround) p.vx *= 0.35; // set your feet to pass
+            if (p.recv > 0 && p.onGround && s.t - p.recvT0 < 0.18) p.vx *= 0.6; // set your feet to pass
+            if (c.recvHeld && live && p.recv > 0) p.recv = Math.max(p.recv, 0.05); // holding 接 keeps you ready (but not 完美)
             if ((c.jump || c.jumpHeld) && p.onGround && !frozen) vbJump(s, p);
             if (c.jump && p.onGround && frozen && s.phase !== 'serve') { p.vy = -VB.JUMP * 0.7; p.onGround = false; }
             if (c.hit) {
@@ -779,11 +780,20 @@ function vbTouch(s, p) {
     }
     // everything else is a 接 / 舉: people have to press 接 in time, or it just bounces off them
     const human = !p.auto;
+    const lv = VB_LEVELS[s.level];
     const timing = s.t - p.recvT0;
-    const pressed = !human || p.recv > 0 || p.dive > 0;
-    const perfect = human ? pressed && timing >= VB.PERFECT_T[0] && timing <= VB.PERFECT_T[1] : true;
     const fx = VB_FX[incoming] || VB_FX[''];
-    let take = human ? fx.take[0] * (perfect ? 1.05 : 0.85) : fx.take[1] * VB_LEVELS[s.level].take;
+    let pressed = !human || p.recv > 0 || p.dive > 0;
+    const perfect = human ? pressed && timing >= VB.RECV_PERFECT[0] && timing <= VB.RECV_PERFECT[1] : true;
+    let scrappy = false;
+    if (!pressed) { // forgot 接: sometimes you still get a piece of it, less so against hard hits and big moves
+        const hard = incomingAttack ? (fx.power >= 2 ? 0.3 : 0.7) : 1;
+        if (Math.random() < lv.assist * hard) { pressed = true; scrappy = true; }
+    }
+    let take;
+    if (!human) take = fx.take[1] * lv.take;
+    else if (scrappy || !incoming || fx.power === 0) take = 1; // an ordinary ball you pressed for always comes up
+    else take = Math.min(1, fx.take[0] * (perfect ? 1.1 : 0.95) + (s.level === 'easy' ? 0.08 : 0));
     if (p.dive > 0) take += 0.12;
     if (!pressed || Math.random() > take) {
         vbShank(s, p, pressed, incomingAttack && incoming);
@@ -795,7 +805,8 @@ function vbTouch(s, p) {
     const rel = vbClamp((b.x - p.x) * dir, -40, 40);
     const sloppy = human && !perfect;
     let kind;
-    if (n <= 2 && incomingAttack && VB_DIG_REWARD[incoming]) vbDigReward(s, p, incoming, perfect && human);
+    if (scrappy) vbPop(s, '勉強接到！', p.x, p.y - 70, '#fde68a');
+    if (n <= 2 && incomingAttack && VB_DIG_REWARD[incoming] && !scrappy) vbDigReward(s, p, incoming, perfect && human);
     if (p.dive > 0) {
         kind = 'bump';
         const v = vbLob(b.x, b.y, VB.NET_X - dir * vbRand(110, 150) + dir * rel * 2.5, vbRand(70, 105), VB.CONTACT_Y);
@@ -1284,7 +1295,7 @@ function vbControl(s, p, dt) {
     const hc = keys.hc || 0;
     const bc = keys.bc || 0;
     if (p.jcSeen === null) { p.jcSeen = jc; p.hcSeen = hc; p.bcSeen = bc; }
-    const out = { l: !!keys.l, r: !!keys.r, jump: jc > p.jcSeen, jumpHeld: !!keys.j, hit: hc > p.hcSeen, recv: bc > (p.bcSeen ?? bc), auto: false };
+    const out = { l: !!keys.l, r: !!keys.r, jump: jc > p.jcSeen, jumpHeld: !!keys.j, hit: hc > p.hcSeen, recv: bc > (p.bcSeen ?? bc), recvHeld: !!keys.b, auto: false };
     p.jcSeen = jc;
     p.hcSeen = hc;
     p.bcSeen = bc;
