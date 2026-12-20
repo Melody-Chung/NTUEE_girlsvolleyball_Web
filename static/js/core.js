@@ -396,6 +396,7 @@ function showSection(sectionId) {
         if (!currentRole() && document.getElementById(sectionId)) openLogin();
         sectionId = 'home';
     }
+    if (typeof vbOnSectionChange === 'function') vbOnSectionChange(sectionId);
     const sections = document.querySelectorAll('.content-section');
     sections.forEach(section => {
         section.style.display = 'none';
@@ -461,6 +462,9 @@ async function ensureSectionDataLoaded(sectionId, options = {}) {
         await Promise.all([loadTeamResources(), loadVideoSections()]);
     } else if (sectionId === 'matches' && currentRole()) {
         await initMatchTracker();
+    } else if (sectionId === 'game' && currentRole()) {
+        loadGamePage();
+        return;
     } else if (sectionId === 'team' && currentRole()) {
         await loadTeamPage();
         return; // always fresh: profiles and who is online

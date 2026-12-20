@@ -123,6 +123,7 @@ function applyLoginUI(username, role, options = {}) {
     refreshUIByRole(role);
     if (typeof startNotifications === 'function') startNotifications();
     if (typeof startPresence === 'function') startPresence();
+    if (typeof startGameInvites === 'function') startGameInvites();
     if (options.skipReload) return;
 
     resetSectionLoadState();

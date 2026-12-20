@@ -816,5 +816,49 @@ class SmokeTest(unittest.TestCase):
         self.assertNotIn("prof1", c.get("/api/team").json["statuses"])  # hidden = offline to others
         c.post("/api/logout", headers=csrf())
 
+    def test_zz_game_rooms(self):
+        """小遊戲 rooms: invite an online teammate, they join, host and player sync, host leaves."""
+        host, guest = self.app.test_client(), self.app.test_client()
+
+        def csrf(c):
+            return {"X-CSRF-Token": c.get("/api/me").json["csrf_token"]}
+
+        def login(c, u, p):
+            return c.post("/api/login", json={"username": u, "password": p}, headers=csrf(c))
+
+        if login(host, "cap", "Captain123").status_code != 200:
+            host.post("/api/register", json={"username": "cap", "password": "Captain123"}, headers=csrf(host))
+            self.assertEqual(login(host, "cap", "Captain123").status_code, 200)
+        guest.post("/api/register", json={"username": "gamer1", "password": "Member1234"}, headers=csrf(guest))
+        for user in host.get("/api/pending_users").json:
+            if user["username"] == "gamer1":
+                host.post("/api/approve_user", json={"user_id": user["id"], "action": "approve"}, headers=csrf(host))
+        self.assertEqual(login(guest, "gamer1", "Member1234").status_code, 200)
+
+        room = host.post("/api/game/rooms", headers=csrf(host)).json["id"]
+        self.assertEqual(guest.post(f"/api/game/rooms/{room}/join", headers=csrf(guest)).status_code, 403)
+        self.assertEqual(host.post(f"/api/game/rooms/{room}/invite", json={"username": "nobody"},
+                                   headers=csrf(host)).status_code, 400)
+        host.post(f"/api/game/rooms/{room}/invite", json={"username": "gamer1"}, headers=csrf(host))
+        self.assertEqual([i["room"] for i in guest.get("/api/game/invites").json], [room])
+        self.assertEqual(guest.post(f"/api/game/rooms/{room}/join", headers=csrf(guest)).json["members"], ["gamer1"])
+        self.assertEqual(guest.get("/api/game/invites").json, [])
+
+        r = guest.post(f"/api/game/rooms/{room}/sync", json={"input": {"l": True, "jc": 3, "bad": 1}}, headers=csrf(guest))
+        self.assertEqual(r.status_code, 200)
+        r = host.post(f"/api/game/rooms/{room}/sync", json={"status": "playing", "lobby": {"mode": "versus"},
+                                                             "state": {"ball": [1, 2]}}, headers=csrf(host))
+        self.assertEqual(r.json["inputs"]["gamer1"]["jc"], 3)
+        self.assertNotIn("bad", r.json["inputs"]["gamer1"])
+        r = guest.post(f"/api/game/rooms/{room}/sync", json={"input": {}}, headers=csrf(guest)).json
+        self.assertEqual((r["status"], r["state"], r["lobby"]["mode"]), ("playing", {"ball": [1, 2]}, "versus"))
+        self.assertEqual(guest.post(f"/api/game/rooms/{room}/sync", json={"state": {"hack": 1}},
+                                    headers=csrf(guest)).json["state"], {"ball": [1, 2]})  # players can't write state
+
+        host.post(f"/api/game/rooms/{room}/leave", headers=csrf(host))
+        r = guest.post(f"/api/game/rooms/{room}/sync", json={"input": {}}, headers=csrf(guest))
+        self.assertEqual(r.status_code, 404)
+        self.assertTrue(r.json["closed"])
+
 if __name__ == "__main__":
     unittest.main()

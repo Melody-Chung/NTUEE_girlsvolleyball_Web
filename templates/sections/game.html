@@ -1,0 +1,23 @@
+<div id="game" class="content-section" data-access="member" style="display:none;">
+    <div class="section-heading">
+        <h3 class="section-title">排球派對</h3>
+        <p class="section-subtitle">一個人跟電腦打、兩個人用同一個鍵盤，或邀請線上的隊友一起玩。</p>
+    </div>
+    <div id="game-root"><p class="panel-placeholder">載入中…</p></div>
+    <div id="game-stage-wrap" class="vb-stage-wrap" hidden>
+        <div class="vb-bar" id="game-bar"></div>
+        <div class="vb-stage">
+            <canvas id="game-canvas" width="960" height="540" aria-label="排球派對遊戲畫面"></canvas>
+            <div class="vb-touch" aria-hidden="true">
+                <div class="vb-touch__group">
+                    <button type="button" data-vb-touch="l"><i class="fas fa-caret-left"></i></button>
+                    <button type="button" data-vb-touch="r"><i class="fas fa-caret-right"></i></button>
+                </div>
+                <div class="vb-touch__group">
+                    <button type="button" data-vb-touch="h" class="vb-touch__hit">扣</button>
+                    <button type="button" data-vb-touch="j" class="vb-touch__jump">跳</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
