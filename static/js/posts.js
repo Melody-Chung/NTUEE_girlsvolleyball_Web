@@ -4,10 +4,8 @@
 // 練球文由系統自動發布，請假會自動變成練球文底下的留言。
 // ==========================================
 
-const POST_FILTERS = [['', '全部'], ['general', '貼文'], ['practice', '練球文']];
 const postsState = {
-    filter: '', page: 1, total: 0, pageSize: 12, archive: null, posts: [],
-    feed: [], feedPage: 1, feedTotal: 0, searchTimer: null,
+    feed: [], feedPage: 1, feedTotal: 0,
 };
 const composerFiles = new WeakMap();
 const postCache = new Map();
@@ -143,21 +141,18 @@ function renderPostCard(post) {
         </article>`;
 }
 
-// Re-render one post everywhere it is shown (home feed and archive).
+// Re-render one post everywhere it is shown.
 function updatePostEverywhere(post) {
     postCache.set(post.id, post);
     document.querySelectorAll(`.fb-post[data-post-id="${post.id}"]`).forEach((el) => {
         el.outerHTML = renderPostCard(post);
     });
-    ['feed', 'posts'].forEach((key) => {
-        postsState[key] = postsState[key].map((p) => (p.id === post.id ? post : p));
-    });
+    postsState.feed = postsState.feed.map((p) => (p.id === post.id ? post : p));
 }
 
 function removePostEverywhere(postId) {
     document.querySelectorAll(`.fb-post[data-post-id="${postId}"]`).forEach((el) => el.remove());
     postsState.feed = postsState.feed.filter((p) => p.id !== postId);
-    postsState.posts = postsState.posts.filter((p) => p.id !== postId);
     postCache.delete(postId);
 }
 
@@ -255,7 +250,6 @@ async function submitComposer(event) {
             postsState.feed = [post, ...postsState.feed];
             postsState.feedTotal += 1;
             renderHomeFeed();
-            if (document.getElementById('posts-list')?.dataset.loaded) loadPostsArchive().then(() => loadPosts(1));
         } catch (error) {
             showToast(error.message, 'error', 6000);
         }
@@ -288,125 +282,7 @@ function renderHomeFeed() {
     }
     const hasMore = postsState.feed.length < postsState.feedTotal;
     box.innerHTML = `${postsState.feed.map(renderPostCard).join('')}
-        <div class="fb-feed__more">
-            ${hasMore ? '<button type="button" class="court-btn" onclick="loadHomeFeed(true)">看更多</button>' : ''}
-            <button type="button" class="link-btn" onclick="showSection('posts')">搜尋、翻找舊貼文 →</button>
-        </div>`;
-}
-
-// --- archive (資料 → 貼文) ---------------------------------------------------------
-
-async function initPostsPanel() {
-    renderPostsChips();
-    await Promise.all([loadPostsArchive(), loadPosts(1)]);
-}
-
-async function loadPostsArchive() {
-    try {
-        postsState.archive = await apiJson('/api/posts/archive');
-    } catch (error) {
-        postsState.archive = { years: {} };
-    }
-    renderPostsChips();
-    renderPostsYearOptions();
-}
-
-function postsFilterCount(filter) {
-    let total = 0;
-    Object.values(postsState.archive?.years || {}).forEach((months) => Object.values(months).forEach((cats) => {
-        Object.entries(cats).forEach(([cat, n]) => {
-            if (!filter || (filter === 'practice') === (cat === 'practice')) total += n;
-        });
-    }));
-    return total;
-}
-
-function renderPostsChips() {
-    const root = document.getElementById('posts-chips');
-    if (!root) return;
-    root.innerHTML = POST_FILTERS.map(([key, label]) => {
-        const count = postsState.archive ? postsFilterCount(key) : null;
-        return `<button type="button" role="tab" aria-selected="${postsState.filter === key}" class="posts-chip${postsState.filter === key ? ' is-active' : ''}" onclick="setPostsFilter('${key}')">${label}${count != null ? `<span>${count}</span>` : ''}</button>`;
-    }).join('');
-}
-
-function renderPostsYearOptions() {
-    const select = document.getElementById('posts-year');
-    if (!select) return;
-    const current = select.value;
-    const years = Object.keys(postsState.archive?.years || {}).sort().reverse();
-    select.innerHTML = '<option value="">所有年份</option>' + years.map((y) => `<option value="${escapeHtml(y)}">${escapeHtml(y)}</option>`).join('');
-    select.value = years.includes(current) ? current : '';
-    renderPostsMonthOptions();
-}
-
-function renderPostsMonthOptions() {
-    const year = document.getElementById('posts-year')?.value || '';
-    const select = document.getElementById('posts-month');
-    if (!select) return;
-    const months = Object.keys(postsState.archive?.years?.[year] || {}).sort();
-    select.disabled = !year;
-    select.innerHTML = '<option value="">整年</option>' + months.map((m) => `<option value="${Number(m)}">${Number(m)} 月</option>`).join('');
-}
-
-function setPostsFilter(filter) {
-    postsState.filter = filter;
-    renderPostsChips();
-    loadPosts(1);
-}
-
-function changePostsYear() {
-    renderPostsMonthOptions();
-    loadPosts(1);
-}
-
-function schedulePostsSearch() {
-    clearTimeout(postsState.searchTimer);
-    postsState.searchTimer = setTimeout(() => loadPosts(1), 300);
-}
-
-async function loadPosts(page = 1) {
-    const list = document.getElementById('posts-list');
-    if (!list) return;
-    const params = new URLSearchParams({ page: String(page) });
-    if (postsState.filter) params.set('category', postsState.filter);
-    const q = document.getElementById('posts-search')?.value.trim();
-    if (q) params.set('q', q);
-    const year = document.getElementById('posts-year')?.value;
-    if (year) params.set('year', year);
-    const month = document.getElementById('posts-month')?.value;
-    if (year && month) params.set('month', month);
-    try {
-        const data = await apiJson(`/api/posts?${params}`);
-        Object.assign(postsState, { posts: data.posts, total: data.total, page: data.page, pageSize: data.page_size });
-        renderPostsList();
-    } catch (error) {
-        list.innerHTML = `<p class="panel-placeholder panel-placeholder--error">${escapeHtml(error.message)}</p>`;
-    }
-}
-
-function renderPostsList() {
-    const list = document.getElementById('posts-list');
-    const pager = document.getElementById('posts-pager');
-    if (!list) return;
-    list.dataset.loaded = '1';
-    if (!postsState.posts.length) {
-        const filtered = postsState.filter || document.getElementById('posts-search')?.value || document.getElementById('posts-year')?.value;
-        list.innerHTML = `<p class="panel-placeholder">${filtered ? '找不到符合條件的貼文。' : '還沒有貼文。'}</p>`;
-    } else {
-        list.innerHTML = postsState.posts.map(renderPostCard).join('');
-    }
-    const pages = Math.max(1, Math.ceil(postsState.total / postsState.pageSize));
-    if (pager) {
-        pager.innerHTML = pages > 1 ? `
-            <button type="button" class="court-btn" ${postsState.page <= 1 ? 'disabled' : ''} onclick="loadPosts(${postsState.page - 1}); scrollToPostsTop()">較新</button>
-            <span>第 ${postsState.page} / ${pages} 頁　共 ${postsState.total} 篇</span>
-            <button type="button" class="court-btn" ${postsState.page >= pages ? 'disabled' : ''} onclick="loadPosts(${postsState.page + 1}); scrollToPostsTop()">較舊</button>` : '';
-    }
-}
-
-function scrollToPostsTop() {
-    document.getElementById('posts')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        ${hasMore ? '<div class="fb-feed__more"><button type="button" class="court-btn" onclick="loadHomeFeed(true)">看更多</button></div>' : ''}`;
 }
 
 // --- actions --------------------------------------------------------------------
@@ -514,7 +390,6 @@ async function deletePost(postId) {
         removePostEverywhere(postId);
         showToast('已刪除', 'success');
         postsState.feedTotal = Math.max(0, postsState.feedTotal - 1);
-        if (document.getElementById('posts-list')?.dataset.loaded) loadPostsArchive();
     } catch (error) {
         showToast(error.message, 'error');
     }
