@@ -378,6 +378,7 @@ function showSection(sectionId) {
     });
 
     const activeItem = Array.from(menuItems).find(item => item.dataset.section === sectionId
+        || (item.dataset.also || '').split(' ').includes(sectionId)
         || (item.getAttribute('onclick') || '').includes(`'${sectionId}'`));
 
     if (activeItem) {
