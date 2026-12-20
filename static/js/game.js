@@ -13,6 +13,8 @@ const VB = {
     W: 960, H: 540, FLOOR: 468, NET_X: 480, NET_TOP: 292, NET_HALF: 5,
     BALL_R: 15, P_R: 27, P_LEG: 16, G: 820, G_P: 2300, JUMP: 860, SPEED: 340, STEP: 1 / 120,
     CONTACT_Y: 378, SPIKE_Y: 232,
+    COURT_L: 34, COURT_R: 926, // the end lines: a ball landing past them is 出界
+    DIVE_SPEED: 660, DIVE_T: 0.32, DIVE_REST: 0.32, COMBO_GAP: 0.15, RECV_T: 0.28, PERFECT_T: [0.015, 0.13],
 };
 VB.GROUND_Y = VB.FLOOR - VB.P_R - VB.P_LEG;
 
@@ -21,16 +23,46 @@ const VB_TEAMS = [
     { name: '藍隊', color: '#2f6fd6', light: '#5b93ee', dark: '#1c4a9c' },
 ];
 const VB_LEVELS = {
-    // dig: chance to get a spike back; shank: chance to misjudge an easy ball
-    easy: { label: '簡單', react: 0.26, noise: 22, speed: 0.8, attack: 0.45, dig: 0.3, shank: 0.12 },
-    normal: { label: '普通', react: 0.15, noise: 12, speed: 0.92, attack: 0.78, dig: 0.5, shank: 0.06 },
-    hard: { label: '困難', react: 0.08, noise: 5, speed: 1.04, attack: 0.95, dig: 0.68, shank: 0.025 },
+    // dig: chance to get a spike back; shank: chance to misjudge an easy ball; block / dive / quick / super:
+    // how often the computer tries those; hit: how close the ball is when it swings (closer = better timed)
+    easy: { label: '簡單', react: 0.26, noise: 22, speed: 0.8, attack: 0.45, dig: 0.3, shank: 0.12, block: 0.12, dive: 0.2, quick: 0, super: 0.4, hit: [70, 210], take: 0.85, judge: 0.5, jumpServe: 0, tip: 0 },
+    normal: { label: '普通', react: 0.15, noise: 12, speed: 0.92, attack: 0.78, dig: 0.5, shank: 0.06, block: 0.35, dive: 0.45, quick: 0.2, super: 0.6, hit: [60, 150], take: 1, judge: 0.8, jumpServe: 0.3, tip: 0.05 },
+    hard: { label: '困難', react: 0.08, noise: 5, speed: 1.04, attack: 0.95, dig: 0.55, shank: 0.03, block: 0.6, dive: 0.7, quick: 0.4, super: 1, hit: [52, 112], take: 1.1, judge: 0.95, jumpServe: 0.6, tip: 0.07 },
 };
 const VB_ORDER_KINDS = {
     any: { label: '任意', icon: '🏐', base: 60, color: '#22c55e' },
     spike: { label: '扣殺', icon: '⚡', base: 100, color: '#f59e0b' },
     combo: { label: '三傳', icon: '🤝', base: 150, color: '#a855f7' },
 };
+// How hard each kind of ball is to get back (dig: computer's chance multiplier; take: how often a clean
+// 接 still holds it — human / computer), and how hard it is to block (power).
+const VB_FX = {
+    '': { dig: 1, power: 1, take: [1, 1], label: '' },
+    soft: { dig: 1.6, power: 0, take: [1, 1], label: '' },
+    tip: { dig: 0.75, power: 0, take: [1, 0.95], label: '' },
+    perfect: { dig: 0.72, power: 1, take: [0.95, 0.9], label: '完美扣殺' },
+    quick: { dig: 0.6, power: 1, take: [0.92, 0.86], label: '快攻' },
+    jumpserve: { dig: 0.85, power: 1, take: [0.95, 0.92], label: '跳發' },
+    tornado: { dig: 0.45, power: 1, take: [0.75, 0.6], label: '龍捲扣' },
+    thunder: { dig: 0.35, power: 2, take: [0.6, 0.45], label: '雷霆發球' },
+    fire: { dig: 0.3, power: 2, take: [0.55, 0.45], label: '逆轉之火' },
+    super: { dig: 0.2, power: 2, take: [0.5, 0.4], label: '流星扣' },
+    triple: { dig: 0.2, power: 2, take: [0.5, 0.4], label: '完美三連' },
+    double: { dig: 0.04, power: 3, take: [0.2, 0.1], label: '合體大招' },
+};
+const VB_ENERGY = { perfect: 10, quick: 14, block: 18, doubleBlock: 30, save: 8, teamwork: 10, perfectPass: 5 };
+// Getting a hard ball back: energy, 精彩分 for the player, and points in 合作挑戰.
+const VB_DIG_REWARD = { perfect: 12, quick: 12, jumpserve: 8, tornado: 22, thunder: 25, fire: 30, super: 30, triple: 30, double: 50 };
+// 隱藏招式: locked as ??? in the lobby until someone pulls one off.
+const VB_SECRETS = [
+    { key: 'tip', name: '時間差', hint: '在空中把扣「連按兩下」，騙過攔網輕輕吊過去。' },
+    { key: 'tornado', name: '龍捲扣', hint: '跳起來在空中「左右左」（或右左右）快速搖，再扣。要半條能量。' },
+    { key: 'thunder', name: '雷霆發球', hint: '發球時先跳，在空中按扣是跳發；能量有一半以上時……' },
+    { key: 'wall', name: '鐵壁', hint: '在網前跳起來時按「接」，連合體大招都擋得住。要半條能量。' },
+    { key: 'fire', name: '逆轉之火', hint: '對準時機把對手的大招完美接起來。' },
+    { key: 'triple', name: '完美三連', hint: '同一隊連續三下都「完美」：完美接球、完美舉球、完美扣殺。' },
+    { key: 'roll', name: '滾翻起身', hint: '飛撲救球之後馬上按跳。' },
+];
 const VB_COOP_SECONDS = 120;
 const VB_NET_MS_PLAY = 66;
 const VB_NET_MS_LOBBY = 700;
@@ -50,7 +82,7 @@ const vb = {
     audio: null, bg: null, ballPath: null,
 };
 
-function vbBlankKeys() { return { l: false, r: false, j: false, h: false, jc: 0, hc: 0 }; }
+function vbBlankKeys() { return { l: false, r: false, j: false, h: false, b: false, jc: 0, hc: 0, bc: 0 }; }
 function vbRand(a, b) { return a + Math.random() * (b - a); }
 function vbClamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
 function vbSideOf(x) { return x < VB.NET_X ? 0 : 1; }
@@ -105,6 +137,7 @@ function vbOpen() {
 
 function vbOnSectionChange(sectionId) {
     if (sectionId === 'game') return;
+    cancelAnimationFrame(vb.demoRaf);
     if (vb.s && vb.role !== 'guest' && !vb.paused && vb.s.phase !== 'over' && !vb.room) vbPause(true);
 }
 
@@ -112,69 +145,212 @@ function vbRenderLobby() {
     const box = document.getElementById('game-root');
     if (!box) return;
     document.getElementById('game-stage-wrap')?.setAttribute('hidden', '');
-    const lobby = vb.role === 'guest' ? (vb.room?.lobby || {}) : vb.lobby;
     const guest = vb.role === 'guest';
+    const lobby = guest ? (vb.room?.lobby || {}) : vb.lobby;
     const humans = guest ? (lobby.humans || []) : vbHumans();
-    const seg = (name, value, options) => `<div class="pc-seg" role="radiogroup">${options.map(([v, label]) => `
-        <button type="button" class="pc-seg__btn${String(value) === String(v) ? ' is-active' : ''}" ${guest ? 'disabled' : ''} onclick="vbSet('${name}', '${v}')">${label}</button>`).join('')}</div>`;
-    const sizeRow = (side) => `<div class="vb-row"><span class="vb-dot" style="background:${VB_TEAMS[side].color}"></span>${VB_TEAMS[side].name}
-        ${seg(`size${side}`, lobby.size?.[side], [[1, '1 人'], [2, '2 人'], [3, '3 人']])}</div>`;
+    const dis = guest ? 'disabled' : '';
+    const pills = (name, value, options) => `<div class="vbx-pills" role="radiogroup">${options.map(([v, label]) => `
+        <button type="button" role="radio" aria-checked="${String(value) === String(v)}" class="vbx-pill${String(value) === String(v) ? ' is-on' : ''}" ${dis} onclick="vbSet('${name}', '${v}')">${label}</button>`).join('')}</div>`;
     const online = vbOnlineFriends();
     const invited = new Set(vb.net.invited);
     const declined = new Set(vb.net.declined);
     const members = new Set(guest ? (lobby.members || []) : vb.net.members);
-    const best = Number(localStorage.getItem('vb_coop_best') || 0);
+    const found = new Set(vbFoundSecrets());
+    const mode = lobby.mode === 'coop' ? 'coop' : 'versus';
+    const solo = !guest && humans.length === 1;
+    const modeCard = (key, icon, title, text) => `
+        <button type="button" class="vbx-mode${mode === key ? ' is-on' : ''}" ${dis} onclick="vbSet('mode', '${key}')" aria-pressed="${mode === key}">
+            <span class="vbx-mode__icon">${icon}</span>
+            <span class="vbx-mode__title">${title}</span>
+            <span class="vbx-mode__text">${text}</span>
+        </button>`;
+    const moves = [
+        ['接', '<kbd>S</kbd> 球到身上時按', '要對準時機；沒按的話球會從身上彈走。打到手臂前面球往前，後面就往後。'],
+        ['扣殺', '空中按 <kbd>Space</kbd>', '球快碰到手才按是「完美扣殺」；太早按只會輕扣。'],
+        ['瞄準', '扣的時候按住方向', '往前＝打深（小心出界）、往後＝打網前、不按＝找空檔。'],
+        ['飛撲', '方向 + <kbd>S</kbd>', '球還很遠時，往球的方向撲過去救球。'],
+        ['攔網', '對面要扣時在網前跳', '兩個人一起跳是「雙人攔網」，連大招都擋得住。'],
+        ['快攻', '舉球之前先在網前起跳', '舉球的人會直接把球送到你手上，很難防。'],
+        ['跳發', '發球時先 <kbd>W</kbd> 再 <kbd>Space</kbd>', '比一般發球快很多。'],
+        ['大招', '能量滿了在空中 <kbd>Space</kbd>+<kbd>W</kbd>', '流星扣！隊友在旁邊一起跳就是「合體大招」。'],
+    ];
     box.innerHTML = `
-        <div class="vb-lobby">
-            <section class="card vb-card">
-                <h4 class="vb-card__title"><i class="fas fa-sliders-h"></i> 怎麼玩</h4>
-                ${guest ? `<p class="vb-wait"><i class="fas fa-hourglass-half"></i> 等 ${escapeHtml(vbName(vb.room?.host || ''))} 開始…（房主設定）</p>` : ''}
-                <div class="vb-field"><span>模式</span>${seg('mode', lobby.mode, [['versus', '⚔️ 對戰'], ['coop', '🤝 合作挑戰']])}</div>
-                ${lobby.mode === 'coop' ? `
-                    <p class="vb-help">大家在同一邊，對面是發球機。對面場上會跳出「訂單」：<b>⚡扣殺</b>要扣進去、<b>🤝三傳</b>要接→舉→扣三下而且不能同一人連續碰、<b>🏐任意</b>落進去就好。越快完成小費越多，連續成功還有加倍。兩分鐘內拿最高分！${best ? `<br>這台裝置的最高分：<b>${best}</b>` : ''}</p>
-                    <div class="vb-field"><span>電腦隊友</span>${seg('coopCpu', lobby.coopCpu, [[0, '不要'], [1, '1 位'], [2, '2 位']])}</div>`
-                : `
-                    <p class="vb-help">第一下自動是<b>接</b>、第二下是<b>舉</b>，在空中按<b>扣</b>就會扣殺。同一隊最多碰三下，同一人不能連續碰（連擊）。先到 ${lobby.target} 分、領先兩分的隊伍贏。</p>
-                    <div class="vb-field"><span>每邊人數（不夠的電腦補）</span>${sizeRow(0)}${sizeRow(1)}</div>
-                    <div class="vb-field"><span>打到幾分</span>${seg('target', lobby.target, [[7, '7 分'], [11, '11 分'], [15, '15 分']])}</div>`}
-                <div class="vb-field"><span>電腦強度</span>${seg('level', lobby.level, Object.entries(VB_LEVELS).map(([k, v]) => [k, v.label]))}</div>
-                <div class="vb-keys">
-                    <div><b>1P</b> <kbd>A</kbd><kbd>D</kbd> 移動　<kbd>W</kbd> 跳　<kbd>S</kbd> 扣 / 發球${lobby.local2 ? '' : '（也可以用方向鍵）'}</div>
-                    ${lobby.local2 ? '<div><b>2P</b> <kbd>←</kbd><kbd>→</kbd> 移動　<kbd>↑</kbd> 跳　<kbd>↓</kbd> 扣 / 發球</div>' : ''}
-                    <div class="vb-keys__touch">手機：畫面下方有按鈕。</div>
+        <div class="vbx">
+            <section class="vbx-hero">
+                <canvas id="vb-demo" width="960" height="540" aria-hidden="true"></canvas>
+                <div class="vbx-hero__shade"></div>
+                <div class="vbx-hero__content">
+                    <p class="vbx-hero__kicker">台大電機女排 · 小遊戲</p>
+                    <h2 class="vbx-hero__title">排球派對<span>VOLLEY PARTY</span></h2>
+                    <p class="vbx-hero__lead">${guest ? `等 ${escapeHtml(vbName(vb.room?.host || ''))} 開始…` : '接、舉、扣，用招式和隊友配合，打出逆轉的大招。'}</p>
+                    ${guest ? '<p class="vbx-wait"><i class="fas fa-hourglass-half"></i> 房主設定好就會開始</p>' : `
+                        <button type="button" class="vbx-start" onclick="vbStart()"><i class="fas fa-play"></i> 開始${mode === 'coop' ? '合作挑戰' : '對戰'}</button>`}
                 </div>
             </section>
-            <section class="card vb-card">
-                <h4 class="vb-card__title"><i class="fas fa-users"></i> 玩家</h4>
-                <ul class="vb-players">
-                    ${humans.map((p) => `
-                        <li>
-                            ${p.user ? userAvatar(p.user) : '<span class="member-avatar fb-avatar fb-avatar--sm vb-p2">2P</span>'}
-                            <span class="vb-players__name">${escapeHtml(p.name)}${p.user === vbMe() ? '<small>（你）</small>' : ''}</span>
-                            <span class="vb-tag" style="--tag:${VB_TAG_COLORS[p.ctrl === 'net' && p.user === lobby.host ? 'kb1' : p.ctrl]}">${p.ctrl === 'kb2' ? '同鍵盤' : (p.user === lobby.host ? '房主' : (p.ctrl === 'net' ? '線上' : '1P'))}</span>
-                            ${lobby.mode === 'versus' ? `<button type="button" class="vb-side" style="--team:${VB_TEAMS[p.side].color}" ${guest ? 'disabled' : ''} onclick="vbSwapSide('${escapeHtml(p.id)}')" title="換邊">${VB_TEAMS[p.side].name}</button>` : ''}
-                            ${!guest && p.ctrl === 'kb2' ? '<button type="button" class="vb-x" onclick="vbSet(\'local2\', \'0\')" aria-label="移除 2P"><i class="fas fa-times"></i></button>' : ''}
-                        </li>`).join('')}
-                </ul>
-                ${guest ? '' : `
-                    ${vb.lobby.local2 ? '' : '<button type="button" class="court-btn vb-add" onclick="vbSet(\'local2\', \'1\')"><i class="fas fa-keyboard"></i> 加一個同鍵盤的 2P</button>'}
-                    <div class="vb-invite">
-                        <div class="vb-invite__head">邀請線上的隊友 <small>${online.length ? `${online.length} 人在線上` : '目前沒有人在線上'}</small></div>
-                        ${online.length ? `<ul class="vb-online">${online.map((m) => `
+            <div class="vbx-grid">
+                <section class="vbx-panel vbx-panel--setup">
+                    <h4 class="vbx-h"><span>模式</span></h4>
+                    <div class="vbx-modes">
+                        ${modeCard('versus', '⚔️', '對戰', '1～3 人一隊，人不夠電腦補。')}
+                        ${modeCard('coop', '🤝', '合作挑戰', '大家同一邊，對面發球機；把球打進訂單區拿分。')}
+                    </div>
+                    ${mode === 'coop' ? `
+                        <div class="vbx-row"><span>電腦隊友</span>${pills('coopCpu', lobby.coopCpu, [[0, '不要'], [1, '1 位'], [2, '2 位']])}</div>
+                        <p class="vbx-note">⚡扣殺要扣進去、🤝三傳要接→舉→扣、🏐任意落進去就好。越快完成小費越多，連續成功有加倍。兩分鐘！</p>`
+                    : `
+                        <div class="vbx-row"><span><i class="vbx-dot" style="background:${VB_TEAMS[0].color}"></i>${VB_TEAMS[0].name}</span>${pills('size0', lobby.size?.[0], [[1, '1 人'], [2, '2 人'], [3, '3 人']])}</div>
+                        <div class="vbx-row"><span><i class="vbx-dot" style="background:${VB_TEAMS[1].color}"></i>${VB_TEAMS[1].name}</span>${pills('size1', lobby.size?.[1], [[1, '1 人'], [2, '2 人'], [3, '3 人']])}</div>
+                        <div class="vbx-row"><span>打到幾分</span>${pills('target', lobby.target, [[7, '7'], [11, '11'], [15, '15']])}</div>`}
+                    <div class="vbx-row"><span>電腦強度</span>${pills('level', lobby.level, Object.entries(VB_LEVELS).map(([k, v]) => [k, v.label]))}</div>
+                    <div class="vbx-keys">
+                        <div><b>1P</b><kbd>A</kbd><kbd>D</kbd> 移動 <kbd>W</kbd> 跳 <kbd>S</kbd> 接 <kbd class="wide">Space</kbd> 扣</div>
+                        <div><b>2P</b><kbd>←</kbd><kbd>→</kbd> 移動 <kbd>↑</kbd> 跳 <kbd>↓</kbd> 接 <kbd class="wide">Enter</kbd> 扣</div>
+                        <div class="vbx-keys__touch">手機：畫面下方有 接・扣・跳・大招 按鈕。</div>
+                    </div>
+                </section>
+                <section class="vbx-panel">
+                    <h4 class="vbx-h"><span>玩家</span><small>${solo ? '一個人玩會記到排行榜' : '多人一起玩不記排行榜'}</small></h4>
+                    <ul class="vbx-players">
+                        ${humans.map((p) => `
+                            <li style="--team:${VB_TEAMS[p.side]?.color || '#888'}">
+                                ${p.user ? userAvatar(p.user) : '<span class="member-avatar fb-avatar fb-avatar--sm vbx-p2">2P</span>'}
+                                <span class="vbx-players__name">${escapeHtml(p.name)}${p.user === vbMe() ? '<small>你</small>' : ''}</span>
+                                <span class="vbx-tag">${p.ctrl === 'kb2' ? '同鍵盤 2P' : (p.user === lobby.host ? '房主' : (p.ctrl === 'net' ? '線上' : '1P'))}</span>
+                                ${mode === 'versus' ? `<button type="button" class="vbx-side" ${dis} onclick="vbSwapSide('${escapeHtml(p.id)}')" title="換邊">${VB_TEAMS[p.side].name}</button>` : ''}
+                                ${!guest && p.ctrl === 'kb2' ? '<button type="button" class="vbx-x" onclick="vbSet(\'local2\', \'0\')" aria-label="移除 2P"><i class="fas fa-times"></i></button>' : ''}
+                            </li>`).join('')}
+                    </ul>
+                    ${guest ? '' : `
+                        ${vb.lobby.local2 ? '' : '<button type="button" class="vbx-ghost" onclick="vbSet(\'local2\', \'1\')"><i class="fas fa-keyboard"></i> 加一個同鍵盤的 2P</button>'}
+                        <div class="vbx-sub">邀請線上的隊友 <small>${online.length ? `${online.length} 人在線上` : '目前沒有人在線上'}</small></div>
+                        ${online.length ? `<ul class="vbx-online">${online.map((m) => `
                             <li>${userAvatar(m.username)}<span>${escapeHtml(vbName(m.username))}</span>
-                                ${members.has(m.username) ? '<em class="vb-ok">已加入</em>'
+                                ${members.has(m.username) ? '<em class="is-ok">已加入</em>'
                                     : invited.has(m.username) ? '<em>邀請中…</em>'
-                                    : `<button type="button" class="court-btn court-btn--sm" onclick="vbInvite('${escapeHtml(m.username)}', this)">${declined.has(m.username) ? '再邀一次' : '邀請'}</button>`}
-                                ${declined.has(m.username) && !invited.has(m.username) ? '<small class="vb-no">這次不方便</small>' : ''}
-                            </li>`).join('')}</ul>` : '<p class="vb-help">隊友上線時這裡會出現，也可以先找人用同一台鍵盤玩。</p>'}
-                    </div>`}
-                <div class="vb-actions">
-                    ${vb.role ? `<button type="button" class="court-btn court-btn--ghost" onclick="vbLeaveRoom()">${guest ? '離開房間' : '關閉房間'}</button>` : ''}
-                    ${guest ? '' : '<button type="button" class="court-btn court-btn--primary vb-start" onclick="vbStart()"><i class="fas fa-play"></i> 開始</button>'}
-                </div>
-                ${vb.role === 'host' ? '<p class="vb-help">玩的時候這個分頁要開著：遊戲在你的瀏覽器上跑，隊友看到的是你這邊的畫面。</p>' : ''}
-            </section>
+                                    : `<button type="button" class="vbx-mini" onclick="vbInvite('${escapeHtml(m.username)}', this)">${declined.has(m.username) ? '再邀一次' : '邀請'}</button>`}
+                            </li>`).join('')}</ul>` : '<p class="vbx-note">隊友上線時會出現在這裡。</p>'}`}
+                    ${vb.role ? `<button type="button" class="vbx-ghost vbx-ghost--danger" onclick="vbLeaveRoom()">${guest ? '離開房間' : '關閉房間'}</button>` : ''}
+                    ${vb.role === 'host' ? '<p class="vbx-note">玩的時候這個分頁要開著：遊戲在你的瀏覽器上跑。</p>' : ''}
+                </section>
+                <section class="vbx-panel">
+                    <h4 class="vbx-h"><span>排行榜</span><small>一個人玩的最佳紀錄</small></h4>
+                    <div class="vbx-tabs" role="tablist">
+                        <button type="button" role="tab" class="${vb.boardMode !== 'versus' ? 'is-on' : ''}" onclick="vbLoadBoard('coop')">合作挑戰</button>
+                        <button type="button" role="tab" class="${vb.boardMode === 'versus' ? 'is-on' : ''}" onclick="vbLoadBoard('versus')">對戰電腦</button>
+                    </div>
+                    <div id="vbx-board"><p class="vbx-note">載入中…</p></div>
+                </section>
+                <section class="vbx-panel">
+                    <h4 class="vbx-h"><span>招式表</span><small>隱藏招式 ${found.size} / ${VB_SECRETS.length}</small></h4>
+                    <ul class="vbx-moves">
+                        ${moves.map(([name, keys, text]) => `<li><b>${name}</b><span class="vbx-moves__keys">${keys}</span><p>${text}</p></li>`).join('')}
+                    </ul>
+                    <ul class="vbx-secrets">
+                        ${VB_SECRETS.map((x) => found.has(x.key)
+                            ? `<li class="is-found"><b>✦ ${x.name}</b><p>${x.hint}</p></li>`
+                            : `<li><b>？？？</b><details><summary>看提示</summary><p>${x.hint}</p></details></li>`).join('')}
+                    </ul>
+                </section>
+            </div>
         </div>`;
+    vbLoadBoard(vb.boardMode || 'coop', true);
+    vbDemoStart();
+}
+
+// The lobby's background: the computer plays itself.
+function vbDemoStart() {
+    cancelAnimationFrame(vb.demoRaf);
+    const canvas = document.getElementById('vb-demo');
+    if (!canvas) return;
+    const fresh = () => {
+        const players = [];
+        [0, 1].forEach((side) => { for (let i = 0; i < 2; i += 1) players.push(vbPlayer({ id: `d${side}${i}`, ctrl: 'cpu', name: ['阿芳', '小隊長', '學姊', '大砲'][side * 2 + i], side }, i)); });
+        return vbNewGame({ mode: 'versus', target: 99, level: 'hard', players });
+    };
+    if (!vb.demo) vb.demo = fresh();
+    let last = performance.now();
+    let acc = 0;
+    let seen = vb.demo.eventId;
+    const frame = (now) => {
+        const el = document.getElementById('vb-demo');
+        if (!el || !el.isConnected) return;
+        const dpr = Math.min(2, window.devicePixelRatio || 1);
+        const w = el.clientWidth || VB.W;
+        if (el.width !== Math.round(w * dpr)) { el.width = Math.round(w * dpr); el.height = Math.round(w * dpr * VB.H / VB.W); }
+        const dt = Math.min(0.05, (now - last) / 1000);
+        last = now;
+        acc += dt;
+        const s = vb.demo;
+        while (acc >= VB.STEP) { vbStep(s, VB.STEP); acc -= VB.STEP; }
+        s.events.forEach((e) => { if (e.id > seen) { seen = e.id; vbArtEvent(e, true); } });
+        s.pops = s.pops.filter((p) => s.t - p.t0 < 1.4);
+        if (s.phase === 'over' || s.t > 600) { vb.demo = fresh(); seen = 0; }
+        vbDraw(s, dt, el, { demo: true });
+        vb.demoRaf = requestAnimationFrame(frame);
+    };
+    vb.demoRaf = requestAnimationFrame(frame);
+}
+
+async function vbLoadBoard(mode, quiet) {
+    vb.boardMode = mode;
+    document.querySelectorAll('.vbx-tabs button').forEach((b, i) => b.classList.toggle('is-on', (i === 1) === (mode === 'versus')));
+    const box = document.getElementById('vbx-board');
+    if (!box) return;
+    if (!quiet) box.innerHTML = '<p class="vbx-note">載入中…</p>';
+    try {
+        const board = await apiJson(`/api/game/leaderboard?mode=${mode}`);
+        vbRenderBoard(board);
+    } catch (error) {
+        box.innerHTML = `<p class="vbx-note">${escapeHtml(error.message)}</p>`;
+    }
+}
+
+function vbRenderBoard(board) {
+    const box = document.getElementById('vbx-board');
+    if (!box || board.mode !== (vb.boardMode || 'coop')) return;
+    const medal = (rank) => (rank <= 3 ? ['🥇', '🥈', '🥉'][rank - 1] : `<span class="vbx-rank">${rank}</span>`);
+    const level = (k) => `<span class="vbx-lv vbx-lv--${k}">${VB_LEVELS[k]?.label || k}</span>`;
+    const extra = (e) => (board.mode === 'coop'
+        ? `${'★'.repeat(e.detail?.stars || 0)}${'☆'.repeat(3 - (e.detail?.stars || 0))}`
+        : `${e.detail?.won ? '勝' : '敗'} ${escapeHtml(String(e.detail?.points || ''))}`);
+    const me = vbMe();
+    box.innerHTML = board.entries.length ? `
+        <ol class="vbx-board">
+            ${board.entries.map((e) => `
+                <li class="${e.username === me ? 'is-me' : ''}">
+                    <span class="vbx-board__rank">${medal(e.rank)}</span>
+                    ${userAvatar(e.username)}
+                    <span class="vbx-board__name">${escapeHtml(vbName(e.username))}<small>${level(e.level)} ${extra(e)}</small></span>
+                    <span class="vbx-board__score">${e.score}</span>
+                </li>`).join('')}
+        </ol>
+        ${board.me && board.me.rank > board.entries.length ? `<p class="vbx-note">你的最佳：第 ${board.me.rank} 名・${board.me.score}</p>` : ''}
+        <p class="vbx-note">${board.mode === 'coop' ? '合作挑戰的分數。' : '對戰電腦：比賽中的精彩分，贏球再加 100／250／500（簡單／普通／困難）。'}</p>`
+        : `<p class="vbx-empty">還沒有人上榜，${board.mode === 'coop' ? '一個人玩合作挑戰' : '一個人打贏電腦'}就能當第一名！</p>`;
+}
+
+// A solo game ended: send it to the leaderboard.
+async function vbSubmitScore(s) {
+    const humans = s.players.filter((p) => p.ctrl !== 'cpu');
+    if (humans.length !== 1 || vb.role === 'guest' || vb.net.members.length) return;
+    const me = humans[0];
+    let body;
+    if (s.coop) {
+        body = { mode: 'coop', level: s.level, score: s.coop.score, stars: s.coop.stars, orders: s.coop.done };
+    } else {
+        const won = s.score[me.side] > s.score[1 - me.side];
+        const bonus = won ? { easy: 100, normal: 250, hard: 500 }[s.level] : 0;
+        body = { mode: 'versus', level: s.level, score: (me.style || 0) + bonus, won, points: `${s.score[me.side]}-${s.score[1 - me.side]}` };
+    }
+    try {
+        const board = await apiJson('/api/game/scores', { method: 'POST', body });
+        const rank = board.me?.rank;
+        const best = board.me?.score === body.score;
+        vb.boardNote = rank ? `${best ? '新的個人紀錄！' : ''}排行榜第 ${rank} 名（${body.score} 分）` : '';
+        vb.boardMode = body.mode;
+    } catch (error) {
+        vb.boardNote = '';
+    }
 }
 
 function vbOnlineFriends() {
@@ -219,6 +395,8 @@ function vbStart() {
         }
     });
     vb.s = vbNewGame({ mode: L.mode, target: L.target, level: L.level, players });
+    vb.boardNote = '';
+    cancelAnimationFrame(vb.demoRaf);
     vb.paused = false;
     vb.acc = 0;
     vbShowStage();
@@ -229,8 +407,11 @@ function vbStart() {
 function vbPlayer(h, index) {
     return {
         id: h.id, side: h.side, ctrl: h.ctrl, user: h.user || '', name: h.name || vbName(h.user), num: index + 1,
-        x: 0, y: VB.GROUND_Y, vx: 0, vy: 0, onGround: true, swing: 0, cool: 0, face: vbDir(h.side),
-        jcSeen: null, hcSeen: null, walk: 0, ai: { t: 0, target: 0, mode: 'idle', key: -1, wantSpike: false, spikeT: 0 },
+        x: 0, y: VB.GROUND_Y, vx: 0, vy: 0, onGround: true, swing: 0, swingT0: -9, cool: 0, face: vbDir(h.side),
+        dive: 0, diveDir: 0, rest: 0, armed: false, lastJT: -9, lastHT: -9, jumpT: -9, aim: 0, lastAim: 0, wig: [],
+        recv: 0, recvT0: -9, tip: false, wall: false, auto: h.ctrl === 'cpu', style: 0,
+        jcSeen: null, hcSeen: null, bcSeen: null, walk: 0,
+        ai: { t: 0, target: 0, mode: 'idle', key: -1, wantSpike: false, spikeT: 0, err: 0, block: false, quick: false, dive: false, hitAt: 70 },
     };
 }
 
@@ -240,6 +421,8 @@ function vbNewGame(cfg) {
         players: cfg.players, ball: { x: 0, y: 0, vx: 0, vy: 0, spin: 0 }, score: [0, 0], touches: [0, 0],
         lastTeam: -1, lastToucher: null, lastKind: '', rally: [], touchSeq: 0, servingTeam: 0, serverIdx: [0, 0],
         pops: [], popId: 0, events: [], eventId: 0, msg: null, shake: 0, winner: -1,
+        energy: [0, 0], fx: '', quickFor: null, flash: 0, ballG: 1, chain: { side: -1, n: 0 }, fire: [false, false],
+        found: [], serveJump: false,
         coop: cfg.mode === 'coop' ? { time: VB_COOP_SECONDS, score: 0, streak: 0, orders: [], nextOrder: 0, orderId: 0, done: 0, stars: 0 } : null,
     };
     vbPlaceForServe(s);
@@ -273,6 +456,13 @@ function vbPlaceForServe(s) {
     s.lastTeam = -1;
     s.lastToucher = null;
     s.rally = [];
+    s.fx = '';
+    s.quickFor = null;
+    s.ballG = 1;
+    s.chain = { side: -1, n: 0 };
+    s.serveJump = false;
+    s.cpuServe = null;
+    s.players.forEach((p) => { p.armed = false; p.dive = 0; p.rest = 0; p.swing = 0; p.recv = 0; p.tip = false; p.wall = false; p.wig = []; });
     s.ball.vx = 0; s.ball.vy = 0;
     vbHoldBall(s);
 }
@@ -281,7 +471,7 @@ function vbHoldBall(s) {
     const server = vbServer(s);
     if (server) {
         s.ball.x = server.x + vbDir(server.side) * 14;
-        s.ball.y = server.y - VB.P_R - 30 + Math.sin(s.t * 5) * 3;
+        s.ball.y = server.y - VB.P_R - (server.onGround ? 30 : 22) + (server.onGround ? Math.sin(s.t * 5) * 3 : 0);
     } else { // 發球機
         s.ball.x = VB.W - 70;
         s.ball.y = 250;
@@ -307,54 +497,170 @@ function vbStep(s, dt) {
         const ready = s.phaseT > 0.6;
         if (!server) {
             if (s.phaseT > 1.1) vbMachineServe(s);
-        } else if (ready && (server.trigger || (server.ctrl === 'cpu' && s.phaseT > 1.0) || s.phaseT > 6)) {
-            vbServe(s, server);
+        } else if (server.ctrl === 'cpu' || server.auto) {
+            // the computer: a float serve, or (normal / hard) sometimes a jump serve hit at the top
+            if (!s.cpuServe) s.cpuServe = Math.random() < VB_LEVELS[s.level].jumpServe ? 'jump' : 'float';
+            if (s.cpuServe === 'jump' && s.phaseT > 0.9 && server.onGround && !s.serveJump) { vbJump(s, server); s.serveJump = true; }
+            if (s.cpuServe === 'float' && s.phaseT > 1.0) vbServe(s, server, false);
+            if (s.cpuServe === 'jump' && s.serveJump && server.vy > -60) vbServe(s, server, true);
+        } else if (ready && server.serveCmd) {
+            vbServe(s, server, server.serveCmd === 'jump');
+        } else if (s.phaseT > 7 && server.onGround) {
+            vbServe(s, server, false);
+        } else if (s.serveJump && server.onGround && s.phaseT > 0.6) {
+            s.serveJump = false; // jumped and didn't hit: try again
         }
-        s.players.forEach((p) => { p.trigger = false; });
         return;
     }
     vbStepBall(s, dt);
     if (s.phase === 'point' && s.phaseT > (s.coop ? 1.0 : 1.6)) vbNextRally(s);
 }
 
-function vbStepPlayers(s, dt, frozenServe) {
+function vbStepPlayers(s, dt, frozen) {
     const server = s.phase === 'serve' ? vbServer(s) : null;
+    const live = s.phase === 'play';
     s.players.forEach((p) => {
         const c = vbControl(s, p, dt);
-        p.trigger = c.jump || c.hit;
+        p.auto = !!c.auto;
         p.cool = Math.max(0, p.cool - dt);
         p.swing = Math.max(0, p.swing - dt);
-        if (c.hit) p.swing = 0.3;
-        if (c.hold && !p.onGround) p.swing = Math.max(p.swing, 0.06);
-        if (p === server || s.phase === 'over') { p.vx = 0; } else {
+        p.recv = Math.max(0, p.recv - dt);
+        p.aim = (c.r ? 1 : 0) - (c.l ? 1 : 0);
+        if (!p.onGround && p.aim && p.aim !== p.lastAim) p.wig.push(s.t); // 左右左 in the air (龍捲扣)
+        p.lastAim = p.aim;
+        if (c.jump) p.lastJT = s.t;
+        if (p === server) {
+            p.vx = 0;
+            p.serveCmd = null;
+            if (c.jump && p.onGround && s.phaseT > 0.4) { vbJump(s, p); s.serveJump = true; }
+            if (c.hit || c.recv) p.serveCmd = p.onGround ? 'float' : 'jump';
+            if (c.hit) p.lastHT = s.t;
+        } else if (s.phase === 'over') {
+            p.vx = 0;
+        } else if (p.dive > 0) {
+            p.dive -= dt;
+            p.vx = p.diveDir * VB.DIVE_SPEED * Math.max(0.12, p.dive / VB.DIVE_T);
+            if (p.dive <= 0) p.rest = VB.DIVE_REST;
+        } else if (p.rest > 0) {
+            p.rest -= dt;
+            p.vx = 0;
+            if (c.jump && live) { // 滾翻起身: jump right out of a dive
+                p.rest = 0;
+                vbJump(s, p);
+                if (!p.auto) vbSecret(s, 'roll', p);
+            }
+        } else {
             const speed = VB.SPEED * (p.ctrl === 'cpu' ? VB_LEVELS[s.level].speed : 1);
-            p.vx = ((c.r ? 1 : 0) - (c.l ? 1 : 0)) * speed;
-            if ((c.jump || c.jumpHeld) && p.onGround && !frozenServe) { p.vy = -VB.JUMP; p.onGround = false; }
-            if (c.jump && p.onGround && frozenServe && s.phase !== 'serve') { p.vy = -VB.JUMP * 0.7; p.onGround = false; }
+            p.vx = p.aim * speed;
+            if (p.recv > 0 && p.onGround) p.vx *= 0.35; // set your feet to pass
+            if ((c.jump || c.jumpHeld) && p.onGround && !frozen) vbJump(s, p);
+            if (c.jump && p.onGround && frozen && s.phase !== 'serve') { p.vy = -VB.JUMP * 0.7; p.onGround = false; }
+            if (c.hit) {
+                if (!p.onGround) {
+                    if (p.swing > 0 && s.t - p.lastHT < 0.25 && s.t - p.lastHT > 0.03) p.tip = true; // 扣扣 = 時間差
+                    p.swing = 0.3;
+                    p.swingT0 = s.t;
+                }
+                p.lastHT = s.t;
+            }
+            if (c.recv && live) {
+                if (!p.onGround) {
+                    p.recv = VB.RECV_T;
+                    p.recvT0 = s.t;
+                    if (Math.abs(p.x - VB.NET_X) < 110 && s.energy[p.side] >= 50) p.wall = true; // 鐵壁
+                } else {
+                    const pred = vbPredict(s.ball, VB.CONTACT_Y, 1.5);
+                    const far = vbSideOf(pred.x) === p.side && Math.abs(pred.x - p.x) > 80 && pred.t < 0.75;
+                    const toward = Math.sign(pred.x - p.x);
+                    if (far && (p.aim === toward || p.auto)) { // 方向+接 when it's out of reach: dive for it
+                        p.dive = VB.DIVE_T;
+                        p.diveDir = toward;
+                        p.recv = VB.DIVE_T + 0.05;
+                        p.recvT0 = s.t;
+                        vbEvent(s, 'dive');
+                    } else {
+                        p.recv = VB.RECV_T;
+                        p.recvT0 = s.t;
+                    }
+                }
+            }
+            if ((c.jump || c.hit) && !p.onGround && s.t - p.lastJT < VB.COMBO_GAP && s.t - p.lastHT < VB.COMBO_GAP) vbArm(s, p);
         }
         p.vy += VB.G_P * dt;
         p.x += p.vx * dt;
         p.y += p.vy * dt;
-        if (p.y >= VB.GROUND_Y) { p.y = VB.GROUND_Y; p.vy = 0; p.onGround = true; }
+        if (p.y >= VB.GROUND_Y) {
+            if (!p.onGround) { p.armed = false; p.tip = false; p.wall = false; p.wig = []; } // landed without using them: the energy stays
+            p.y = VB.GROUND_Y; p.vy = 0; p.onGround = true;
+        }
         const min = p.side === 0 ? VB.P_R : VB.NET_X + VB.NET_HALF + VB.P_R;
         const max = p.side === 0 ? VB.NET_X - VB.NET_HALF - VB.P_R : VB.W - VB.P_R;
         p.x = vbClamp(p.x, min, max);
-        if (Math.abs(p.vx) > 1 && p.onGround) p.walk += dt * 14; else p.walk *= 0.9;
+        if (Math.abs(p.vx) > 1 && p.onGround && p.dive <= 0) p.walk += dt * 14; else p.walk *= 0.9;
         const b = s.ball;
-        p.face = Math.abs(b.x - p.x) > 4 ? Math.sign(b.x - p.x) : p.face;
+        if (p.dive <= 0 && p.rest <= 0) p.face = Math.abs(b.x - p.x) > 4 ? Math.sign(b.x - p.x) : p.face;
     });
+}
+
+function vbFoundSecrets() {
+    try { return JSON.parse(localStorage.getItem('vb_secrets') || '[]'); } catch (error) { return []; }
+}
+
+function vbRemember(key) {
+    const found = vbFoundSecrets();
+    if (!found.includes(key) && VB_SECRETS.some((x) => x.key === key)) {
+        found.push(key);
+        localStorage.setItem('vb_secrets', JSON.stringify(found));
+    }
+}
+
+function vbSecret(s, key, p) {
+    const secret = VB_SECRETS.find((x) => x.key === key);
+    if (!secret) return;
+    vbPop(s, `隱藏招式・${secret.name}！`, p.x, p.y - 118, '#f9a8d4', 1.15);
+    if (!s.found.includes(key)) s.found.push(key);
+    vbEvent(s, `secret:${key}`, { text: secret.name, who: p.name, side: p.side });
+}
+
+function vbStyle(s, p, points) {
+    if (!p) return;
+    p.style = (p.style || 0) + points;
+}
+
+function vbJump(s, p) {
+    p.wig = [];
+    p.vy = -VB.JUMP;
+    p.onGround = false;
+    p.jumpT = s.t;
+}
+
+// 扣+跳 together in the air with a full bar: the next hit is the 大招.
+function vbArm(s, p) {
+    if (p.armed || s.phase !== 'play' || s.energy[p.side] < 100) return;
+    p.armed = true;
+    vbPop(s, '大招！', p.x, p.y - 64, '#fb923c', 1.1);
+    vbEvent(s, 'charge');
+}
+
+function vbGain(s, side, amount) {
+    const before = s.energy[side];
+    s.energy[side] = Math.min(100, before + amount);
+    if (before < 100 && s.energy[side] >= 100) {
+        const p = vbTeam(s, side).find((q) => q.ctrl !== 'cpu') || vbTeam(s, side)[0];
+        if (p) vbPop(s, '大招集滿！', p.x, p.y - 90, '#fb923c', 1.05);
+        vbEvent(s, 'full');
+    }
 }
 
 function vbStepBall(s, dt) {
     const b = s.ball;
     const prevSide = vbSideOf(b.x);
-    b.vy += VB.G * dt;
+    b.vy += VB.G * (s.ballG || 1) * dt;
     b.x += b.vx * dt;
     b.y += b.vy * dt;
     b.spin += (b.vx / VB.BALL_R) * dt;
     const R = VB.BALL_R;
-    if (b.x < R) { b.x = R; b.vx = Math.abs(b.vx) * 0.6; }
-    if (b.x > VB.W - R) { b.x = VB.W - R; b.vx = -Math.abs(b.vx) * 0.6; }
+    if (s.phase === 'play' && (b.x < -R * 2 || b.x > VB.W + R * 2)) { vbOut(s); return; }
     // net: the band on top bounces up, the rest is a wall
     if (Math.abs(b.x - VB.NET_X) < VB.NET_HALF + R && b.y > VB.NET_TOP - R) {
         if (b.y < VB.NET_TOP && b.vy > 0) {
@@ -371,10 +677,12 @@ function vbStepBall(s, dt) {
     if (s.phase === 'play') {
         for (const p of s.players) {
             if (p.cool > 0) continue;
-            const cy = p.y - 4;
+            const diving = p.dive > 0;
+            const cy = diving ? p.y + 12 : p.y - 4;
+            const reach = R + VB.P_R + (diving ? 16 : 4);
             const dx = b.x - p.x;
             const dy = b.y - cy;
-            if (dx * dx + dy * dy < (R + VB.P_R + 4) ** 2 && b.y < p.y + 6) {
+            if (dx * dx + dy * dy < reach * reach && b.y < p.y + (diving ? 30 : 6)) {
                 vbTouch(s, p);
                 if (s.phase !== 'play') break;
             }
@@ -382,7 +690,10 @@ function vbStepBall(s, dt) {
     }
     if (b.y + R >= VB.FLOOR) {
         b.y = VB.FLOOR - R;
-        if (s.phase === 'play') vbLanded(s, vbSideOf(b.x));
+        s.ballG = 1;
+        if (s.phase === 'play') {
+            if (b.x < VB.COURT_L || b.x > VB.COURT_R) vbOut(s); else vbLanded(s, vbSideOf(b.x));
+        }
         b.vy = -Math.abs(b.vy) * 0.42;
         b.vx *= 0.65;
         if (Math.abs(b.vy) < 40) b.vy = 0;
@@ -437,55 +748,304 @@ function vbTouch(s, p) {
     const b = s.ball;
     const side = p.side;
     const dir = vbDir(side);
+    const airborne = !p.onGround && p.y < VB.GROUND_Y - 30;
+    const attackIn = s.lastTeam === 1 - side && s.lastKind === 'spike' && b.vx * dir < 0 && s.fx !== 'tip';
+    if (airborne && attackIn && Math.abs(p.x - VB.NET_X) < 85 && b.y < VB.NET_TOP + 40) {
+        if (vbBlock(s, p)) return;
+    }
     if (s.lastTeam !== side) { s.touches[side] = 0; s.lastToucher = null; s.rally = []; }
     const teamSize = vbTeam(s, side).length;
     if (teamSize > 1 && s.lastToucher === p.id && s.touches[side] > 0) { vbFault(s, side, '連擊！', p); return; }
     s.touches[side] += 1;
     if (s.touches[side] > 3) { vbFault(s, side, '四次擊球！', p); return; }
+    const incoming = s.lastTeam === 1 - side ? s.fx : '';
+    const incomingAttack = s.lastTeam === 1 - side && s.lastKind === 'spike';
     s.lastTeam = side;
     s.lastToucher = p.id;
     s.rally.push(p.id);
     s.touchSeq += 1;
     p.cool = 0.32;
-    const airborne = !p.onGround && p.y < VB.GROUND_Y - 30;
+    s.ballG = 1;
     const n = s.touches[side];
+    const quickTarget = s.quickFor === p.id;
+    s.quickFor = null;
+    const superOn = airborne && p.armed && s.energy[side] >= 100;
+    s.fx = '';
+    if (airborne && (p.swing > 0 || superOn || quickTarget) && !(p.recv > 0 && p.swing <= 0)) {
+        s.lastKind = 'spike';
+        vbAttack(s, p, { superOn, quickTarget, n });
+        b.spin += dir * 2;
+        return;
+    }
+    // everything else is a 接 / 舉: people have to press 接 in time, or it just bounces off them
+    const human = !p.auto;
+    const timing = s.t - p.recvT0;
+    const pressed = !human || p.recv > 0 || p.dive > 0;
+    const perfect = human ? pressed && timing >= VB.PERFECT_T[0] && timing <= VB.PERFECT_T[1] : true;
+    const fx = VB_FX[incoming] || VB_FX[''];
+    let take = human ? fx.take[0] * (perfect ? 1.05 : 0.85) : fx.take[1] * VB_LEVELS[s.level].take;
+    if (p.dive > 0) take += 0.12;
+    if (!pressed || Math.random() > take) {
+        vbShank(s, p, pressed, incomingAttack && incoming);
+        s.lastKind = 'shank';
+        s.chain = { side: -1, n: 0 };
+        return;
+    }
+    // where it goes depends on where it hit you: the net side of your arms sends it forward, the back side back
+    const rel = vbClamp((b.x - p.x) * dir, -40, 40);
+    const sloppy = human && !perfect;
     let kind;
-    if (p.swing > 0 && airborne) {
-        kind = 'spike';
-        const tx = vbSpikeTarget(s, side);
-        const speed = vbRand(700, 820);
-        const vx = dir * speed;
-        const t = Math.abs(tx - b.x) / speed;
-        let vy = (VB.FLOOR - VB.BALL_R - b.y - 0.5 * VB.G * t * t) / t;
-        const tn = Math.max(0.01, Math.abs(VB.NET_X + dir * (VB.NET_HALF + VB.BALL_R + 2) - b.x) / speed);
-        const clear = VB.NET_TOP - VB.BALL_R - 6;
-        if (b.y + vy * tn + 0.5 * VB.G * tn * tn > clear) vy = (clear - b.y - 0.5 * VB.G * tn * tn) / tn;
-        b.vx = vx; b.vy = vy;
-        p.swing = 0;
-        s.shakeNext = true;
-        vbPop(s, n === 1 ? '直接攻擊！' : '扣殺！！', b.x, b.y - 30, '#fde047', 1.25);
-        vbEvent(s, 'spike');
+    if (n <= 2 && incomingAttack && VB_DIG_REWARD[incoming]) vbDigReward(s, p, incoming, perfect && human);
+    if (p.dive > 0) {
+        kind = 'bump';
+        const v = vbLob(b.x, b.y, VB.NET_X - dir * vbRand(110, 150) + dir * rel * 2.5, vbRand(70, 105), VB.CONTACT_Y);
+        b.vx = v.vx; b.vy = v.vy;
+        vbPop(s, incomingAttack ? '飛撲救球！！' : '救球！', b.x, b.y - 34, '#86efac', 1.15);
+        vbGain(s, side, VB_ENERGY.save);
+        vbStyle(s, p, 15);
+        vbEvent(s, 'hit');
     } else if (n === 1) {
         kind = 'bump';
-        const v = vbLob(b.x, b.y, VB.NET_X - dir * vbRand(115, 150), vbRand(95, 130), VB.CONTACT_Y);
+        const ideal = VB.NET_X - dir * vbRand(118, 145);
+        const tx = ideal + dir * rel * (human ? 3.4 : 0.6) + (sloppy ? vbRand(-60, 60) : 0) + (human ? 0 : vbRand(-1, 1) * VB_LEVELS[s.level].noise * 1.5);
+        const apex = sloppy ? vbRand(170, 230) : vbRand(95, 130);
+        const v = vbLob(b.x, b.y, vbClamp(tx, 30, VB.W - 30), apex, VB.CONTACT_Y);
         b.vx = v.vx; b.vy = v.vy;
-        vbPop(s, s.coop ? '接！' : '接起來！', b.x, b.y - 30, '#ffffff');
+        if (human && perfect && !incomingAttack) { vbPop(s, '完美接球！', b.x, b.y - 30, '#a7f3d0'); vbGain(s, side, VB_ENERGY.perfectPass); vbStyle(s, p, 5); }
+        else if (!incomingAttack) vbPop(s, sloppy ? '接到了…' : '接起來！', b.x, b.y - 30, '#ffffff');
+        s.chain = human && perfect ? { side, n: 1 } : { side: -1, n: 0 };
         vbEvent(s, 'hit');
     } else if (n === 2) {
         kind = 'set';
-        const v = vbLob(b.x, b.y, VB.NET_X - dir * vbRand(62, 82), vbRand(135, 160), VB.SPIKE_Y);
-        b.vx = v.vx; b.vy = v.vy;
-        vbPop(s, '舉！', b.x, b.y - 30, '#bfdbfe');
+        const hitter = vbTeam(s, side).find((q) => q !== p && !q.onGround && q.vy < 260
+            && Math.abs(q.x - VB.NET_X) < 200 && s.t - q.jumpT < 0.5);
+        if (hitter) { // 快攻: a teammate is already up at the net, so set it straight to their hand
+            const tAp = Math.max(0, -hitter.vy / VB.G_P);
+            const T = vbClamp(tAp + 0.03, 0.16, 0.42);
+            const hx = vbClamp(hitter.x + hitter.vx * T, 30, VB.W - 30);
+            const hy = hitter.y + hitter.vy * T + 0.5 * VB.G_P * T * T - 18;
+            b.vx = (hx - dir * 6 - b.x) / T;
+            b.vy = (hy - b.y - 0.5 * VB.G * T * T) / T;
+            s.quickFor = hitter.id;
+            vbPop(s, '快攻！', b.x, b.y - 30, '#67e8f9', 1.15);
+        } else {
+            const tx = VB.NET_X - dir * vbRand(62, 82) + dir * rel * (human ? 2.2 : 0.3) + (sloppy ? vbRand(-55, 55) : 0);
+            const v = vbLob(b.x, b.y, tx, sloppy ? vbRand(110, 200) : vbRand(135, 160), VB.SPIKE_Y);
+            b.vx = v.vx; b.vy = v.vy;
+            vbPop(s, human && perfect ? '完美舉球！' : '舉！', b.x, b.y - 30, '#bfdbfe');
+        }
+        s.chain = human && perfect && s.chain.side === side && s.chain.n === 1 ? { side, n: 2 } : { side: -1, n: 0 };
+        if (human && perfect) vbStyle(s, p, 5);
         vbEvent(s, 'set');
     } else {
         kind = 'free';
         const v = vbOver(b.x, b.y, s.coop ? vbSpikeTarget(s, side) : VB.NET_X + dir * vbRand(190, 330), vbRand(110, 150));
         b.vx = v.vx; b.vy = v.vy;
         vbPop(s, '送過去', b.x, b.y - 30, '#e2e8f0');
+        s.chain = { side: -1, n: 0 };
         vbEvent(s, 'hit');
     }
     s.lastKind = kind;
+    p.recv = 0;
     b.spin += dir * 2;
+}
+
+// It hit you and you didn't 接 (or it was too hard to hold): it flies off somewhere.
+function vbShank(s, p, pressed, hard) {
+    const b = s.ball;
+    const head = b.y < p.y - 12;
+    b.vx = (Math.random() < 0.5 ? -1 : 1) * vbRand(90, 280);
+    b.vy = -vbRand(hard ? 160 : 240, hard ? 330 : 430);
+    const text = pressed ? (hard ? '太強了！彈飛了' : '沒接好！') : (head ? '用頭接？！' : '沒按接！');
+    vbPop(s, text, p.x, p.y - 70, '#fca5a5', 1.1);
+    vbEvent(s, 'net');
+}
+
+// Got a hard one back: energy, 精彩分, and points in 合作挑戰.
+function vbDigReward(s, p, fx, perfectHuman) {
+    const reward = VB_DIG_REWARD[fx] || 0;
+    const big = (VB_FX[fx]?.power || 1) >= 2;
+    vbGain(s, p.side, Math.round(reward * 0.4));
+    vbStyle(s, p, reward);
+    if (s.coop) s.coop.score += reward * 2;
+    const label = big ? `${VB_FX[fx].label}被接起來了！` : '好防守！';
+    vbPop(s, `${label} +${reward}`, p.x, p.y - 96, '#86efac', big ? 1.3 : 1.05);
+    if (big && perfectHuman) { // 逆轉之火: a perfect 接 of their 大招 fills the bar and lights your next attack
+        s.energy[p.side] = 100;
+        s.fire[p.side] = true;
+        vbSecret(s, 'fire', p);
+    }
+    vbEvent(s, 'score');
+}
+
+function vbAttack(s, p, { superOn, quickTarget, n }) {
+    const b = s.ball;
+    const side = p.side;
+    const dir = vbDir(side);
+    const timing = s.t - p.swingT0;
+    const human = !p.auto;
+    const perfect = p.swing > 0 && timing >= VB.PERFECT_T[0] && timing <= VB.PERFECT_T[1] - 0.04;
+    const wiggle = p.wig.filter((t) => s.t - t < 0.9).length >= 3;
+    let speed;
+    let label;
+    let color = '#fde047';
+    let scale = 1.25;
+    let tx = null;
+    let big = false;
+    if (superOn) {
+        const partner = vbTeam(s, side).find((q) => q !== p && !q.onGround && Math.abs(q.x - p.x) < 180);
+        s.energy[side] = 0;
+        p.armed = false;
+        s.fx = partner ? 'double' : 'super';
+        speed = partner ? 1240 : 1060;
+        label = partner ? '合體大招！！' : '流星扣！！';
+        color = partner ? '#f0abfc' : '#fb923c';
+        big = true;
+        vbStyle(s, p, partner ? 60 : 40);
+        if (partner) vbStyle(s, partner, 40);
+        vbEvent(s, partner ? 'double' : 'super');
+    } else if (s.chain.side === side && s.chain.n === 2 && perfect && human) {
+        s.fx = 'triple';
+        speed = 1040;
+        label = '完美三連！！';
+        color = '#fef08a';
+        big = true;
+        vbSecret(s, 'triple', p);
+        vbStyle(s, p, 50);
+        vbEvent(s, 'super');
+    } else if (s.fire[side]) {
+        s.fire[side] = false;
+        s.fx = 'fire';
+        speed = 1000;
+        label = '逆轉之火！！';
+        color = '#f97316';
+        big = true;
+        vbStyle(s, p, 35);
+        vbEvent(s, 'super');
+    } else if (wiggle && s.energy[side] >= 50 && human) {
+        s.energy[side] -= 50;
+        s.fx = 'tornado';
+        s.ballG = 2.3;
+        speed = 860;
+        label = '龍捲扣！！';
+        color = '#5eead4';
+        scale = 1.4;
+        tx = VB.NET_X + dir * vbRand(260, 380);
+        vbSecret(s, 'tornado', p);
+        vbStyle(s, p, 30);
+        vbEvent(s, 'super');
+    } else if (p.tip) {
+        s.fx = 'tip';
+        p.tip = false;
+        if (human) vbSecret(s, 'tip', p);
+        const v = vbOver(b.x, b.y, VB.NET_X + dir * vbRand(45, 95), vbRand(185, 215));
+        b.vx = v.vx; b.vy = v.vy;
+        p.swing = 0;
+        vbPop(s, '時間差！吊球', b.x, b.y - 32, '#c4b5fd', 1.15);
+        vbStyle(s, p, 15);
+        vbEvent(s, 'set');
+        return;
+    } else if (quickTarget) {
+        s.fx = 'quick';
+        speed = vbRand(860, 920);
+        label = '快攻！！';
+        color = '#67e8f9';
+        vbGain(s, side, VB_ENERGY.quick);
+        vbStyle(s, p, 15);
+        vbEvent(s, 'spike');
+    } else if (perfect) {
+        s.fx = 'perfect';
+        speed = vbRand(880, 940);
+        label = '完美扣殺！';
+        vbGain(s, side, VB_ENERGY.perfect);
+        vbStyle(s, p, 10);
+        vbEvent(s, 'spike');
+    } else if (p.swing > 0 && timing > 0.18) {
+        s.fx = 'soft';
+        speed = vbRand(540, 600);
+        label = '太早了…輕扣';
+        color = '#e2e8f0';
+        scale = 0.95;
+        vbEvent(s, 'hit');
+    } else {
+        speed = vbRand(710, 790);
+        label = n === 1 ? '直接攻擊！' : '扣殺！';
+        vbEvent(s, 'spike');
+    }
+    if (big) {
+        s.shake = 0.32;
+        s.flash = s.t;
+        s.slowUntil = s.t + 0.22;
+        vbEvent(s, 'cutin', { text: label.replace(/！+$/, ''), who: p.name, side, color });
+    }
+    if (n === 3 && new Set(s.rally).size >= 3 && s.fx !== 'soft') {
+        vbPop(s, '完美配合！', p.x, p.y - 100, '#a7f3d0', 1.05);
+        vbGain(s, side, VB_ENERGY.teamwork);
+        vbStyle(s, p, 10);
+    }
+    s.chain = { side: -1, n: 0 };
+    // where it goes: hold toward the other side = deep, hold back = sharp at the net, nothing = the open spot
+    const forward = human ? p.aim * dir : 0;
+    if (tx === null) {
+        if (forward > 0) tx = VB.NET_X + dir * vbRand(340, 465); // deep: hits the corner… or goes long
+        else if (forward < 0) tx = VB.NET_X + dir * vbRand(85, 150);
+        else tx = vbSpikeTarget(s, side);
+    }
+    const G = VB.G * (s.ballG || 1);
+    const t = Math.max(0.05, Math.abs(tx - b.x) / speed);
+    let vy = (VB.FLOOR - VB.BALL_R - b.y - 0.5 * G * t * t) / t;
+    const tn = Math.max(0.01, Math.abs(VB.NET_X + dir * (VB.NET_HALF + VB.BALL_R + 2) - b.x) / speed);
+    const clear = VB.NET_TOP - VB.BALL_R - 6;
+    if (b.y + vy * tn + 0.5 * G * tn * tn > clear) vy = (clear - b.y - 0.5 * G * tn * tn) / tn;
+    b.vx = dir * speed;
+    b.vy = vy;
+    p.swing = 0;
+    p.tip = false;
+    s.shakeNext = true;
+    vbPop(s, label, b.x, b.y - 32, color, big ? 1.6 : scale);
+}
+
+// 攔網: whoever is up at the net against the other team's attack. Two up together = 雙人攔網, which
+// even stops a 流星扣; a 合體大招 goes through anything.
+function vbBlock(s, p) {
+    const b = s.ball;
+    const side = p.side;
+    const dir = vbDir(side);
+    const wall = vbTeam(s, side).filter((q) => !q.onGround && q.y < VB.GROUND_Y - 30 && Math.abs(q.x - VB.NET_X) < 110);
+    const double = wall.length >= 2;
+    const power = VB_FX[s.fx]?.power ?? 1;
+    const iron = wall.find((q) => q.wall && s.energy[side] >= 50);
+    if (iron) {
+        s.energy[side] -= 50;
+        iron.wall = false;
+        if (!iron.auto) vbSecret(s, 'wall', iron);
+    }
+    if (!iron && (power >= 3 || (power === 2 && !double))) {
+        wall.forEach((q) => { q.cool = 0.5; });
+        b.vx *= 0.85;
+        vbPop(s, '破攔！！', p.x, p.y - 60, '#fca5a5', 1.3);
+        vbEvent(s, 'net');
+        return true; // the ball goes on
+    }
+    b.vx = dir * vbRand(150, 250);
+    b.vy = vbRand(40, 140);
+    b.y = Math.min(b.y, VB.NET_TOP - VB.BALL_R - 4);
+    s.lastTeam = side;
+    s.touches = [0, 0];
+    s.lastToucher = null;
+    s.rally = [];
+    s.lastKind = 'block';
+    s.fx = '';
+    s.ballG = 1;
+    s.quickFor = null;
+    s.touchSeq += 1;
+    wall.forEach((q) => { q.cool = 0.35; });
+    s.shake = 0.22;
+    vbPop(s, iron ? '鐵壁！！' : double ? '雙人攔網！！' : '攔網！', p.x, p.y - 64, iron ? '#e2e8f0' : double ? '#c4b5fd' : '#93c5fd', iron || double ? 1.45 : 1.25);
+    wall.forEach((q) => vbStyle(s, q, double ? 20 : 25));
+    vbGain(s, side, double ? VB_ENERGY.doubleBlock : VB_ENERGY.block);
+    vbEvent(s, 'block');
+    return true;
 }
 
 function vbFault(s, side, text, p) {
@@ -506,10 +1066,26 @@ function vbLanded(s, side) {
     vbPoint(s, 1 - side, `${VB_TEAMS[1 - side].name}得分！`);
 }
 
+// 出界: whoever touched it last loses the point (off a blocker's hands = 打手出界, the attackers' point).
+function vbOut(s) {
+    const loser = s.lastTeam < 0 ? 1 : s.lastTeam;
+    const text = s.lastKind === 'block' ? '打手出界！' : '出界！';
+    const x = vbClamp(s.ball.x, 40, VB.W - 40);
+    vbPop(s, 'OUT', x, VB.FLOOR - 40, '#fca5a5', 1.4);
+    if (s.coop) {
+        if (loser === 0) vbCoopDrop(s, '出界');
+        else { s.phase = 'point'; s.phaseT = 0; }
+        return;
+    }
+    vbPoint(s, 1 - loser, text);
+}
+
 function vbPoint(s, winner, text) {
     s.phase = 'point';
     s.phaseT = 0;
     s.score[winner] += 1;
+    s.scoreAt = s.scoreAt || [-9, -9];
+    s.scoreAt[winner] = s.t;
     s.msg = { text, t: s.t, color: VB_TEAMS[winner].color };
     vbEvent(s, 'whistle');
     if (winner !== s.servingTeam) {
@@ -538,11 +1114,32 @@ function vbNextRally(s) {
     vbPlaceForServe(s);
 }
 
-function vbServe(s, server) {
+function vbServe(s, server, jump) {
     const dir = vbDir(server.side);
-    const v = vbOver(s.ball.x, s.ball.y, VB.NET_X + dir * vbRand(150, 390), vbRand(70, 130));
-    s.ball.vx = v.vx;
-    s.ball.vy = v.vy;
+    const b = s.ball;
+    s.fx = '';
+    if (jump && !server.onGround) {
+        const thunder = !server.auto && s.energy[server.side] >= 50;
+        if (thunder) { s.energy[server.side] -= 50; vbSecret(s, 'thunder', server); }
+        const speed = thunder ? vbRand(900, 960) : vbRand(640, 700);
+        const tx = VB.NET_X + dir * vbRand(250, 420);
+        const t = Math.abs(tx - b.x) / speed;
+        let vy = (VB.FLOOR - VB.BALL_R - b.y - 0.5 * VB.G * t * t) / t;
+        const tn = Math.max(0.05, Math.abs(VB.NET_X + dir * (VB.NET_HALF + VB.BALL_R + 2) - b.x) / speed);
+        const clear = VB.NET_TOP - VB.BALL_R - 10;
+        if (b.y + vy * tn + 0.5 * VB.G * tn * tn > clear) vy = (clear - b.y - 0.5 * VB.G * tn * tn) / tn;
+        b.vx = dir * speed;
+        b.vy = vy;
+        s.fx = thunder ? 'thunder' : 'jumpserve';
+        vbPop(s, thunder ? '雷霆發球！！' : '跳發！', b.x, b.y - 30, thunder ? '#fde047' : '#fef3c7', thunder ? 1.4 : 1.1);
+        if (thunder) { s.shake = 0.25; s.flash = s.t; vbEvent(s, 'cutin', { text: '雷霆發球', who: server.name, side: server.side, color: '#fde047' }); }
+        vbEvent(s, thunder ? 'super' : 'spike');
+    } else {
+        const v = vbOver(b.x, b.y, VB.NET_X + dir * vbRand(150, 390), vbRand(70, 130));
+        b.vx = v.vx;
+        b.vy = v.vy;
+        vbEvent(s, 'hit');
+    }
     s.phase = 'play';
     s.phaseT = 0;
     s.lastTeam = server.side;
@@ -551,9 +1148,10 @@ function vbServe(s, server) {
     s.touches[server.side] = 1;
     s.rally = [];
     s.touchSeq += 1;
-    s.lastKind = 'serve';
+    s.lastKind = jump ? 'spike' : 'serve';
+    s.serveJump = false;
     server.cool = 0.5;
-    vbEvent(s, 'hit');
+    server.serveCmd = null;
 }
 
 // --- 合作挑戰 ----------------------------------------------------------------------------
@@ -582,11 +1180,10 @@ function vbSpawnOrder(s) {
     if (c.orders.length >= 3) return;
     const humans = s.players.length;
     const kinds = humans > 1 ? ['any', 'spike', 'spike', 'combo', 'combo'] : ['any', 'any', 'spike', 'spike', 'combo'];
-    let x;
-    for (let i = 0; i < 12; i += 1) {
-        x = vbRand(VB.NET_X + 70, VB.W - 60);
-        if (c.orders.every((o) => Math.abs(o.x - x) > 120)) break;
-    }
+    // three lanes between the net and the ball machine, so zones never overlap
+    const free = [VB.NET_X + 82, VB.NET_X + 194, VB.NET_X + 306].filter((lane) => c.orders.every((o) => Math.abs(o.x - lane) > 60));
+    if (!free.length) return;
+    const x = free[Math.floor(Math.random() * free.length)] + vbRand(-4, 4);
     const ttl = vbRand(19, 25);
     c.orders.push({ id: ++c.orderId, kind: kinds[Math.floor(Math.random() * kinds.length)], x, w: 104, ttl, max: ttl });
 }
@@ -628,6 +1225,7 @@ function vbCoopLanded(s) {
         vbEvent(s, 'score');
     }
     c.score += gained;
+    s.coopAt = s.t;
     c.streak += 1;
     if (c.streak >= 2) s.msg = { text: `連續 ${c.streak} 球！×${(1 + Math.min(c.streak, 4) * 0.25).toFixed(2).replace(/0$/, '')}`, t: s.t, color: '#fde047' };
     s.phase = 'point';
@@ -645,10 +1243,8 @@ function vbCoopDrop(s, text) {
 }
 
 function vbCoopStars(s) {
-    const n = Math.max(1, s.players.length);
-    const scale = n === 1 ? 0.75 : 1;
     const score = s.coop.score;
-    return score >= 1400 * scale ? 3 : score >= 800 * scale ? 2 : score >= 350 * scale ? 1 : 0;
+    return score >= 1150 ? 3 : score >= 700 ? 2 : score >= 300 ? 1 : 0;
 }
 
 function vbCoopOver(s) {
@@ -670,8 +1266,8 @@ function vbLocalKeys(ctrl) {
     const solo = !(vb.lobby?.local2);
     const parts = solo || vb.role === 'guest' ? [k.kb1, k.kb2, k.touch] : [k.kb1, k.touch];
     return {
-        l: parts.some((p) => p.l), r: parts.some((p) => p.r), j: parts.some((p) => p.j), h: parts.some((p) => p.h),
-        jc: parts.reduce((a, p) => a + p.jc, 0), hc: parts.reduce((a, p) => a + p.hc, 0),
+        l: parts.some((p) => p.l), r: parts.some((p) => p.r), j: parts.some((p) => p.j), h: parts.some((p) => p.h), b: parts.some((p) => p.b),
+        jc: parts.reduce((a, p) => a + p.jc, 0), hc: parts.reduce((a, p) => a + p.hc, 0), bc: parts.reduce((a, p) => a + p.bc, 0),
     };
 }
 
@@ -686,12 +1282,13 @@ function vbControl(s, p, dt) {
     }
     const jc = keys.jc || 0;
     const hc = keys.hc || 0;
-    if (p.jcSeen === null) { p.jcSeen = jc; p.hcSeen = hc; }
-    const jump = jc > p.jcSeen;
-    const hit = hc > p.hcSeen;
+    const bc = keys.bc || 0;
+    if (p.jcSeen === null) { p.jcSeen = jc; p.hcSeen = hc; p.bcSeen = bc; }
+    const out = { l: !!keys.l, r: !!keys.r, jump: jc > p.jcSeen, jumpHeld: !!keys.j, hit: hc > p.hcSeen, recv: bc > (p.bcSeen ?? bc), auto: false };
     p.jcSeen = jc;
     p.hcSeen = hc;
-    return { l: !!keys.l, r: !!keys.r, jump, jumpHeld: !!keys.j, hit, hold: !!keys.h };
+    p.bcSeen = bc;
+    return out;
 }
 
 // Where will the ball be when it comes down to height y?
@@ -702,8 +1299,6 @@ function vbPredict(b, levelY, maxT = 3) {
     const R = VB.BALL_R;
     while (t < maxT) {
         vy += VB.G * dt; x += vx * dt; y += vy * dt; t += dt;
-        if (x < R) { x = R; vx = Math.abs(vx) * 0.6; }
-        if (x > VB.W - R) { x = VB.W - R; vx = -Math.abs(vx) * 0.6; }
         if (Math.abs(x - VB.NET_X) < VB.NET_HALF + R && y > VB.NET_TOP) { vx = -vx * 0.35; x = x < VB.NET_X ? VB.NET_X - VB.NET_HALF - R : VB.NET_X + VB.NET_HALF + R; }
         if (vy > 0 && y >= levelY) return { x, y, t };
     }
@@ -711,43 +1306,67 @@ function vbPredict(b, levelY, maxT = 3) {
 }
 
 function vbAI(s, p, dt) {
-    const out = { l: false, r: false, jump: false, jumpHeld: false, hit: false, hold: false };
+    const out = { l: false, r: false, jump: false, jumpHeld: false, hit: false, recv: false, auto: true };
     const lv = VB_LEVELS[s.level];
     const ai = p.ai;
     const dir = vbDir(p.side);
     const home = vbHome(s, p);
+    const b = s.ball;
+    const team = vbTeam(s, p.side);
+    const front = team.length > 1 && team.reduce((best, q) => (Math.abs(vbHome(s, q) - VB.NET_X) < Math.abs(vbHome(s, best) - VB.NET_X) ? q : best), team[0]) === p;
     if (s.phase === 'serve') {
         if (vbServer(s) === p) return out;
         ai.target = home;
+        ai.mode = 'idle';
     } else if (s.phase !== 'play') {
         ai.target = home;
         ai.mode = 'idle';
     } else {
+        if (ai.key !== s.touchSeq) { // something new happened: decide again what to try this time
+            ai.key = s.touchSeq;
+            const fx = VB_FX[s.fx] || VB_FX[''];
+            const attack = s.lastTeam !== p.side && s.lastKind === 'spike';
+            const miss = attack ? Math.random() > Math.min(0.97, lv.dig * fx.dig) : Math.random() < lv.shank;
+            ai.err = miss ? (Math.random() < 0.5 ? -1 : 1) * vbRand(55, 95) : vbRand(-lv.noise, lv.noise);
+            ai.wantSpike = Math.random() < lv.attack;
+            ai.block = Math.random() < lv.block;
+            ai.quick = Math.random() < lv.quick;
+            ai.dive = Math.random() < lv.dive;
+            ai.hitAt = vbRand(lv.hit[0], lv.hit[1]);
+            ai.judge = Math.random() < lv.judge;
+            ai.t = 0;
+        }
         ai.t -= dt;
+        if (ai.mode === 'block' && !p.onGround) ai.t = 1; // up for a block: stay up there until landing
         if (ai.t <= 0) {
             ai.t = lv.react * vbRand(0.7, 1.3);
-            const b = s.ball;
             const mine = vbSideOf(b.x) === p.side;
-            const coming = mine || (dir === 1 ? b.vx < 0 : b.vx > 0);
+            const coming = mine || b.vx * dir < 0;
             const pred = coming ? vbPredict(b, VB.CONTACT_Y) : null;
-            if (!pred || vbSideOf(pred.x) !== p.side) {
+            const theirs = s.lastTeam === 1 - p.side && !mine;
+            const fromThem = s.lastTeam === 1 - p.side;
+            const land = pred ? vbPredict(b, VB.FLOOR - VB.BALL_R) : null;
+            const goingOut = land && (land.x < VB.COURT_L - 4 || land.x > VB.COURT_R + 4);
+            if (theirs && front && ai.block && s.touches[1 - p.side] >= 1 && s.lastKind !== 'spike') {
+                // they are building an attack: go up at the net to block it
+                ai.mode = 'block';
+                ai.target = VB.NET_X - dir * 40;
+            } else if (!pred || vbSideOf(pred.x) !== p.side || (fromThem && goingOut && ai.judge)) {
+                if (fromThem && goingOut && ai.judge && ai.mode !== 'leave' && mine) vbPop(s, '出界，不接', p.x, p.y - 60, '#cbd5e1', 0.85);
+                if (fromThem && goingOut && ai.judge) { ai.mode = 'leave'; ai.target = p.x; } else {
                 ai.mode = 'idle';
                 ai.target = home;
+                }
             } else {
-                const ours = s.lastTeam === p.side && vbSideOf(b.x) === p.side;
+                const ours = s.lastTeam === p.side && mine;
                 const touches = ours ? s.touches[p.side] : 0;
                 const blocked = ours ? s.lastToucher : null;
-                const team = vbTeam(s, p.side).filter((q) => q.id !== blocked);
-                const responder = team.reduce((best, q) => (Math.abs(q.x - pred.x) < Math.abs(best.x - pred.x) ? q : best), team[0] || p);
-                if (ai.key !== s.touchSeq) {
-                    ai.key = s.touchSeq;
-                    const miss = s.lastTeam !== p.side && s.lastKind === 'spike' ? Math.random() > lv.dig : Math.random() < lv.shank;
-                    ai.err = miss ? (Math.random() < 0.5 ? -1 : 1) * vbRand(55, 95) : vbRand(-lv.noise, lv.noise);
-                    ai.wantSpike = Math.random() < lv.attack;
-                }
+                const free = team.filter((q) => q.id !== blocked);
+                const responder = free.reduce((best, q) => (Math.abs(q.x - pred.x) < Math.abs(best.x - pred.x) ? q : best), free[0] || p);
                 if (responder === p) {
                     ai.mode = 'receive';
                     ai.target = pred.x - dir * 8 + ai.err;
+                    ai.landT = s.t + pred.t;
                     if (ai.wantSpike && (touches === 2 || (touches === 1 && s.lastKind === 'set'))) {
                         const sp = vbPredict(b, VB.SPIKE_Y);
                         if (vbSideOf(sp.x) === p.side && Math.abs(sp.x - VB.NET_X) < 270) {
@@ -765,6 +1384,11 @@ function vbAI(s, p, dt) {
                     let target = pred.x + away * 100;
                     if (target < lo || target > hi) target = pred.x - away * 100;
                     ai.target = Math.abs(p.x - pred.x) > 90 ? p.x : vbClamp(target, lo, hi);
+                } else if (touches === 1 && ai.quick && ai.wantSpike) {
+                    // 快攻: be up at the net when the setter touches it
+                    ai.mode = 'quick';
+                    ai.target = VB.NET_X - dir * 70;
+                    ai.setT = s.t + pred.t;
                 } else {
                     ai.mode = 'support';
                     ai.target = touches >= 1 ? VB.NET_X - dir * 105 : home;
@@ -774,11 +1398,29 @@ function vbAI(s, p, dt) {
     }
     const dx = ai.target - p.x;
     if (dx > 7) out.r = true; else if (dx < -7) out.l = true;
-    if (ai.mode === 'spike' && s.phase === 'play') {
+    if (s.phase !== 'play') return out;
+    const full = s.energy[p.side] >= 100;
+    if (ai.mode === 'spike') {
         const left = ai.spikeT - s.t;
         if (p.onGround && left < 0.36 && left > 0.12 && Math.abs(dx) < 60) out.jump = true;
-        const b = s.ball;
-        if (!p.onGround && Math.hypot(b.x - p.x, b.y - p.y) < 95) { out.hit = true; ai.mode = 'idle'; }
+        if (!p.onGround && Math.hypot(b.x - p.x, b.y - p.y) < ai.hitAt) {
+            out.hit = true;
+            if (full && Math.random() < lv.super) out.jump = true; // 扣+跳 = 大招
+            else if (Math.random() < lv.tip) p.tip = true; // 時間差
+            ai.mode = 'idle';
+        }
+    } else if (ai.mode === 'quick') {
+        const left = ai.setT - s.t;
+        if (p.onGround && left < 0.26 && left > 0 && Math.abs(dx) < 50) out.jump = true;
+        if (!p.onGround && full && Math.random() < lv.super * 0.05) { out.hit = true; out.jump = true; }
+    } else if (ai.mode === 'block') {
+        const attacker = vbTeam(s, 1 - p.side).find((q) => !q.onGround && Math.abs(q.x - VB.NET_X) < 230 && q.vy < 200);
+        if (p.onGround && attacker && s.t - attacker.jumpT > lv.react * 0.6 + 0.04 && Math.abs(dx) < 40) out.jump = true;
+    } else if (ai.mode === 'receive' && p.onGround && ai.dive) {
+        const left = ai.landT - s.t;
+        const speed = VB.SPEED * lv.speed;
+        const gap = Math.abs(dx);
+        if (left > 0.05 && left < 0.42 && gap > speed * left + 20 && gap < speed * left + 190) { out.recv = true; ai.dive = false; }
     }
     return out;
 }
@@ -869,18 +1511,19 @@ function vbFrame(now) {
         if (!vb.paused) vbAdvance(dt);
         view = vb.s;
     }
-    if (view) vbDraw(view, dt);
+    if (view) vbDraw(view, dt, undefined, { meId: vb.role === 'guest' ? `u:${vbMe()}` : `u:${vb.lobby?.host || vbMe()}` });
     vb.raf = requestAnimationFrame(vbFrame);
 }
 
 function vbAdvance(dt) {
     const s = vb.s;
     const before = s.phase;
-    vb.acc += dt;
+    vb.acc += dt * (s.t < (s.slowUntil || 0) ? 0.35 : 1); // big moves play in slow motion for a moment
     let steps = 0;
     while (vb.acc >= VB.STEP && steps < 8) { vbStep(s, VB.STEP); vb.acc -= VB.STEP; steps += 1; }
     if (steps === 8) vb.acc = 0;
     if (before !== s.phase && (s.phase === 'over' || before === 'over')) vbRenderStageButtons();
+    if (before !== 'over' && s.phase === 'over') vbSubmitScore(s);
     vbPlayEvents(s.events);
     s.pops = s.pops.filter((p) => s.t - p.t0 < 1.4);
 }
@@ -889,303 +1532,24 @@ function vbPop(s, text, x, y, color, scale = 1, kind = 'text') {
     s.pops.push({ id: ++s.popId, text, x, y, color, scale, kind, t0: s.t });
 }
 
-function vbEvent(s, kind) {
-    s.events.push({ id: ++s.eventId, kind });
+// Something happened (sound + effects). Events carry where the ball was; big moves also a cut-in.
+function vbEvent(s, kind, info) {
+    s.events.push({ id: ++s.eventId, kind, x: Math.round(s.ball.x), y: Math.round(s.ball.y), ...(info || {}) });
     if (s.events.length > 12) s.events.shift();
 }
 
 function vbPlayEvents(events) {
     (events || []).forEach((e) => {
-        if (e.id > vb.lastEvent) { vb.lastEvent = e.id; vbSound(e.kind); }
-    });
-}
-
-function vbBallPath() {
-    if (!vb.ballPath) {
-        const panels = [
-            ['M0 0Q-0.508 -0.356 0 -1A1 1 0 0 1 0.866 0.5Q0.562 -0.262 0 0Z', '#ffd94a'],
-            ['M0 0Q0.562 -0.262 0.866 0.5A1 1 0 0 1 -0.866 0.5Q-0.054 0.618 0 0Z', '#2563c9'],
-            ['M0 0Q-0.054 0.618 -0.866 0.5A1 1 0 0 1 0 -1Q-0.508 -0.356 0 0Z', '#fbfaf5'],
-        ].map(([d, color]) => [new Path2D(d), color]);
-        vb.ballPath = { panels, seam: new Path2D('M0.616 -0.788Q0.395 -0.144 0.51 0.206M0.375 0.927Q-0.073 0.414 -0.433 0.339M-0.99 -0.139Q-0.322 -0.27 -0.077 -0.545') };
-    }
-    return vb.ballPath;
-}
-
-function vbBackground() {
-    if (vb.bg) return vb.bg;
-    const c = document.createElement('canvas');
-    c.width = VB.W; c.height = VB.H;
-    const g = c.getContext('2d');
-    const wall = g.createLinearGradient(0, 0, 0, VB.FLOOR);
-    wall.addColorStop(0, '#1e2a4a'); wall.addColorStop(1, '#33406a');
-    g.fillStyle = wall; g.fillRect(0, 0, VB.W, VB.FLOOR);
-    // lights
-    for (let i = 0; i < 6; i += 1) {
-        const x = 80 + i * 160;
-        const glow = g.createRadialGradient(x, 10, 2, x, 10, 120);
-        glow.addColorStop(0, 'rgba(255,248,220,0.55)'); glow.addColorStop(1, 'rgba(255,248,220,0)');
-        g.fillStyle = glow; g.fillRect(x - 120, 0, 240, 130);
-        g.fillStyle = '#fff8dc'; g.fillRect(x - 22, 4, 44, 6);
-    }
-    // bleachers
-    g.fillStyle = 'rgba(255,255,255,0.05)';
-    for (let r = 0; r < 4; r += 1) g.fillRect(0, 300 + r * 34, VB.W, 14);
-    // banner
-    g.fillStyle = 'rgba(240,90,40,0.85)';
-    g.beginPath(); g.roundRect(VB.W / 2 - 170, 70, 340, 46, 10); g.fill();
-    g.fillStyle = '#fff'; g.font = '700 24px "Noto Serif TC", serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText('台大電機女排　排球派對', VB.W / 2, 94);
-    // floor
-    const floor = g.createLinearGradient(0, VB.FLOOR, 0, VB.H);
-    floor.addColorStop(0, '#e9c48b'); floor.addColorStop(1, '#c99a5b');
-    g.fillStyle = floor; g.fillRect(0, VB.FLOOR, VB.W, VB.H - VB.FLOOR);
-    g.strokeStyle = 'rgba(120,72,24,0.18)'; g.lineWidth = 1;
-    for (let y = VB.FLOOR + 12; y < VB.H; y += 14) { g.beginPath(); g.moveTo(0, y); g.lineTo(VB.W, y); g.stroke(); }
-    g.fillStyle = '#f97316'; g.globalAlpha = 0.35; g.fillRect(30, VB.FLOOR, VB.W - 60, 5); g.globalAlpha = 1;
-    g.fillStyle = '#ffffff';
-    [30, VB.W - 34, VB.NET_X - 152, VB.NET_X + 148].forEach((x) => g.fillRect(x, VB.FLOOR, 4, 6));
-    vb.bg = c;
-    return c;
-}
-
-function vbDraw(s, dt) {
-    const canvas = document.getElementById('game-canvas');
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    const scale = canvas.width / VB.W;
-    ctx.setTransform(scale, 0, 0, scale, 0, 0);
-    const shake = s.shake > 0 ? s.shake * 22 : 0;
-    ctx.save();
-    if (shake) ctx.translate(vbRand(-shake, shake), vbRand(-shake, shake));
-    ctx.drawImage(vbBackground(), 0, 0);
-    if (s.coop) vbDrawOrders(ctx, s);
-    if (s.coop) vbDrawMachine(ctx, s);
-    vbDrawNet(ctx);
-    const meId = vb.role === 'guest' ? `u:${vbMe()}` : `u:${vb.lobby?.host || vbMe()}`;
-    (s.players || []).forEach((p) => vbDrawPlayer(ctx, p, s, p.id === meId));
-    vbDrawBall(ctx, s.ball, s);
-    vbDrawPops(ctx, s);
-    ctx.restore();
-    vbDrawHud(ctx, s);
-}
-
-function vbDrawNet(ctx) {
-    const x = VB.NET_X;
-    ctx.fillStyle = '#cbd5e1';
-    ctx.fillRect(x - 3, VB.NET_TOP - 18, 6, VB.FLOOR - VB.NET_TOP + 18);
-    ctx.fillStyle = 'rgba(15,23,42,0.35)';
-    ctx.fillRect(x - VB.NET_HALF, VB.NET_TOP, VB.NET_HALF * 2, 110);
-    ctx.strokeStyle = 'rgba(255,255,255,0.55)';
-    ctx.lineWidth = 1;
-    for (let y = VB.NET_TOP + 10; y < VB.NET_TOP + 110; y += 10) { ctx.beginPath(); ctx.moveTo(x - VB.NET_HALF, y); ctx.lineTo(x + VB.NET_HALF, y); ctx.stroke(); }
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(x - VB.NET_HALF - 1, VB.NET_TOP - 4, VB.NET_HALF * 2 + 2, 7);
-    ctx.fillStyle = '#ef4444';
-    for (let i = 0; i < 4; i += 1) ctx.fillRect(x - 1.5, VB.NET_TOP - 60 + i * 14, 3, 7);
-    ctx.fillStyle = '#ffffff';
-    for (let i = 0; i < 4; i += 1) ctx.fillRect(x - 1.5, VB.NET_TOP - 53 + i * 14, 3, 7);
-}
-
-function vbDrawPlayer(ctx, p, s, isMe) {
-    const team = VB_TEAMS[p.side];
-    const air = Math.max(0, VB.GROUND_Y - p.y);
-    // shadow
-    ctx.fillStyle = 'rgba(0,0,0,0.22)';
-    ctx.beginPath(); ctx.ellipse(p.x, VB.FLOOR + 4, VB.P_R * (1 - air / 400), 6, 0, 0, Math.PI * 2); ctx.fill();
-    // legs
-    const swing = Math.sin(p.walk || 0) * 6;
-    ctx.strokeStyle = '#3b2a20'; ctx.lineWidth = 8; ctx.lineCap = 'round';
-    const legY = p.y + VB.P_R - 6;
-    const tuck = p.onGround === false || air > 4 ? 6 : 0;
-    ctx.beginPath(); ctx.moveTo(p.x - 9, legY); ctx.lineTo(p.x - 10 + swing, legY + VB.P_LEG + 4 - tuck); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(p.x + 9, legY); ctx.lineTo(p.x + 10 - swing, legY + VB.P_LEG + 4 - tuck); ctx.stroke();
-    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 9;
-    ctx.beginPath(); ctx.moveTo(p.x - 10 + swing - 3, legY + VB.P_LEG + 5 - tuck); ctx.lineTo(p.x - 10 + swing + 4, legY + VB.P_LEG + 5 - tuck); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(p.x + 10 - swing - 4, legY + VB.P_LEG + 5 - tuck); ctx.lineTo(p.x + 10 - swing + 3, legY + VB.P_LEG + 5 - tuck); ctx.stroke();
-    // arm (raised when swinging)
-    const face = p.face || vbDir(p.side);
-    if (p.swing > 0 || p.sw) {
-        ctx.strokeStyle = '#f2c9a0'; ctx.lineWidth = 9;
-        ctx.beginPath(); ctx.moveTo(p.x + face * 12, p.y - 8); ctx.lineTo(p.x + face * 30, p.y - 44); ctx.stroke();
-    }
-    // body
-    const body = ctx.createRadialGradient(p.x - 8, p.y - 10, 4, p.x, p.y, VB.P_R);
-    body.addColorStop(0, team.light); body.addColorStop(1, team.color);
-    ctx.fillStyle = body;
-    ctx.beginPath(); ctx.arc(p.x, p.y, VB.P_R, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = team.dark; ctx.lineWidth = 2; ctx.stroke();
-    // headband
-    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 4;
-    ctx.beginPath(); ctx.arc(p.x, p.y, VB.P_R - 3, Math.PI * 1.12, Math.PI * 1.88); ctx.stroke();
-    // face: eyes look at the ball
-    const b = s.ball;
-    const ang = Math.atan2(b.y - p.y, b.x - p.x);
-    [-1, 1].forEach((k) => {
-        const ex = p.x + face * 7 + k * 8;
-        const ey = p.y - 6;
-        ctx.fillStyle = '#ffffff';
-        ctx.beginPath(); ctx.ellipse(ex, ey, 5, 6, 0, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = '#1f2937';
-        ctx.beginPath(); ctx.arc(ex + Math.cos(ang) * 2.2, ey + Math.sin(ang) * 2.4, 2.6, 0, Math.PI * 2); ctx.fill();
-    });
-    ctx.fillStyle = 'rgba(255,255,255,0.92)'; ctx.font = '800 13px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText(String(p.num || ''), p.x, p.y + 12);
-    // name tag
-    const label = p.name || '';
-    ctx.font = '700 12px system-ui, sans-serif';
-    const w = Math.min(120, ctx.measureText(label).width + 14);
-    const ty = p.y - VB.P_R - 20;
-    ctx.fillStyle = 'rgba(15,23,42,0.72)';
-    ctx.beginPath(); ctx.roundRect(p.x - w / 2, ty - 10, w, 19, 9); ctx.fill();
-    ctx.strokeStyle = VB_TAG_COLORS[p.ctrl] || '#94a3b8'; ctx.lineWidth = 2; ctx.stroke();
-    ctx.fillStyle = '#ffffff';
-    ctx.fillText(label.length > 9 ? `${label.slice(0, 8)}…` : label, p.x, ty);
-    if (isMe) {
-        ctx.fillStyle = '#fde047';
-        ctx.beginPath(); ctx.moveTo(p.x - 6, ty - 18); ctx.lineTo(p.x + 6, ty - 18); ctx.lineTo(p.x, ty - 11); ctx.closePath(); ctx.fill();
-    }
-}
-
-function vbDrawBall(ctx, b, s) {
-    const R = VB.BALL_R;
-    const h = Math.max(0, VB.FLOOR - b.y);
-    ctx.fillStyle = `rgba(0,0,0,${0.25 - Math.min(0.17, h / 1600)})`;
-    ctx.beginPath(); ctx.ellipse(b.x, VB.FLOOR + 3, R * (1 - Math.min(0.55, h / 700)), 4, 0, 0, Math.PI * 2); ctx.fill();
-    const speed = Math.hypot(b.vx, b.vy);
-    if (speed > 620) {
-        ctx.strokeStyle = 'rgba(253,224,71,0.45)'; ctx.lineWidth = R * 1.2; ctx.lineCap = 'round';
-        ctx.beginPath(); ctx.moveTo(b.x, b.y); ctx.lineTo(b.x - b.vx * 0.05, b.y - b.vy * 0.05); ctx.stroke();
-    }
-    const art = vbBallPath();
-    ctx.save();
-    ctx.translate(b.x, b.y);
-    ctx.rotate(b.spin || 0);
-    ctx.scale(R, R);
-    art.panels.forEach(([path, color]) => { ctx.fillStyle = color; ctx.fill(path); });
-    ctx.lineWidth = 0.1; ctx.strokeStyle = '#1d3f7a';
-    art.panels.forEach(([path]) => ctx.stroke(path));
-    ctx.lineWidth = 0.075; ctx.stroke(art.seam);
-    ctx.beginPath(); ctx.arc(0, 0, 1, 0, Math.PI * 2); ctx.lineWidth = 0.12; ctx.stroke();
-    ctx.restore();
-    if (s.phase === 'serve' && !s.coop) {
-        ctx.fillStyle = 'rgba(255,255,255,0.85)'; ctx.font = '700 13px system-ui, sans-serif'; ctx.textAlign = 'center';
-        const server = (s.players || []).find((p) => p.id === s.serverId) || (s.serverIdx ? vbServer(s) : null);
-        if (server && server.ctrl !== 'cpu') ctx.fillText('按 扣 / 跳 發球', b.x, b.y - 30);
-    }
-}
-
-function vbDrawPops(ctx, s) {
-    (s.pops || []).forEach((p) => {
-        const age = s.t - p.t0;
-        if (age < 0 || age > 1.4) return;
-        if (p.kind === 'ring') {
-            ctx.strokeStyle = `rgba(255,255,255,${0.7 * (1 - age / 0.6)})`;
-            ctx.lineWidth = 3;
-            if (age < 0.6) { ctx.beginPath(); ctx.ellipse(p.x, p.y, 10 + age * 90, 4 + age * 14, 0, 0, Math.PI * 2); ctx.stroke(); }
-            return;
+        if (e.id > vb.lastEvent) {
+            vb.lastEvent = e.id;
+            vbSound(e.kind.startsWith('secret:') ? 'order' : e.kind);
+            if (typeof vbArtEvent === 'function') vbArtEvent(e);
+            if (e.kind.startsWith('secret:')) vbRemember(e.kind.slice(7));
         }
-        const a = 1 - Math.max(0, (age - 0.8) / 0.6);
-        ctx.globalAlpha = a;
-        ctx.font = `900 ${Math.round(20 * (p.scale || 1) * (age < 0.12 ? 0.6 + age * 3.4 : 1))}px system-ui, sans-serif`;
-        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(15,23,42,0.8)';
-        ctx.strokeText(p.text, p.x, p.y - age * 40);
-        ctx.fillStyle = p.color || '#fff';
-        ctx.fillText(p.text, p.x, p.y - age * 40);
-        ctx.globalAlpha = 1;
     });
 }
 
-function vbDrawMachine(ctx) {
-    const x = VB.W - 70;
-    ctx.fillStyle = '#475569';
-    ctx.beginPath(); ctx.roundRect(x - 34, 262, 68, 80, 12); ctx.fill();
-    ctx.fillStyle = '#334155'; ctx.fillRect(x - 6, 342, 12, VB.FLOOR - 342);
-    ctx.fillStyle = '#1e293b'; ctx.beginPath(); ctx.arc(x - 20, 252, 18, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#e2e8f0'; ctx.font = '700 12px system-ui, sans-serif'; ctx.textAlign = 'center';
-    ctx.fillText('發球機', x, 312);
-}
-
-function vbDrawOrders(ctx, s) {
-    (s.coop?.orders || []).forEach((o) => {
-        const kind = VB_ORDER_KINDS[o.kind];
-        const frac = vbClamp(o.ttl / o.max, 0, 1);
-        const urgent = frac < 0.3 && Math.sin(s.t * 14) > 0;
-        ctx.fillStyle = `${kind.color}${urgent ? '66' : '40'}`;
-        ctx.fillRect(o.x - o.w / 2, VB.FLOOR - 70, o.w, 70);
-        ctx.fillStyle = kind.color;
-        ctx.fillRect(o.x - o.w / 2, VB.FLOOR - 4, o.w, 8);
-        const cy = VB.FLOOR - 96;
-        ctx.fillStyle = 'rgba(15,23,42,0.78)';
-        ctx.beginPath(); ctx.arc(o.x, cy, 22, 0, Math.PI * 2); ctx.fill();
-        ctx.strokeStyle = kind.color; ctx.lineWidth = 4;
-        ctx.beginPath(); ctx.arc(o.x, cy, 22, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * frac); ctx.stroke();
-        ctx.font = '20px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        ctx.fillText(kind.icon, o.x, cy + 1);
-        ctx.font = '800 12px system-ui, sans-serif'; ctx.fillStyle = '#fff';
-        ctx.fillText(kind.label, o.x, cy + 34);
-    });
-}
-
-function vbDrawHud(ctx, s) {
-    ctx.textBaseline = 'middle';
-    if (s.coop) {
-        const c = s.coop;
-        ctx.fillStyle = 'rgba(15,23,42,0.72)';
-        ctx.beginPath(); ctx.roundRect(VB.W / 2 - 150, 10, 300, 48, 14); ctx.fill();
-        ctx.textAlign = 'center'; ctx.fillStyle = '#fde047'; ctx.font = '900 26px system-ui, sans-serif';
-        ctx.fillText(String(c.score), VB.W / 2, 34);
-        ctx.font = '700 15px system-ui, sans-serif'; ctx.fillStyle = c.time < 15 && Math.sin(s.t * 8) > 0 ? '#fca5a5' : '#fff';
-        const sec = Math.max(0, Math.ceil(c.time));
-        ctx.textAlign = 'left'; ctx.fillText(`⏱ ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`, VB.W / 2 - 136, 34);
-        ctx.textAlign = 'right'; ctx.fillStyle = '#fff';
-        ctx.fillText(c.streak >= 2 ? `🔥×${(1 + Math.min(c.streak, 4) * 0.25)}` : `完成 ${c.done}`, VB.W / 2 + 136, 34);
-    } else {
-        ctx.fillStyle = 'rgba(15,23,42,0.72)';
-        ctx.beginPath(); ctx.roundRect(VB.W / 2 - 130, 10, 260, 50, 14); ctx.fill();
-        [0, 1].forEach((side) => {
-            const x = VB.W / 2 + (side === 0 ? -62 : 62);
-            ctx.fillStyle = VB_TEAMS[side].light; ctx.font = '900 30px system-ui, sans-serif'; ctx.textAlign = 'center';
-            ctx.fillText(String(s.score?.[side] ?? 0), x, 34);
-            for (let i = 0; i < 3; i += 1) {
-                ctx.fillStyle = i < (s.touches?.[side] || 0) && s.lastTeam === side ? '#fde047' : 'rgba(255,255,255,0.25)';
-                ctx.beginPath(); ctx.arc(x - 12 + i * 12, 54, 3.5, 0, Math.PI * 2); ctx.fill();
-            }
-            if (s.servingTeam === side) { ctx.font = '13px system-ui'; ctx.fillText('🏐', x + (side === 0 ? -40 : 40), 34); }
-        });
-        ctx.fillStyle = '#94a3b8'; ctx.font = '700 13px system-ui, sans-serif'; ctx.textAlign = 'center';
-        ctx.fillText(`到 ${s.target}`, VB.W / 2, 34);
-    }
-    if (s.msg) {
-        const age = s.t - s.msg.t;
-        const big = s.msg.big;
-        const pop = age < 0.15 ? 0.6 + age / 0.15 * 0.4 : 1;
-        ctx.save();
-        ctx.translate(VB.W / 2, big ? 200 : 150);
-        ctx.scale(pop, pop);
-        ctx.font = `900 ${big ? 54 : 38}px system-ui, sans-serif`;
-        ctx.textAlign = 'center';
-        ctx.lineWidth = 8; ctx.strokeStyle = 'rgba(15,23,42,0.85)';
-        ctx.strokeText(s.msg.text, 0, 0);
-        ctx.fillStyle = s.msg.color || '#fff';
-        ctx.fillText(s.msg.text, 0, 0);
-        ctx.restore();
-        if (big && s.coop) {
-            ctx.font = '700 20px system-ui, sans-serif'; ctx.fillStyle = '#fff'; ctx.textAlign = 'center';
-            ctx.fillText(`得分 ${s.coop.score}・完成 ${s.coop.done} 張訂單`, VB.W / 2, 250);
-        }
-    }
-    if (vb.paused && vb.role !== 'guest') vbOverlayText(ctx, '暫停中');
-    if (vb.role === 'guest' && s.paused) vbOverlayText(ctx, '房主暫停了');
-}
-
-function vbOverlayText(ctx, text) {
-    ctx.fillStyle = 'rgba(15,23,42,0.45)';
-    ctx.fillRect(0, 0, VB.W, VB.H);
-    ctx.fillStyle = '#fff'; ctx.font = '900 40px system-ui, sans-serif'; ctx.textAlign = 'center';
-    ctx.fillText(text, VB.W / 2, VB.H / 2);
-}
+// Drawing lives in game_art.js.
 
 // --- sound ------------------------------------------------------------------------------
 
@@ -1225,9 +1589,11 @@ function vbSound(kind) {
 // --- keyboard & touch ---------------------------------------------------------------------
 
 const VB_KEYMAP = {
-    KeyA: ['kb1', 'l'], KeyD: ['kb1', 'r'], KeyW: ['kb1', 'j'], KeyS: ['kb1', 'h'],
-    ArrowLeft: ['kb2', 'l'], ArrowRight: ['kb2', 'r'], ArrowUp: ['kb2', 'j'], ArrowDown: ['kb2', 'h'],
+    KeyA: ['kb1', 'l'], KeyD: ['kb1', 'r'], KeyW: ['kb1', 'j'], KeyS: ['kb1', 'b'], Space: ['kb1', 'h'],
+    ArrowLeft: ['kb2', 'l'], ArrowRight: ['kb2', 'r'], ArrowUp: ['kb2', 'j'], ArrowDown: ['kb2', 'b'],
+    Enter: ['kb2', 'h'], NumpadEnter: ['kb2', 'h'], Numpad0: ['kb2', 'h'], Slash: ['kb2', 'h'],
 };
+const VB_COUNTER = { j: 'jc', h: 'hc', b: 'bc' };
 
 function vbGameVisible() {
     const section = document.getElementById('game');
@@ -1246,15 +1612,12 @@ function vbBindInput() {
         if (!map) return;
         event.preventDefault();
         const keys = vb.keys[map[0]];
-        if (down && !keys[map[1]]) {
-            if (map[1] === 'j') keys.jc += 1;
-            if (map[1] === 'h') keys.hc += 1;
-        }
+        if (down && !keys[map[1]] && VB_COUNTER[map[1]]) keys[VB_COUNTER[map[1]]] += 1;
         keys[map[1]] = down;
     };
     document.addEventListener('keydown', onKey(true));
     document.addEventListener('keyup', onKey(false));
-    window.addEventListener('blur', () => { Object.values(vb.keys).forEach((k) => { k.l = k.r = k.j = k.h = false; }); });
+    window.addEventListener('blur', () => { Object.values(vb.keys).forEach((k) => { k.l = k.r = k.j = k.h = k.b = false; }); });
     window.addEventListener('resize', vbResize);
     document.addEventListener('fullscreenchange', () => setTimeout(vbResize, 50));
     document.querySelectorAll('[data-vb-touch]').forEach((btn) => {
@@ -1262,11 +1625,11 @@ function vbBindInput() {
         const press = (down) => (event) => {
             event.preventDefault();
             const keys = vb.keys.touch;
-            if (down && !keys[key]) {
-                if (key === 'j') keys.jc += 1;
-                if (key === 'h') keys.hc += 1;
-            }
-            keys[key] = down;
+            const parts = key === 'sp' ? ['j', 'h'] : [key]; // 大招 button = 扣+跳 at once
+            parts.forEach((k) => {
+                if (down && !keys[k] && VB_COUNTER[k]) keys[VB_COUNTER[k]] += 1;
+                keys[k] = down;
+            });
             btn.classList.toggle('is-down', down);
         };
         btn.addEventListener('pointerdown', press(true));
@@ -1348,10 +1711,12 @@ function vbSnapshot(s) {
     return {
         mode: s.mode, target: s.target, t: r(s.t), phase: s.phase, phaseT: r(s.phaseT), paused: vb.paused,
         score: s.score, touches: s.touches, lastTeam: s.lastTeam, servingTeam: s.servingTeam, shake: r(s.shake),
-        serverId: vbServer(s)?.id || null,
+        serverId: vbServer(s)?.id || null, energy: s.energy, fx: s.fx, flash: s.flash, winner: s.winner,
+        scoreAt: s.scoreAt, coopAt: s.coopAt,
         ball: { x: r(s.ball.x), y: r(s.ball.y), vx: r(s.ball.vx), vy: r(s.ball.vy), spin: r(s.ball.spin) },
         players: s.players.map((p) => ({ id: p.id, side: p.side, ctrl: p.ctrl, user: p.user, name: p.name, num: p.num,
-            x: r(p.x), y: r(p.y), vx: r(p.vx), vy: r(p.vy), onGround: p.onGround, face: p.face, sw: p.swing > 0, walk: r(p.walk) })),
+            x: r(p.x), y: r(p.y), vx: r(p.vx), vy: r(p.vy), onGround: p.onGround, face: p.face, sw: p.swing > 0, walk: r(p.walk),
+            dive: r(p.dive), rest: r(p.rest), diveDir: p.diveDir, rcv: p.recv > 0, armed: p.armed, wl: p.wall, style: p.style })),
         pops: s.pops.map((p) => ({ ...p, x: r(p.x), y: r(p.y), t0: r(p.t0) })),
         events: s.events,
         msg: s.msg,

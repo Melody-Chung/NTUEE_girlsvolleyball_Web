@@ -849,11 +849,12 @@ class SmokeTest(unittest.TestCase):
         self.assertEqual(guest.post(f"/api/game/rooms/{room}/join", headers=csrf(guest)).json["members"], ["gamer1"])
         self.assertEqual(guest.get("/api/game/invites").json, [])
 
-        r = guest.post(f"/api/game/rooms/{room}/sync", json={"input": {"l": True, "jc": 3, "bad": 1}}, headers=csrf(guest))
+        r = guest.post(f"/api/game/rooms/{room}/sync", json={"input": {"l": True, "jc": 3, "bc": 2, "bad": 1}}, headers=csrf(guest))
         self.assertEqual(r.status_code, 200)
         r = host.post(f"/api/game/rooms/{room}/sync", json={"status": "playing", "lobby": {"mode": "versus"},
                                                              "state": {"ball": [1, 2]}}, headers=csrf(host))
         self.assertEqual(r.json["inputs"]["gamer1"]["jc"], 3)
+        self.assertEqual(r.json["inputs"]["gamer1"]["bc"], 2)
         self.assertNotIn("bad", r.json["inputs"]["gamer1"])
         r = guest.post(f"/api/game/rooms/{room}/sync", json={"input": {}}, headers=csrf(guest)).json
         self.assertEqual((r["status"], r["state"], r["lobby"]["mode"]), ("playing", {"ball": [1, 2]}, "versus"))
@@ -864,6 +865,19 @@ class SmokeTest(unittest.TestCase):
         r = guest.post(f"/api/game/rooms/{room}/sync", json={"input": {}}, headers=csrf(guest))
         self.assertEqual(r.status_code, 404)
         self.assertTrue(r.json["closed"])
+
+        # leaderboard: each person's best solo game, highest first
+        post = lambda c, body: c.post("/api/game/scores", json=body, headers=csrf(c))  # noqa: E731
+        self.assertEqual(post(host, {"mode": "coop", "level": "normal", "score": 500, "orders": 4}).status_code, 200)
+        post(host, {"mode": "coop", "level": "hard", "score": 900, "orders": 7, "stars": 2})
+        board = post(guest, {"mode": "coop", "level": "easy", "score": 10**9}).json  # capped
+        self.assertEqual([e["username"] for e in board["entries"]][:2], ["gamer1", "cap"])
+        self.assertEqual(board["entries"][0]["score"], 50_000)
+        mine = host.get("/api/game/leaderboard?mode=coop").json["me"]
+        self.assertEqual((mine["score"], mine["level"], mine["detail"]["stars"]), (900, "hard", 2))
+        self.assertEqual(post(host, {"mode": "bowling", "level": "easy", "score": 1}).status_code, 400)
+        self.assertEqual(post(host, {"mode": "versus", "level": "easy", "score": True}).status_code, 400)
+        self.assertEqual(host.get("/api/game/leaderboard?mode=versus").json["entries"], [])
 
 if __name__ == "__main__":
     unittest.main()

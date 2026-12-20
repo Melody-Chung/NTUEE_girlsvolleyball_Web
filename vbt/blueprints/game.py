@@ -3,16 +3,22 @@
 The host's browser runs the game; the server only relays: the host posts the game state and
 reads everyone's buttons, the others post their buttons and read the state (about 15 times a
 second while playing). Rooms live in memory - the site runs as one gunicorn process - and go
-away when the host stops syncing."""
+away when the host stops syncing.
+
+The leaderboard keeps solo games (one person against the computer): 合作挑戰 by score, 對戰電腦 by
+精彩分 of a match. Scores come from the player's browser, so they are capped, not proven."""
 from __future__ import annotations
 
+import json
 import secrets
 import threading
 import time
+from datetime import datetime
 
 from flask import Blueprint, jsonify, request
 
-from ..security import current_username, login_required
+from .. import db
+from ..security import current_username, login_required, rate_limited
 from .members import _team_users
 
 bp = Blueprint("game", __name__)
@@ -22,7 +28,12 @@ MEMBER_TTL = 12        # a player silent this long has left
 INVITE_TTL = 120       # an invitation shows for this long
 MAX_MEMBERS = 5        # besides the host
 MAX_STATE_BYTES = 24_000
-INPUT_KEYS = {"l", "r", "j", "h", "jc", "hc"}
+INPUT_KEYS = {"l", "r", "j", "h", "b", "jc", "hc", "bc"}  # move, jump, 扣, 接 + press counters
+
+SCORE_MODES = {"coop", "versus"}
+SCORE_LEVELS = {"easy", "normal", "hard"}
+SCORE_CAP = 50_000
+BOARD_SIZE = 10
 
 _rooms: dict[str, dict] = {}
 _lock = threading.Lock()
@@ -53,7 +64,7 @@ def _clean_input(raw) -> dict:
     out = {}
     for key in INPUT_KEYS:
         value = raw.get(key)
-        if key in ("jc", "hc"):
+        if key in ("jc", "hc", "bc"):
             out[key] = int(value) if isinstance(value, (int, float)) and 0 <= value < 10**9 else 0
         else:
             out[key] = bool(value)
@@ -183,3 +194,56 @@ def sync(room_id):
         member["seen"] = now
         member["input"] = _clean_input(data.get("input"))
         return jsonify({**_public(room, now), "state": room["state"], "seq": room["seq"]})
+
+
+# --- leaderboard ---------------------------------------------------------------------------
+
+@bp.route("/api/game/scores", methods=["POST"])
+@login_required
+def submit_score():
+    me = current_username()
+    data = request.json or {}
+    mode, level, score = data.get("mode"), data.get("level"), data.get("score")
+    if mode not in SCORE_MODES or level not in SCORE_LEVELS or not isinstance(score, (int, float)) or isinstance(score, bool):
+        return jsonify({"error": "分數格式不對。"}), 400
+    if rate_limited(f"game-score:{me}", 30, 3600):
+        return jsonify({"error": "太多次了，等一下再來。"}), 429
+    score = max(0, min(SCORE_CAP, int(score)))
+    detail = {"won": bool(data.get("won"))}
+    for key in ("points", "orders", "stars"):
+        value = data.get(key)
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            detail[key] = max(0, min(999, int(value)))
+        elif key == "points" and isinstance(value, str) and len(value) <= 9:
+            detail[key] = value
+    db.insert("game_scores", {"username": me, "mode": mode, "level": level, "score": score,
+                              "detail": json.dumps(detail, ensure_ascii=False),
+                              "created_at": datetime.now().isoformat(timespec="seconds")})
+    return jsonify(_board(mode, me))
+
+
+@bp.route("/api/game/leaderboard", methods=["GET"])
+@login_required
+def leaderboard():
+    mode = request.args.get("mode") or "coop"
+    if mode not in SCORE_MODES:
+        return jsonify({"error": "沒有這種排行榜。"}), 400
+    return jsonify(_board(mode, current_username()))
+
+
+def _board(mode: str, me: str) -> dict:
+    """Everyone's best game in this mode, highest first; ``me`` = the viewer's best and rank."""
+    team = {u["username"] for u in _team_users()}
+    best: dict[str, dict] = {}
+    for row in db.select("game_scores", "*", [("eq", "mode", mode)]):
+        if row["username"] not in team:
+            continue
+        held = best.get(row["username"])
+        if not held or row["score"] > held["score"]:
+            best[row["username"]] = row
+    ranked = sorted(best.values(), key=lambda r: (-r["score"], r["created_at"] or ""))
+    entries = [{"rank": i + 1, "username": r["username"], "score": r["score"], "level": r["level"],
+                "detail": json.loads(r["detail"] or "{}"), "at": (r["created_at"] or "")[:10]}
+               for i, r in enumerate(ranked)]
+    mine = next((e for e in entries if e["username"] == me), None)
+    return {"mode": mode, "entries": entries[:BOARD_SIZE], "me": mine}

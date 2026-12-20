@@ -235,6 +235,16 @@ CREATE TABLE IF NOT EXISTS presence (
     seen_at REAL NOT NULL,
     active_at REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS game_scores (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT NOT NULL,
+    mode TEXT NOT NULL,
+    level TEXT NOT NULL,
+    score INTEGER NOT NULL,
+    detail TEXT,
+    created_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_game_scores_mode ON game_scores(mode, score);
 """
 
 # Columns added after the first schema version: (table, column, ddl)
