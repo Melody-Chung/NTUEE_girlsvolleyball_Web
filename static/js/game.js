@@ -1027,18 +1027,34 @@ function vbAttack(s, p, { superOn, quickTarget, n }) {
     s.chain = { side: -1, n: 0 };
     // where it goes: hold toward the other side = deep, hold back = sharp at the net, nothing = the open spot
     const forward = human ? p.aim * dir : 0;
+    const risky = forward > 0 && !big && s.fx !== 'perfect' && s.fx !== 'quick'; // only an ordinary spike aimed deep can go long
     if (tx === null) {
-        if (forward > 0) tx = VB.NET_X + dir * vbRand(340, 465); // deep: hits the corner… or goes long
+        if (forward > 0) tx = VB.NET_X + dir * vbRand(330, 455); // deep: hits the corner… or goes long
         else if (forward < 0) tx = VB.NET_X + dir * vbRand(85, 150);
         else tx = vbSpikeTarget(s, side);
     }
+    const lo = side === 0 ? VB.NET_X + 60 : VB.COURT_L + 22;
+    const hi = side === 0 ? VB.COURT_R - 22 : VB.NET_X - 60;
+    if (!risky) tx = vbClamp(tx, lo, hi);
     const G = VB.G * (s.ballG || 1);
-    const t = Math.max(0.05, Math.abs(tx - b.x) / speed);
-    let vy = (VB.FLOOR - VB.BALL_R - b.y - 0.5 * G * t * t) / t;
-    const tn = Math.max(0.01, Math.abs(VB.NET_X + dir * (VB.NET_HALF + VB.BALL_R + 2) - b.x) / speed);
+    const land = VB.FLOOR - VB.BALL_R;
     const clear = VB.NET_TOP - VB.BALL_R - 6;
-    if (b.y + vy * tn + 0.5 * G * tn * tn > clear) vy = (clear - b.y - 0.5 * G * tn * tn) / tn;
-    b.vx = dir * speed;
+    const netEdge = VB.NET_X + dir * (VB.NET_HALF + VB.BALL_R + 2);
+    let hs = speed; // horizontal speed
+    let vy = 0;
+    for (let k = 0; k < 5; k += 1) {
+        const t = Math.max(0.05, Math.abs(tx - b.x) / hs);
+        vy = (land - b.y - 0.5 * G * t * t) / t;
+        const tn = Math.max(0.01, Math.abs(netEdge - b.x) / hs);
+        if (b.y + vy * tn + 0.5 * G * tn * tn <= clear) break; // straight down onto the target clears the net
+        vy = (clear - b.y - 0.5 * G * tn * tn) / tn; // lift it over the net…
+        if (risky) break;
+        const T = (-vy + Math.sqrt(vy * vy + 2 * G * Math.max(0, land - b.y))) / G;
+        const lx = b.x + dir * hs * T;
+        if (lx >= lo && lx <= hi) break;
+        hs = Math.max(380, Math.abs(tx - b.x) / T); // …and ease off so it still comes down on the target
+    }
+    b.vx = dir * hs;
     b.vy = vy;
     p.swing = 0;
     p.tip = false;
