@@ -1,5 +1,6 @@
 """隊員: the team roster with everyone's profile (頭貼, 暱稱, 系級, 位置…) and a Discord-like
-online status. Everyone edits their own profile; the roster is for logged-in members only.
+online status. Everyone edits their own profile, except 職位 (隊長、器材…), which only a captain
+sets; the roster is for logged-in members only.
 
 Online status comes from a heartbeat the page sends about once a minute: seen recently and
 used in the last few minutes = 上線, seen but idle = 閒置, otherwise 離線. Someone who hides
@@ -13,14 +14,15 @@ from flask import Blueprint, jsonify, request
 
 from .. import db
 from ..images import ImageRejected
-from ..security import audit, current_username, login_required, rate_limited
+from ..security import audit, captain_required, current_username, login_required, rate_limited
 from .media import AVATARS_BUCKET, delete_photo_files, photo_urls, save_clean_image
 from .members import _member_type, _now, _team_users
 
 bp = Blueprint("team", __name__)
 
 POSITIONS = ["S", "OH", "MB", "OP", "BK", "L"]  # 舉球 大砲 攔中 對角 背 自由 (as on the lineup board)
-LIMITS = {"nickname": 20, "motto": 60, "intro": 600, "dept_year": 20, "title": 20}
+LIMITS = {"nickname": 20, "motto": 60, "intro": 600, "dept_year": 20}  # what people edit themselves
+TITLE_LIMIT = 20
 ONLINE_SECONDS = 150   # heartbeat about every 60 s; background tabs may be slower
 IDLE_SECONDS = 5 * 60  # no mouse / keys / touch for this long = 閒置
 
@@ -88,7 +90,7 @@ def update_profile():
         if key in data:
             text = str(data.get(key) or "").strip()
             if len(text) > limit:
-                return jsonify({"error": f"{ {'nickname': '暱稱', 'motto': '勵志短句', 'intro': '自我介紹', 'dept_year': '系級', 'title': '職位'}[key] }最多 {limit} 個字。"}), 400
+                return jsonify({"error": f"{ {'nickname': '暱稱', 'motto': '勵志短句', 'intro': '自我介紹', 'dept_year': '系級'}[key] }最多 {limit} 個字。"}), 400
             values[key] = text
     if "positions" in data:
         picked = data.get("positions") or []
@@ -109,6 +111,22 @@ def update_profile():
             db.insert("member_profiles", {"username": me, **values})
     audit("profile_update", me)
     return _me()
+
+
+@bp.route("/api/team/<username>/title", methods=["PUT"])
+@captain_required
+def set_title(username):
+    if not db.select_one("users", "username", [("eq", "username", username)]):
+        return jsonify({"error": "找不到這個隊員。"}), 404
+    title = str((request.json or {}).get("title") or "").strip()
+    if len(title) > TITLE_LIMIT:
+        return jsonify({"error": f"職位最多 {TITLE_LIMIT} 個字。"}), 400
+    if db.select_one("member_profiles", "username", [("eq", "username", username)]):
+        db.update("member_profiles", {"title": title, "updated_at": _now()}, [("eq", "username", username)])
+    else:
+        db.insert("member_profiles", {"username": username, "title": title, "updated_at": _now()})
+    audit("member_title", f"{username}: {title or '(none)'}")
+    return jsonify({"username": username, "title": title})
 
 
 def _me():

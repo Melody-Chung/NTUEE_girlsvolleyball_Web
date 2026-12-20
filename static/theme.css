@@ -1667,3 +1667,9 @@ button.sidebar-brand { border-bottom: 0; border-radius: 11px; padding: 10px 10px
 .game-invite__text { flex: 1; min-width: 160px; color: var(--ink); font-size: 0.92rem; line-height: 1.45; }
 .game-invite__actions { display: flex; gap: 8px; margin-left: auto; }
 @keyframes vb-invite-in { from { transform: translateY(14px); opacity: 0; } to { transform: none; opacity: 1; } }
+
+/* 職位: read-only on 個人資料, set by a captain in the member dialog */
+.pf-readonly { min-height: var(--control-h, 40px); display: flex; align-items: center; }
+.tm-dialog__title { display: flex; align-items: flex-end; gap: 8px; padding: 10px 12px; border-radius: 12px; background: var(--surface-2); }
+.tm-dialog__title label { flex: 1; display: grid; gap: 4px; font-size: 0.8rem; font-weight: 600; color: var(--ink-2); }
+.tm-dialog__title input { height: 36px; padding: 0 10px; border-radius: 9px; border: 1px solid var(--line-strong); background: var(--input-bg); color: var(--ink); font: inherit; }

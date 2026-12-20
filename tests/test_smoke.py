@@ -782,6 +782,8 @@ class SmokeTest(unittest.TestCase):
                   headers=csrf())
         self.assertEqual(r.status_code, 200)
         self.assertEqual((r.json["nickname"], r.json["positions"], r.json["member_type"]), ("小芳", ["OH", "L"], "retired"))
+        self.assertEqual(r.json["title"], "")  # 職位 is the captain's to set
+        self.assertEqual(c.put("/api/team/prof1/title", json={"title": "隊長"}, headers=csrf()).status_code, 403)
         self.assertEqual(c.put("/api/profile", json={"positions": ["XX"]}, headers=csrf()).status_code, 400)
         self.assertEqual(c.put("/api/profile", json={"motto": "長" * 61}, headers=csrf()).status_code, 400)
         buf = io.BytesIO()
@@ -799,6 +801,9 @@ class SmokeTest(unittest.TestCase):
         self.assertEqual(c.get(avatar).status_code, 404)  # team only
 
         login("cap", "Captain123")
+        self.assertEqual(c.put("/api/team/prof1/title", json={"title": "器材"}, headers=csrf()).json["title"], "器材")
+        self.assertEqual(c.put("/api/team/nobody/title", json={"title": "x"}, headers=csrf()).status_code, 404)
+        self.assertEqual(c.put("/api/team/prof1/title", json={"title": "長" * 21}, headers=csrf()).status_code, 400)
         team = {m["username"]: m for m in c.get("/api/team").json["members"]}
         self.assertEqual((team["prof1"]["nickname"], team["prof1"]["title"]), ("小芳", "器材"))
         self.assertNotIn("show_presence", team["prof1"])
