@@ -27,7 +27,7 @@ const VB_LEVELS = {
     // how often the computer tries those; hit: how close the ball is when it swings (closer = better timed)
     easy: { label: '簡單', react: 0.26, noise: 22, speed: 0.8, attack: 0.45, dig: 0.3, shank: 0.12, block: 0.12, dive: 0.2, quick: 0, super: 0.4, hit: [70, 210], assist: 0.9, take: 0.85, judge: 0.5, jumpServe: 0, tip: 0 },
     normal: { label: '普通', react: 0.15, noise: 12, speed: 0.92, attack: 0.78, dig: 0.5, shank: 0.06, block: 0.35, dive: 0.45, quick: 0.2, super: 0.6, hit: [60, 150], assist: 0.8, take: 1, judge: 0.8, jumpServe: 0.3, tip: 0.05 },
-    hard: { label: '困難', react: 0.08, noise: 5, speed: 1.04, attack: 0.95, dig: 0.55, shank: 0.03, block: 0.6, dive: 0.7, quick: 0.4, super: 1, hit: [52, 112], assist: 0.4, take: 1.1, judge: 0.95, jumpServe: 0.6, tip: 0.07 },
+    hard: { label: '困難', react: 0.1, noise: 7, speed: 1, attack: 0.88, dig: 0.45, shank: 0.04, block: 0.45, dive: 0.6, quick: 0.3, super: 0.75, hit: [56, 135], assist: 0.55, take: 1, judge: 0.9, jumpServe: 0.45, tip: 0.06 },
 };
 const VB_ORDER_KINDS = {
     any: { label: '任意', icon: '🏐', base: 60, color: '#22c55e' },
@@ -234,15 +234,15 @@ function vbRenderLobby() {
                     ${vb.role ? `<button type="button" class="vbx-ghost vbx-ghost--danger" onclick="vbLeaveRoom()">${guest ? '離開房間' : '關閉房間'}</button>` : ''}
                     ${vb.role === 'host' ? '<p class="vbx-note">玩的時候這個分頁要開著：遊戲在你的瀏覽器上跑。</p>' : ''}
                 </section>
-                <section class="vbx-panel">
-                    <h4 class="vbx-h"><span>排行榜</span><small>一個人玩的最佳紀錄</small></h4>
+                <section class="vbx-panel vbx-panel--wide">
+                    <h4 class="vbx-h"><span>排行榜</span><small>一個人玩的最佳紀錄・每個難度前 5 名</small></h4>
                     <div class="vbx-tabs" role="tablist">
                         <button type="button" role="tab" class="${vb.boardMode !== 'versus' ? 'is-on' : ''}" onclick="vbLoadBoard('coop')">合作挑戰</button>
                         <button type="button" role="tab" class="${vb.boardMode === 'versus' ? 'is-on' : ''}" onclick="vbLoadBoard('versus')">對戰電腦</button>
                     </div>
                     <div id="vbx-board"><p class="vbx-note">載入中…</p></div>
                 </section>
-                <section class="vbx-panel">
+                <section class="vbx-panel vbx-panel--wide">
                     <h4 class="vbx-h"><span>招式表</span><small>隱藏招式 ${found.size} / ${VB_SECRETS.length}</small></h4>
                     <ul class="vbx-moves">
                         ${moves.map(([name, keys, text]) => `<li><b>${name}</b><span class="vbx-moves__keys">${keys}</span><p>${text}</p></li>`).join('')}
@@ -311,24 +311,30 @@ function vbRenderBoard(board) {
     const box = document.getElementById('vbx-board');
     if (!box || board.mode !== (vb.boardMode || 'coop')) return;
     const medal = (rank) => (rank <= 3 ? ['🥇', '🥈', '🥉'][rank - 1] : `<span class="vbx-rank">${rank}</span>`);
-    const level = (k) => `<span class="vbx-lv vbx-lv--${k}">${VB_LEVELS[k]?.label || k}</span>`;
     const extra = (e) => (board.mode === 'coop'
         ? `${'★'.repeat(e.detail?.stars || 0)}${'☆'.repeat(3 - (e.detail?.stars || 0))}`
         : `${e.detail?.won ? '勝' : '敗'} ${escapeHtml(String(e.detail?.points || ''))}`);
     const me = vbMe();
-    box.innerHTML = board.entries.length ? `
-        <ol class="vbx-board">
-            ${board.entries.map((e) => `
-                <li class="${e.username === me ? 'is-me' : ''}">
-                    <span class="vbx-board__rank">${medal(e.rank)}</span>
-                    ${userAvatar(e.username)}
-                    <span class="vbx-board__name">${escapeHtml(vbName(e.username))}<small>${level(e.level)} ${extra(e)}</small></span>
-                    <span class="vbx-board__score">${e.score}</span>
-                </li>`).join('')}
-        </ol>
-        ${board.me && board.me.rank > board.entries.length ? `<p class="vbx-note">你的最佳：第 ${board.me.rank} 名・${board.me.score}</p>` : ''}
-        <p class="vbx-note">${board.mode === 'coop' ? '合作挑戰的分數。' : '對戰電腦：比賽中的精彩分，贏球再加 100／250／500（簡單／普通／困難）。'}</p>`
-        : `<p class="vbx-empty">還沒有人上榜，${board.mode === 'coop' ? '一個人玩合作挑戰' : '一個人打贏電腦'}就能當第一名！</p>`;
+    const column = (level) => {
+        const { entries = [], me: mine = null } = board.levels?.[level] || {};
+        return `
+            <div class="vbx-board__col">
+                <h5 class="vbx-board__level"><span class="vbx-lv vbx-lv--${level}">${VB_LEVELS[level].label}</span><small>前 5 名</small></h5>
+                ${entries.length ? `<ol class="vbx-board">
+                    ${entries.map((e) => `
+                        <li class="${e.username === me ? 'is-me' : ''}">
+                            <span class="vbx-board__rank">${medal(e.rank)}</span>
+                            ${userAvatar(e.username)}
+                            <span class="vbx-board__name">${escapeHtml(vbName(e.username))}<small>${extra(e)}</small></span>
+                            <span class="vbx-board__score">${e.score}</span>
+                        </li>`).join('')}
+                </ol>` : '<p class="vbx-empty">還沒有紀錄</p>'}
+                ${mine && mine.rank > entries.length ? `<p class="vbx-note">你：第 ${mine.rank} 名・${mine.score}</p>` : ''}
+            </div>`;
+    };
+    box.innerHTML = `
+        <div class="vbx-board__cols">${['easy', 'normal', 'hard'].map(column).join('')}</div>
+        <p class="vbx-note">${board.mode === 'coop' ? '一個人玩合作挑戰的分數，選的電腦強度就是分到哪一欄。' : '對戰電腦：比賽中的精彩分，贏球再加 100／250／500（簡單／普通／困難）。'}</p>`;
 }
 
 // A solo game ended: send it to the leaderboard.
@@ -348,7 +354,7 @@ async function vbSubmitScore(s) {
         const board = await apiJson('/api/game/scores', { method: 'POST', body });
         const rank = board.me?.rank;
         const best = board.me?.score === body.score;
-        vb.boardNote = rank ? `${best ? '新的個人紀錄！' : ''}排行榜第 ${rank} 名（${body.score} 分）` : '';
+        vb.boardNote = rank ? `${best ? '新的個人紀錄！' : ''}${VB_LEVELS[body.level].label}排行第 ${rank} 名（${body.score} 分）` : '';
         vb.boardMode = body.mode;
     } catch (error) {
         vb.boardNote = '';

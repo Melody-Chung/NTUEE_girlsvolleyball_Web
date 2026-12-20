@@ -872,13 +872,17 @@ class SmokeTest(unittest.TestCase):
         self.assertEqual(post(host, {"mode": "coop", "level": "normal", "score": 500, "orders": 4}).status_code, 200)
         post(host, {"mode": "coop", "level": "hard", "score": 900, "orders": 7, "stars": 2})
         board = post(guest, {"mode": "coop", "level": "easy", "score": 10**9}).json  # capped
-        self.assertEqual([e["username"] for e in board["entries"]][:2], ["gamer1", "cap"])
-        self.assertEqual(board["entries"][0]["score"], 50_000)
-        mine = host.get("/api/game/leaderboard?mode=coop").json["me"]
-        self.assertEqual((mine["score"], mine["level"], mine["detail"]["stars"]), (900, "hard", 2))
+        self.assertEqual(board["me"]["score"], 50_000)
+        self.assertEqual(board["levels"]["easy"]["entries"][0]["username"], "gamer1")
+        self.assertEqual([e["username"] for e in board["levels"]["hard"]["entries"]], ["cap"])  # each level has its own top 5
+        levels = host.get("/api/game/leaderboard?mode=coop").json["levels"]
+        mine = levels["hard"]["me"]
+        self.assertEqual((mine["score"], mine["rank"], mine["detail"]["stars"]), (900, 1, 2))
+        self.assertEqual(levels["normal"]["me"]["score"], 500)
+        self.assertIsNone(levels["easy"]["me"])
         self.assertEqual(post(host, {"mode": "bowling", "level": "easy", "score": 1}).status_code, 400)
         self.assertEqual(post(host, {"mode": "versus", "level": "easy", "score": True}).status_code, 400)
-        self.assertEqual(host.get("/api/game/leaderboard?mode=versus").json["entries"], [])
+        self.assertEqual(host.get("/api/game/leaderboard?mode=versus").json["levels"]["hard"]["entries"], [])
 
 if __name__ == "__main__":
     unittest.main()
