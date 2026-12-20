@@ -180,7 +180,8 @@ def team_members():
     if config.BOOTSTRAP_ADMIN_USERNAME:
         filters.append(("neq", "username", config.BOOTSTRAP_ADMIN_USERNAME))
     rows = db.select("users", "id, username, role, member_type, last_login_at", filters, order_by="username")
-    return jsonify(rows)
+    titles = {r["username"]: r.get("title") or "" for r in db.select("member_profiles", "username, title")}
+    return jsonify([dict(r, title=titles.get(r["username"], "")) for r in rows])
 
 
 def _would_remove_last_captain(user_id) -> bool:

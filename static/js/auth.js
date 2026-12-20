@@ -252,10 +252,13 @@ async function loadTeamMembers() {
             html += `
                 <li class="member-row">
                     <div class="member-row__who">
-                        <span class="member-avatar ${user.role === 'captain' ? 'is-captain' : ''}">${escapeHtml(user.username.charAt(0).toUpperCase())}</span>
-                        <div><strong>${escapeHtml(user.username)}${isSelf ? '（你）' : ''}</strong><small>${user.last_login_at ? `最近登入 ${escapeHtml(String(user.last_login_at).slice(0, 10))}` : '尚未登入過'}</small></div>
+                        ${typeof userAvatar === 'function' ? userAvatar(user.username) : `<span class="member-avatar">${escapeHtml(user.username.charAt(0).toUpperCase())}</span>`}
+                        <div><strong>${escapeHtml(typeof displayName === 'function' ? displayName(user.username) : user.username)}${isSelf ? '（你）' : ''}</strong><small>${user.last_login_at ? `最近登入 ${escapeHtml(String(user.last_login_at).slice(0, 10))}` : '尚未登入過'}</small></div>
                     </div>
                     <div class="member-row__actions">
+                        <input class="member-row__title" value="${escapeHtml(user.title || '')}" maxlength="20" list="member-titles" placeholder="職位"
+                            aria-label="職位" data-was="${escapeHtml(user.title || '')}" onchange="changeMemberTitle('${escapeHtml(user.username)}', this)"
+                            onkeydown="if (event.key === 'Enter') this.blur()">
                         <select onchange="changeMemberType(${Number(user.id)}, this.value)" aria-label="隊員身分">
                             <option value="active" ${user.member_type !== 'retired' ? 'selected' : ''}>現役</option>
                             <option value="retired" ${user.member_type === 'retired' ? 'selected' : ''}>退休</option>
@@ -270,10 +273,30 @@ async function loadTeamMembers() {
             `;
         });
         html += '</ul>';
+        html += `<datalist id="member-titles">${(typeof TEAM_TITLES !== 'undefined' ? TEAM_TITLES : []).map((t) => `<option value="${t}"></option>`).join('')}</datalist>`;
+        html += '<p class="member-list__hint">職位（隊長、器材…）只有隊長能在這裡改，大家會在隊員頁和自己的個人資料看到。</p>';
         container.innerHTML = html;
         
     } catch (error) {
         container.innerHTML = '<p style="text-align:center; color:var(--danger-color);">名單載入失敗。</p>';
+    }
+}
+
+async function changeMemberTitle(username, input) {
+    const title = input.value.trim();
+    if (title === input.dataset.was) return;
+    try {
+        const res = await apiJson(`/api/team/${encodeURIComponent(username)}/title`, { method: 'PUT', body: { title } });
+        input.value = res.title;
+        input.dataset.was = res.title;
+        if (typeof teamState !== 'undefined' && teamState.byName[username]) {
+            teamState.byName[username].title = res.title;
+            teamState.members = teamState.members.map((m) => (m.username === username ? { ...m, title: res.title } : m));
+        }
+        showToast(res.title ? `職位已改成「${res.title}」` : '已清掉職位', 'success');
+    } catch (error) {
+        input.value = input.dataset.was;
+        showToast(error.message || '更新失敗。', 'error');
     }
 }
 

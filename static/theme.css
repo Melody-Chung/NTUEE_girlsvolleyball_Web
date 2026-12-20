@@ -603,10 +603,16 @@ html[data-theme-mode="dark"] .scoreboard { background: radial-gradient(120% 140%
 }
 .member-row__actions button { min-width: 4.2em; padding: 0 14px !important; display: inline-flex; align-items: center; justify-content: center; }
 .member-row__actions button:disabled { opacity: 0.45; cursor: not-allowed; }
+.member-row__actions .member-row__title {
+    box-sizing: border-box; width: 8em; height: 36px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 10px;
+    background: var(--input-bg); color: var(--ink); font: inherit; font-size: 0.86rem; font-weight: 600;
+}
+.member-row__title::placeholder { font-weight: 500; color: var(--text-muted); }
+.member-list__hint { margin: 10px 2px 0; font-size: 0.8rem; color: var(--text-muted); }
 @media (max-width: 640px) {
     .member-row { grid-template-columns: 1fr; }
-    .member-row__actions { justify-content: stretch; }
-    .member-row__actions select, .member-row__actions button { flex: 1 1 0; width: auto; }
+    .member-row__actions { justify-content: stretch; display: grid !important; grid-template-columns: 1fr 1fr; }
+    .member-row__actions select, .member-row__actions button, .member-row__actions .member-row__title { width: 100%; }
 }
 
 /* --- merged pages: fold section + sub headings -------------------------------------------------- */

@@ -228,36 +228,12 @@ function openMemberDialog(username) {
                 </div>
             </div>
             <div class="tm-card__badges">${memberBadges(m)}${m.member_type !== 'retired' ? '<span class="tm-badge">現役</span>' : ''}</div>
-            ${isCaptainRole(currentRole()) ? `
-                <form class="tm-dialog__title" onsubmit="saveMemberTitle(event, '${escapeHtml(username)}')">
-                    <label><span>設定職位 <small>只有隊長看得到這格，大家看到的是名字下面的標籤</small></span>
-                        <input name="title" maxlength="20" list="tm-titles" value="${escapeHtml(m.title || '')}" placeholder="例如 隊長、器材；沒有就空著"></label>
-                    <datalist id="tm-titles">${TEAM_TITLES.map((t) => `<option value="${t}"></option>`).join('')}</datalist>
-                    <button type="submit" class="court-btn court-btn--sm">儲存</button>
-                </form>` : ''}
             ${m.positions.length ? `<div class="tm-dialog__row"><span>打的位置</span><div class="tm-card__pos">${positionChips(m.positions)}</div></div>` : ''}
             ${m.motto ? `<blockquote class="tm-dialog__motto">${escapeHtml(m.motto)}</blockquote>` : ''}
             <div class="tm-dialog__intro">${m.intro ? escapeHtml(m.intro) : `<span class="muted">${me ? '還沒寫自我介紹。' : '這個人還沒寫自我介紹。'}</span>`}</div>
             ${me ? '<button type="button" class="court-btn court-btn--primary" onclick="document.getElementById(\'member-dialog\').close(); showSection(\'profile\')"><i class="fas fa-user-edit"></i> 編輯我的資料</button>' : ''}
         </div>`;
     dialog.showModal();
-}
-
-async function saveMemberTitle(event, username) {
-    event.preventDefault();
-    const form = event.target;
-    await withButtonLoading(form.querySelector('[type="submit"]'), '儲存中', async () => {
-        try {
-            const res = await apiJson(`/api/team/${encodeURIComponent(username)}/title`, { method: 'PUT', body: { title: form.title.value } });
-            teamState.byName[username] = { ...teamState.byName[username], title: res.title };
-            teamState.members = teamState.members.map((m) => (m.username === username ? { ...m, title: res.title } : m));
-            showToast(res.title ? `已把 ${displayName(username)} 設成${res.title}` : `已清掉 ${displayName(username)} 的職位`);
-            if (typeof renderTeamPage === 'function' && document.getElementById('team-root')) renderTeamPage();
-            openMemberDialog(username);
-        } catch (error) {
-            showToast(error.message, 'error');
-        }
-    });
 }
 
 // --- 個人資料 ---------------------------------------------------------------------
@@ -298,7 +274,7 @@ function renderProfilePage(me) {
                     <label class="pf-field"><span>系級</span><input name="dept_year" maxlength="20" value="${escapeHtml(me.dept_year)}" placeholder="例如 電機三、電資碩一"></label>
                     <div class="pf-field"><span>職位</span>
                         <div class="pf-readonly">${me.title ? `<span class="tm-badge tm-badge--title">${escapeHtml(me.title)}</span>` : '<span class="muted">沒有</span>'}</div>
-                        <small class="pf-hint">由隊長設定${isCaptainRole(currentRole()) ? '：到隊員頁點開那個人就能改（包括你自己）' : ''}。</small>
+                        <small class="pf-hint">由隊長設定${isCaptainRole(currentRole()) ? '：在 設定 → 帳號 的名單裡改（包括你自己）' : ''}。</small>
                     </div>
                     <div class="pf-field"><span>現役 / 退休</span>
                         <div class="pc-seg" role="radiogroup" aria-label="現役或退休">
