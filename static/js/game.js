@@ -226,7 +226,7 @@ function vbRenderLobby() {
                         ${vb.lobby.local2 ? '' : '<button type="button" class="vbx-ghost" onclick="vbSet(\'local2\', \'1\')"><i class="fas fa-keyboard"></i> 加一個同鍵盤的 2P</button>'}
                         <div class="vbx-sub">邀請線上的隊友 <small>${online.length ? `${online.length} 人在線上` : '目前沒有人在線上'}</small></div>
                         ${online.length ? `<ul class="vbx-online">${online.map((m) => `
-                            <li>${userAvatar(m.username)}<span>${escapeHtml(vbName(m.username))}</span>
+                            <li>${userAvatar(m.username)}<span class="vbx-online__name">${escapeHtml(vbName(m.username))}</span>
                                 ${members.has(m.username) ? '<em class="is-ok">已加入</em>'
                                     : invited.has(m.username) ? '<em>邀請中…</em>'
                                     : `<button type="button" class="vbx-mini" onclick="vbInvite('${escapeHtml(m.username)}', this)">${declined.has(m.username) ? '再邀一次' : '邀請'}</button>`}

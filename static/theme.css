@@ -1717,7 +1717,7 @@ button.sidebar-brand { border-bottom: 0; border-radius: 11px; padding: 10px 10px
     background: rgba(255, 255, 255, 0.04); border: 1px solid var(--vbx-line);
 }
 .vbx-players li { border-left: 3px solid var(--team); }
-.vbx-players__name, .vbx-online li > span { flex: 1; min-width: 0; font-weight: 800; color: #fff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vbx-players__name, .vbx-online__name { flex: 1; min-width: 0; font-weight: 800; color: #fff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .vbx-players__name small { margin-left: 6px; padding: 1px 6px; border-radius: 6px; font-size: 0.68rem; color: #1a1206; background: #fde047; }
 .vbx-p2 { background: #06b6d4 !important; font-size: 0.7rem !important; }
 .vbx-tag { font-size: 0.7rem; font-weight: 800; color: var(--vbx-muted); padding: 2px 8px; border-radius: 999px; border: 1px solid var(--vbx-line); }
@@ -1787,3 +1787,5 @@ button.sidebar-brand { border-bottom: 0; border-radius: 11px; padding: 10px 10px
 .vbx-board__cols .vbx-board__name, .vbx-board__cols .vbx-board__name small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .vbx-board__cols .vbx-board__score { font-size: 0.95rem; }
 .vbx-board__cols .vbx-empty { padding: 14px 8px; font-size: 0.78rem; }
+
+.vbx .member-avatar { flex: 0 0 auto; }
