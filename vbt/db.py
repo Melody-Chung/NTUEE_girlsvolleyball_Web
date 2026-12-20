@@ -181,6 +181,25 @@ CREATE TABLE IF NOT EXISTS post_comments (
 );
 CREATE INDEX IF NOT EXISTS idx_post_photos_post ON post_photos(post_id);
 CREATE INDEX IF NOT EXISTS idx_post_comments_post ON post_comments(post_id, id);
+-- notifications: who follows a post (author follows by default unless enabled = 0)
+CREATE TABLE IF NOT EXISTS post_follows (
+    post_id INTEGER NOT NULL,
+    username TEXT NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    PRIMARY KEY (post_id, username)
+);
+CREATE TABLE IF NOT EXISTS notifications (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    post_id INTEGER NOT NULL,
+    comment_id INTEGER,
+    actor TEXT NOT NULL,
+    snippet TEXT NOT NULL DEFAULT '',
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    read_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(username, id);
 CREATE INDEX IF NOT EXISTS idx_videos_section ON videos(section_id);
 CREATE INDEX IF NOT EXISTS idx_job_runs_job ON job_runs(job, id);
 """
@@ -197,6 +216,8 @@ MIGRATIONS = [
     ("post_photos", "drive_thumb_id", "TEXT"),
     ("videos", "source", "TEXT"),
     ("post_comments", "attendance_id", "INTEGER"),
+    ("post_comments", "parent_id", "INTEGER"),
+    ("post_comments", "reply_to", "TEXT"),
 ]
 
 _IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")

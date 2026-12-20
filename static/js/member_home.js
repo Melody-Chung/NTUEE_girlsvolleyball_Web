@@ -520,18 +520,20 @@ function renderAttendanceRoster(roster) {
             <h4 class="mh-card-title">出席 <small>只有隊長看得到</small></h4>
             <span class="pp-roster__sum">${slotSummary} 人${lowest}</span>
         </div>
+        <div class="mh-chart" id="mh-chart">${mhHeadcountSvg(roster, steps, peak)}<div class="mh-chart__tip" id="mh-chart-tip" hidden></div></div>
         ${mhPeopleTimeline(roster)}
         <details class="pp-roster__more">
-            <summary>人數變化圖・表格</summary>
-            <div class="mh-chart" id="mh-chart">${mhHeadcountSvg(roster, steps, peak)}<div class="mh-chart__tip" id="mh-chart-tip" hidden></div></div>
+            <summary>表格・說明</summary>
             ${mhStepsTable(steps)}
             <p class="strategy-note">現役隊員沒請假的時間都算在場；退休隊員只算自己登記會來的時間。隊員身分可在「帳號審核」調整。</p>
         </details>`;
     mhBindChartHover(roster);
 }
 
+const MH_CHART_H = 150; // short: the chart sits inside the pinned 練球文
+
 function mhHeadcountSvg(roster, steps, peak) {
-    const W = 720; const H = 220;
+    const W = 720; const H = MH_CHART_H;
     const pad = { l: 34, r: 12, t: 26, b: 26 };
     const { start_min: start, end_min: end } = roster.window;
     const x = (t) => pad.l + ((t - start) / (end - start)) * (W - pad.l - pad.r);
@@ -577,7 +579,7 @@ function mhBindChartHover(roster) {
     const { start_min: start, end_min: end } = roster.window;
     const steps = mhHeadcountSteps(roster);
     const peak = Math.max(1, roster.members.filter((m) => m.member_type !== 'retired').length, ...steps.map((s) => s.count));
-    const H = 220; const padT = 26; const padB = 26;
+    const H = MH_CHART_H; const padT = 26; const padB = 26;
     const cross = svg.querySelector('#mh-cross');
     const dot = svg.querySelector('#mh-cross-dot');
     const move = (event) => {

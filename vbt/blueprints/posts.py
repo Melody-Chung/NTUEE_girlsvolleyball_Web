@@ -13,7 +13,7 @@ from .. import db
 from ..images import ImageRejected
 from ..security import audit, captain_required, current_user, current_username, is_captain, login_required, rate_limited
 from ..services import posts as svc
-from ..services import cup_matches, practice_days
+from ..services import cup_matches, notify, practice_days
 from .media import POSTS_BUCKET, delete_photo_files, save_clean_image
 from .members import _today
 
@@ -107,9 +107,11 @@ def _attach(posts_rows):
     names.discard(None)
     roles = {u["username"]: u["role"] for u in db.select("users", "username, role", [("in", "username", list(names))])} \
         if names else {}
+    following = notify.following_map(posts_rows, current_username()) if current_user() else {}
     out = []
     for row in posts_rows:
         post = svc.row_to_post(row, photos.get(row["id"], []))
+        post["following"] = following.get(row["id"], False)
         post["can_edit"] = _can_edit(row)
         post["author_role"] = roles.get(row.get("author"), "")
         post["comments"] = [_comment_payload(c, roles) for c in comments.get(row["id"], [])]
@@ -222,6 +224,7 @@ def delete_post_rows(post_id: int) -> None:
     db.delete("post_photos", [("eq", "post_id", post_id)])
     db.delete("post_comments", [("eq", "post_id", post_id)])
     db.delete("posts", [("eq", "id", post_id)])
+    notify.forget_post(post_id)
 
 
 @bp.route("/api/posts/<int:post_id>", methods=["DELETE"])
@@ -292,15 +295,25 @@ def delete_post_photo(photo_id):
 @bp.route("/api/posts/<int:post_id>/comments", methods=["POST"])
 @login_required
 def add_comment(post_id):
-    if not db.select_one("posts", "id", [("eq", "id", post_id)]):
+    post = db.select_one("posts", "id, author", [("eq", "id", post_id)])
+    if not post:
         return jsonify({"error": "找不到貼文。"}), 404
     if rate_limited(f"comment:{current_username()}", 60, 3600):
         return jsonify({"error": "留言太頻繁，請稍後再試。"}), 429
     body = str((request.json or {}).get("body") or "").strip()
     if not body:
         return jsonify({"error": "留言是空的。"}), 400
-    db.insert("post_comments", {"post_id": post_id, "username": current_username(), "body": body[:MAX_COMMENT],
-                                "created_at": _now()})
+    # a reply hangs under the top comment of its thread (one level), naming whom it answers
+    parent_id, reply_to = None, None
+    if (request.json or {}).get("parent_id"):
+        parent = db.select_one("post_comments", "id, post_id, parent_id, username",
+                               [("eq", "id", int((request.json or {})["parent_id"]))])
+        if not parent or parent["post_id"] != post_id:
+            return jsonify({"error": "找不到要回覆的留言。"}), 404
+        parent_id, reply_to = parent["parent_id"] or parent["id"], parent["username"]
+    comment = db.insert("post_comments", {"post_id": post_id, "username": current_username(), "body": body[:MAX_COMMENT],
+                                          "parent_id": parent_id, "reply_to": reply_to, "created_at": _now()})[0]
+    notify.on_comment(post, comment, _now())
     return jsonify(_full(post_id)), 201
 
 
@@ -312,11 +325,42 @@ def delete_comment(comment_id):
         return jsonify({"error": "找不到留言。"}), 404
     if not (is_captain() or row["username"] == current_username()):
         return jsonify({"error": "只有留言者或隊長可以刪除。"}), 403
+    replies = [r["id"] for r in db.select("post_comments", "id", [("eq", "parent_id", comment_id)])]
+    if replies:
+        db.delete("post_comments", [("in", "id", replies)])
     db.delete("post_comments", [("eq", "id", comment_id)])
+    notify.forget_comments([comment_id, *replies])
     if row.get("attendance_id"):  # the comment *is* the leave: cancelling one cancels the other
         db.delete("attendance_ranges", [("eq", "id", row["attendance_id"])])
         audit("attendance_cancel", str(row["attendance_id"]))
     return jsonify(_full(row["post_id"]))
+
+
+@bp.route("/api/posts/<int:post_id>/follow", methods=["PUT"])
+@login_required
+def follow_post(post_id):
+    """Turn notifications for new comments on this post on / off."""
+    if not db.select_one("posts", "id", [("eq", "id", post_id)]):
+        return jsonify({"error": "找不到貼文。"}), 404
+    notify.set_following(post_id, current_username(), bool((request.json or {}).get("on")))
+    return jsonify(_full(post_id))
+
+
+@bp.route("/api/notifications", methods=["GET"])
+@login_required
+def list_notifications():
+    name = current_username()
+    if request.args.get("count_only"):
+        return jsonify({"unread": notify.unread_count(name)})
+    return jsonify({"unread": notify.unread_count(name), "items": notify.recent(name)})
+
+
+@bp.route("/api/notifications/read", methods=["POST"])
+@login_required
+def read_notifications():
+    ids = [int(i) for i in (request.json or {}).get("ids") or [] if str(i).isdigit()]
+    notify.mark_read(current_username(), _now(), ids or None)
+    return jsonify({"unread": notify.unread_count(current_username())})
 
 
 @bp.route("/api/posts/next_practice", methods=["GET"])

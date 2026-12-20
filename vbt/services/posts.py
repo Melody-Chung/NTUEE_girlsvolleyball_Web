@@ -50,7 +50,7 @@ def derive_title(body: str) -> str:
 def comments_for(post_ids) -> dict[int, list]:
     if not post_ids:
         return {}
-    rows = db.select("post_comments", "id, post_id, username, body, attendance_id, created_at",
+    rows = db.select("post_comments", "id, post_id, parent_id, reply_to, username, body, attendance_id, created_at",
                      [("in", "post_id", list(post_ids))], order_by="id")
     grouped: dict[int, list] = {}
     for row in rows:
@@ -396,21 +396,43 @@ def attendance_comment_text(row) -> str:
 def sync_attendance_comment(attendance_id: int, replaced_ids=()) -> int:
     """Post (or re-post after a merge) the comment for one attendance range. Returns the post id."""
     ids = [attendance_id, *replaced_ids]
-    db.delete("post_comments", [("in", "attendance_id", ids)])
     row = db.select_one("attendance_ranges", "*", [("eq", "id", attendance_id)])
     if not row:
+        _delete_comments([c["id"] for c in db.select("post_comments", "id", [("in", "attendance_id", ids)])])
         return 0
     post_id = ensure_practice_post(row["date"])
-    db.insert("post_comments", {"post_id": post_id, "username": row["username"],
-                                "body": attendance_comment_text(row), "attendance_id": attendance_id,
-                                "created_at": _now()})
+    # keep the existing comment (and the replies under it) when the leave is changed
+    old = [c for c in db.select("post_comments", "id, post_id", [("in", "attendance_id", ids)], order_by="id")
+           if c["post_id"] == post_id]
+    keep = old[0]["id"] if old else None
+    others = [c["id"] for c in db.select("post_comments", "id", [("in", "attendance_id", ids)]) if c["id"] != keep]
+    if others and keep:
+        db.update("post_comments", {"parent_id": keep}, [("in", "parent_id", others)])
+    _delete_comments(others)
+    if keep:
+        db.update("post_comments", {"body": attendance_comment_text(row), "attendance_id": attendance_id,
+                                    "created_at": _now()}, [("eq", "id", keep)])
+    else:
+        db.insert("post_comments", {"post_id": post_id, "username": row["username"],
+                                    "body": attendance_comment_text(row), "attendance_id": attendance_id,
+                                    "created_at": _now()})
     return post_id
 
 
 def remove_attendance_comment(attendance_id: int) -> int:
-    row = db.select_one("post_comments", "post_id", [("eq", "attendance_id", attendance_id)])
-    db.delete("post_comments", [("eq", "attendance_id", attendance_id)])
+    row = db.select_one("post_comments", "id, post_id", [("eq", "attendance_id", attendance_id)])
+    if row:
+        _delete_comments([row["id"]])
     return row["post_id"] if row else 0
+
+
+def _delete_comments(ids: list[int]) -> None:
+    """Comments with the replies under them (and their notifications)."""
+    if not ids:
+        return
+    replies = [r["id"] for r in db.select("post_comments", "id", [("in", "parent_id", ids)])]
+    db.delete("post_comments", [("in", "id", [*ids, *replies])])
+    db.delete("notifications", [("in", "comment_id", [*ids, *replies])])
 
 
 def practice_days_due(moment: datetime) -> list[str]:

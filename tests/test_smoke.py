@@ -238,6 +238,16 @@ class SmokeTest(unittest.TestCase):
         self.assertEqual(c.post("/api/cup_matches", json={"date": soon, "cup": "x"}, headers=csrf()).status_code, 401)
         self.assertIn(c.put("/api/practice_calendar/semester_start", json={"date": "2025-09-10"},
                             headers=csrf()).status_code, (401, 403))
+        # members can only look: practice days, matches and the first week are captain-only
+        login("active1", "Member1234")
+        self.assertEqual(c.get(f"/api/practice_calendar?month={soon[:7]}").status_code, 200)
+        self.assertEqual(c.post("/api/cup_matches", json={"date": soon, "cup": "x"}, headers=csrf()).status_code, 403)
+        self.assertEqual(c.put(f"/api/cup_matches/{far_match['id']}", json={"cup": "x"}, headers=csrf()).status_code, 403)
+        self.assertEqual(c.delete(f"/api/cup_matches/{far_match['id']}", headers=csrf()).status_code, 403)
+        self.assertEqual(c.put("/api/practice_calendar/semester_start", json={"date": "2025-09-10"},
+                               headers=csrf()).status_code, 403)
+        self.assertEqual(c.put(f"/api/practice_calendar/{soon}", json={"practice": True}, headers=csrf()).status_code, 403)
+        c.post("/api/logout", headers=csrf())
         self.assertEqual(c.get(f"/api/posts/{practice_id}").status_code, 404)  # members-only
 
     def test_model_recovers_competition(self):
@@ -530,6 +540,76 @@ class SmokeTest(unittest.TestCase):
 
         settings["google"]["photo_storage"] = "server"
         c.post("/api/settings", json=settings, headers=csrf())
+
+    def test_zz_replies_and_notifications(self):
+        c = self.app.test_client()
+        csrf = lambda: {"X-CSRF-Token": c.get("/api/me").json["csrf_token"]}  # noqa: E731
+        login = lambda u, p: c.post("/api/login", json={"username": u, "password": p}, headers=csrf())  # noqa: E731
+        as_user = lambda u, p="Member1234": (c.post("/api/logout", headers=csrf()), login(u, p))  # noqa: E731
+        if login("cap", "Captain123").status_code != 200:
+            c.post("/api/register", json={"username": "cap", "password": "Captain123"}, headers=csrf())
+            self.assertEqual(login("cap", "Captain123").status_code, 200)
+        for name in ("noti1", "noti2", "noti3"):
+            c.post("/api/logout", headers=csrf())
+            c.post("/api/register", json={"username": name, "password": "Member1234"}, headers=csrf())
+            login("cap", "Captain123")
+        for user in c.get("/api/pending_users").json:
+            if user["username"].startswith("noti"):
+                c.post("/api/approve_user", json={"user_id": user["id"], "action": "approve"}, headers=csrf())
+
+        as_user("noti1")
+        post = c.post("/api/posts", json={"category": "other", "body": "週六要不要加練？"}, headers=csrf()).json
+        self.assertTrue(post["following"])  # the author follows their own post
+        as_user("noti2")
+        self.assertFalse(c.get(f"/api/posts/{post['id']}").json["following"])
+        top = c.post(f"/api/posts/{post['id']}/comments", json={"body": "我可以"}, headers=csrf()).json["comments"][-1]
+        as_user("noti1")
+        box = c.get("/api/notifications").json
+        self.assertEqual((box["unread"], box["items"][0]["kind"], box["items"][0]["actor"]), (1, "comment", "noti2"))
+        self.assertEqual(box["items"][0]["snippet"], "我可以")
+        # noti3 turns notifications on, then noti1 replies to noti2
+        as_user("noti3")
+        self.assertTrue(c.put(f"/api/posts/{post['id']}/follow", json={"on": True}, headers=csrf()).json["following"])
+        as_user("noti1")
+        after = c.post(f"/api/posts/{post['id']}/comments", json={"body": "好，那就約", "parent_id": top["id"]},
+                       headers=csrf()).json
+        reply = after["comments"][-1]
+        self.assertEqual((reply["parent_id"], reply["reply_to"]), (top["id"], "noti2"))
+        # a reply to a reply stays in the same thread and names whom it answers
+        as_user("noti3")
+        nested = c.post(f"/api/posts/{post['id']}/comments", json={"body": "+1", "parent_id": reply["id"]},
+                        headers=csrf()).json["comments"][-1]
+        self.assertEqual((nested["parent_id"], nested["reply_to"]), (top["id"], "noti1"))
+        self.assertEqual(c.post(f"/api/posts/{post['id']}/comments", json={"body": "x", "parent_id": 999999},
+                                headers=csrf()).status_code, 404)
+        as_user("noti2")
+        kinds = [(n["kind"], n["actor"]) for n in c.get("/api/notifications").json["items"]]
+        # noti2 isn't following: only replies in their thread (also the reply to noti1 under it)
+        self.assertEqual(kinds, [("reply", "noti3"), ("reply", "noti1")])
+        self.assertEqual(c.get("/api/notifications?count_only=1").json, {"unread": 2})
+        self.assertEqual(c.post("/api/notifications/read", json={}, headers=csrf()).json["unread"], 0)
+        as_user("noti1")
+        kinds = [(n["kind"], n["actor"]) for n in c.get("/api/notifications").json["items"]]
+        self.assertEqual(kinds, [("reply", "noti3"), ("comment", "noti2")])  # none for their own reply
+        # turning it off stops the follow notifications (replies to you still come)
+        c.put(f"/api/posts/{post['id']}/follow", json={"on": False}, headers=csrf())
+        as_user("noti3")
+        c.post(f"/api/posts/{post['id']}/comments", json={"body": "還有誰？"}, headers=csrf())
+        as_user("noti1")
+        self.assertEqual(len(c.get("/api/notifications").json["items"]), 2)
+        as_user("noti3")  # noti3 still follows and sees noti1's reply... but not their own comment
+        self.assertEqual([n["actor"] for n in c.get("/api/notifications").json["items"]], ["noti1"])
+        # deleting the top comment removes its replies and their notifications
+        as_user("noti2")
+        left = c.delete(f"/api/post_comments/{top['id']}", headers=csrf()).json["comments"]
+        self.assertEqual([x["body"] for x in left], ["還有誰？"])
+        as_user("noti1")
+        self.assertEqual(c.get("/api/notifications").json["items"], [])
+        self.assertEqual(c.delete(f"/api/posts/{post['id']}", headers=csrf()).status_code, 200)
+        as_user("noti3")
+        self.assertEqual(c.get("/api/notifications").json["items"], [])
+        c.post("/api/logout", headers=csrf())
+        self.assertEqual(c.get("/api/notifications").status_code, 401)
 
 if __name__ == "__main__":
     unittest.main()

@@ -28,6 +28,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     const sidebarBackdrop = document.getElementById('sidebar-backdrop');
     if (sidebarBackdrop) sidebarBackdrop.addEventListener('click', () => closeSidebar());
+    initSidebarFlyouts();
 
     const appTitle = document.getElementById('app-title');
     if (appTitle) {
@@ -177,7 +178,37 @@ function toggleSidebar() {
     updateShowcaseCropGuide();
 }
 
+// Sidebar sub-items open beside their item (mouse/trackpad). Leaving the item keeps the panel for
+// a moment, so moving diagonally over the next item still reaches it; another item with
+// sub-items takes over at once.
+const FLYOUT_GRACE_MS = 700;
+
+function closeSidebarFlyouts(except = null) {
+    document.querySelectorAll('.menu-list li.sub-open').forEach((li) => {
+        if (li === except) return;
+        clearTimeout(li._flyoutTimer);
+        li.classList.remove('sub-open');
+    });
+}
+
+function initSidebarFlyouts() {
+    if (!window.matchMedia('(hover: hover)').matches) return;
+    document.querySelectorAll('.menu-list li.has-sub').forEach((li) => {
+        li.addEventListener('mouseenter', () => {
+            clearTimeout(li._flyoutTimer);
+            closeSidebarFlyouts(li);
+            li.classList.add('sub-open');
+        });
+        li.addEventListener('mouseleave', () => {
+            clearTimeout(li._flyoutTimer);
+            li._flyoutTimer = setTimeout(() => li.classList.remove('sub-open'), FLYOUT_GRACE_MS);
+        });
+        li.querySelectorAll('.menu-sub button').forEach((button) => button.addEventListener('click', () => closeSidebarFlyouts()));
+    });
+}
+
 function closeSidebar() {
+    closeSidebarFlyouts();
     const mainApp = document.getElementById('main-app');
     if (!mainApp || mainApp.classList.contains('sidebar-toggled')) return;
     if (mainApp.classList.contains('sidebar-pinned')) {

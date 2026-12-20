@@ -10,7 +10,7 @@ from datetime import date, datetime, timedelta
 from .. import db
 from . import posts as posts_svc
 
-UPCOMING_DAYS = 10
+UPCOMING_DAYS = 14  # shown from 14 days before; gone the day after the match
 WEEKDAYS = "一二三四五六日"
 MAX_CUP, MAX_OPPONENT, MAX_NOTE = 40, 40, 300
 

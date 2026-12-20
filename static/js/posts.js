@@ -81,34 +81,102 @@ function renderPostVideos(post) {
         </a>`).join('')}</div>`;
 }
 
-function renderComments(post) {
-    if (!currentRole()) return '';
+// Comments come as threads: a top comment with its replies (one level) indented under it.
+const expandedReplies = new Set();      // thread (top comment id) showing all its replies
+let replyTarget = null;                 // { postId, threadId, commentId, username } while replying
+const REPLIES_SHOWN = 2;
+
+function commentThreads(post) {
     const all = post.comments || [];
-    const expanded = expandedComments.has(post.id) || all.length <= COMMENTS_SHOWN;
-    const visible = expanded ? all : all.slice(-COMMENTS_SHOWN);
-    const comments = visible.map((c) => `
-        <div class="fb-comment${c.attendance_id ? ' fb-comment--leave' : ''}">
+    const tops = all.filter((c) => !c.parent_id || !all.some((p) => p.id === c.parent_id));
+    return tops.map((top) => ({ top, replies: all.filter((c) => c.parent_id === top.id) }));
+}
+
+function renderComment(post, c, threadId, isReply, threadAuthor) {
+    const replyTo = isReply && c.reply_to && c.reply_to !== threadAuthor ? `<span class="fb-comment__to"><i class="fas fa-caret-right"></i> ${escapeHtml(c.reply_to)}</span>` : '';
+    const reply = `<button type="button" class="link-btn" onclick="startReply(${post.id}, ${threadId}, ${c.id})">回覆</button>`;
+    const remove = c.can_delete ? `<button type="button" class="link-btn" onclick="deleteComment(${post.id}, ${c.id}, ${c.attendance_id ? 'true' : 'false'})">${c.attendance_id ? '取消請假' : '刪除'}</button>` : '';
+    return `
+        <div class="fb-comment${c.attendance_id ? ' fb-comment--leave' : ''}${isReply ? ' fb-comment--reply' : ''}" data-comment-id="${c.id}">
             ${userAvatar(c.username)}
             <div class="fb-comment__main">
                 <div class="fb-comment__bubble">
-                    <div class="fb-comment__who"><strong>${escapeHtml(c.username)}</strong>${roleBadge(c.role)}<small>${postTime(c.created_at)}</small></div>
+                    <div class="fb-comment__who"><strong>${escapeHtml(c.username)}</strong>${roleBadge(c.role)}${replyTo}<small>${postTime(c.created_at)}</small></div>
                     <div class="fb-comment__text">${linkify(c.body).replace(/\n/g, '<br>')}</div>
                 </div>
-                ${c.can_delete ? `<div class="fb-comment__meta"><button type="button" class="link-btn" onclick="deleteComment(${post.id}, ${c.id}, ${c.attendance_id ? 'true' : 'false'})">${c.attendance_id ? '取消請假' : '刪除'}</button></div>` : ''}
+                <div class="fb-comment__meta">${reply}${remove}</div>
             </div>
-        </div>`).join('');
+        </div>`;
+}
+
+function renderReplyForm(post, threadId) {
+    if (!replyTarget || replyTarget.postId !== post.id || replyTarget.threadId !== threadId) return '';
+    return `
+        <form class="fb-comment-form fb-comment-form--reply" onsubmit="submitComment(event, ${post.id}, ${replyTarget.commentId})">
+            ${userAvatar(getCurrentUsername())}
+            <input type="text" maxlength="2000" placeholder="回覆 ${escapeHtml(replyTarget.username)}……" aria-label="回覆 ${escapeHtml(replyTarget.username)}">
+            <button type="button" class="fb-comment-form__cancel" title="取消" onclick="cancelReply(${post.id})"><i class="fas fa-times"></i></button>
+            <button type="submit" class="fb-comment-form__send" title="送出"><i class="fas fa-paper-plane"></i></button>
+        </form>`;
+}
+
+function renderThread(post, { top, replies }) {
+    const open = expandedReplies.has(top.id) || replies.length <= REPLIES_SHOWN
+        || (replyTarget && replyTarget.threadId === top.id);
+    const shown = open ? replies : replies.slice(-REPLIES_SHOWN);
+    const hidden = replies.length - shown.length;
+    return `
+        <div class="fb-thread">
+            ${renderComment(post, top, top.id, false)}
+            ${replies.length ? `<div class="fb-thread__replies">
+                ${hidden ? `<button type="button" class="fb-comments__more fb-thread__more" onclick="toggleReplies(${post.id}, ${top.id}, true)"><i class="fas fa-level-up-alt fa-rotate-90"></i> 查看另外 ${hidden} 則回覆</button>` : ''}
+                ${shown.map((c) => renderComment(post, c, top.id, true, top.username)).join('')}
+                ${replies.length > REPLIES_SHOWN && open && expandedReplies.has(top.id) ? `<button type="button" class="fb-comments__more fb-thread__more" onclick="toggleReplies(${post.id}, ${top.id}, false)"><i class="fas fa-chevron-up"></i> 收起回覆</button>` : ''}
+            </div>` : ''}
+            ${renderReplyForm(post, top.id) ? `<div class="fb-thread__replies">${renderReplyForm(post, top.id)}</div>` : ''}
+        </div>`;
+}
+
+function renderComments(post) {
+    if (!currentRole()) return '';
+    const threads = commentThreads(post);
+    const expanded = expandedComments.has(post.id) || threads.length <= COMMENTS_SHOWN
+        || (replyTarget && replyTarget.postId === post.id && threads.slice(0, -COMMENTS_SHOWN).some((t) => t.top.id === replyTarget.threadId));
+    const visible = expanded ? threads : threads.slice(-COMMENTS_SHOWN);
     return `
         <div class="fb-comments">
-            ${all.length > COMMENTS_SHOWN ? (expanded
+            ${threads.length > COMMENTS_SHOWN ? (expanded
                 ? `<button type="button" class="fb-comments__more" onclick="toggleComments(${post.id}, false)"><i class="fas fa-chevron-up"></i> 收起留言</button>`
-                : `<button type="button" class="fb-comments__more" onclick="toggleComments(${post.id}, true)"><i class="fas fa-chevron-down"></i> 查看全部 ${all.length} 則留言</button>`) : ''}
-            ${comments}
+                : `<button type="button" class="fb-comments__more" onclick="toggleComments(${post.id}, true)"><i class="fas fa-chevron-down"></i> 查看全部 ${threads.length} 則留言</button>`) : ''}
+            ${visible.map((t) => renderThread(post, t)).join('')}
             <form class="fb-comment-form" onsubmit="submitComment(event, ${post.id})">
                 ${userAvatar(getCurrentUsername())}
                 <input type="text" maxlength="2000" placeholder="留言……" aria-label="留言">
                 <button type="submit" class="fb-comment-form__send" title="送出"><i class="fas fa-paper-plane"></i></button>
             </form>
         </div>`;
+}
+
+function toggleReplies(postId, threadId, open) {
+    if (open) expandedReplies.add(threadId);
+    else expandedReplies.delete(threadId);
+    const post = postCache.get(postId);
+    if (post) updatePostEverywhere(post);
+}
+
+function startReply(postId, threadId, commentId) {
+    const post = postCache.get(postId);
+    const target = (post?.comments || []).find((c) => c.id === commentId);
+    if (!post || !target) return;
+    replyTarget = { postId, threadId, commentId, username: target.username };
+    updatePostEverywhere(post);
+    document.querySelector(`.fb-post[data-post-id="${postId}"] .fb-comment-form--reply input`)?.focus();
+}
+
+function cancelReply(postId) {
+    replyTarget = null;
+    const post = postCache.get(postId);
+    if (post) updatePostEverywhere(post);
 }
 
 // More than COMMENTS_SHOWN comments: show the latest few, or all of them (toggle).
@@ -139,6 +207,7 @@ function renderPostCard(post, { pinned = false } = {}) {
                     <small>${pinned ? '<span class="fb-pin"><i class="fas fa-thumbtack"></i> 置頂</span>' : ''}${roleBadge(post.author_role)}${postTime(post.created_at)} · <i class="fas ${post.visibility === 'public' ? 'fa-globe-asia' : 'fa-user-friends'}" title="${post.visibility === 'public' ? '公開' : '只有隊員'}"></i></small>
                 </div>
                 <div class="fb-post__actions">
+                    ${currentRole() ? `<button type="button" class="icon-btn fb-follow${post.following ? ' is-on' : ''}" title="${post.following ? '已開啟留言通知（按一下關閉）' : '開啟留言通知'}" aria-pressed="${post.following ? 'true' : 'false'}" onclick="togglePostFollow(${post.id})"><i class="${post.following ? 'fas' : 'far'} fa-bell"></i></button>` : ''}
                     <button type="button" class="icon-btn" title="複製內文（貼到 FB 社團）" onclick="copyPostText(${post.id})"><i class="far fa-copy"></i></button>
                     ${post.can_edit && !pinned ? `
                         <label class="icon-btn" title="加照片"><i class="far fa-image"></i><input type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple hidden onchange="uploadPostPhotos(${post.id}, this)"></label>
@@ -402,17 +471,22 @@ function watchPostsSentinel() {
 
 // --- actions --------------------------------------------------------------------
 
-async function submitComment(event, postId) {
+async function submitComment(event, postId, parentId = 0) {
     event.preventDefault();
     const input = event.target.querySelector('input');
     const body = input.value.trim();
     if (!body) return;
     input.disabled = true;
     try {
-        const post = await apiJson(`/api/posts/${postId}/comments`, { method: 'POST', body: { body } });
-        expandedComments.add(postId);
+        const post = await apiJson(`/api/posts/${postId}/comments`, { method: 'POST', body: parentId ? { body, parent_id: parentId } : { body } });
+        if (parentId) {
+            if (replyTarget) expandedReplies.add(replyTarget.threadId);
+            replyTarget = null;
+        } else {
+            expandedComments.add(postId);
+        }
         updatePostEverywhere(post);
-        document.querySelector(`.fb-post[data-post-id="${postId}"] .fb-comment-form input`)?.focus();
+        if (!parentId) document.querySelector(`.fb-post[data-post-id="${postId}"] .fb-comments > .fb-comment-form input`)?.focus();
     } catch (error) {
         showToast(error.message, 'error');
         input.disabled = false;

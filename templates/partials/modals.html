@@ -1,3 +1,7 @@
+<dialog id="post-dialog" class="post-dialog" onclick="if (event.target === this) closePostDialog()">
+    <div class="post-dialog__bar"><button type="button" class="icon-btn" onclick="closePostDialog()" aria-label="關閉"><i class="fas fa-times"></i></button></div>
+    <div class="post-dialog__body fb-feed"></div>
+</dialog>
 <div id="lightbox-overlay" class="lightbox" style="display: none;" onclick="closeLightbox()">
     <span class="lightbox-close">&times;</span>
     <img class="lightbox-content" id="lightbox-img">

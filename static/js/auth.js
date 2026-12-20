@@ -121,6 +121,7 @@ function applyLoginUI(username, role, options = {}) {
         roleDisplay.classList.toggle('captain', role === 'captain');
     }
     refreshUIByRole(role);
+    if (typeof startNotifications === 'function') startNotifications();
     if (options.skipReload) return;
 
     resetSectionLoadState();

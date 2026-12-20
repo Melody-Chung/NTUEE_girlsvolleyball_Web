@@ -1,7 +1,7 @@
 // ==========================================
 // 練球日曆：所有人都看得到哪天練球、幾點，旁邊對照場單抽到的場地。
 // 隊長可以排這個月和下個月：點日期 → 不練 / 18:00–22:00 / 自訂時間，也可以標比賽（盃賽、時間、對手）。
-// 每場比賽有自己的比賽文，比賽前 10 天會出現在首頁練球文下面讓大家留言。
+// 每場比賽有自己的比賽文，比賽前 14 天會出現在首頁練球文下面讓大家留言。
 // ==========================================
 
 const practiceCalState = { month: '', months: [], data: {}, selected: '', editingMatch: 0, matchOpen: false, weekFormOpen: false };
@@ -221,7 +221,7 @@ function renderMatchEditor(day) {
                 <button type="submit" class="court-btn court-btn--primary">${editing ? '儲存' : '新增比賽'}</button>
                 ${editing ? '<button type="button" class="court-btn court-btn--ghost" onclick="editCalendarMatch(0)">取消</button>' : ''}
             </form>
-            <p class="pc-matches__hint">每場比賽會有一篇比賽文，比賽前 10 天起會出現在首頁練球文下面，大家可以在那裡留言。</p>
+            <p class="pc-matches__hint">每場比賽會有一篇比賽文，比賽前 14 天起會出現在首頁練球文下面，大家可以在那裡留言。</p>
         </div>`;
 }
 

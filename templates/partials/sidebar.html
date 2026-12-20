@@ -1,15 +1,14 @@
 <nav class="sidebar" aria-label="主選單">
-    <div class="sidebar-brand">
+    <button type="button" class="sidebar-brand" onclick="showSection('home')" aria-label="回到首頁" title="回到首頁">
         <span class="sidebar-brand__logo"><i class="fas fa-volleyball-ball"></i></span>
         <span class="sidebar-brand__name" data-team-name>{{ app_config.team.name }}</span>
-    </div>
+    </button>
     <ul class="menu-list">
-        <li data-section="home" onclick="showSection('home')" class="active"><i class="fas fa-home"></i><span>首頁</span></li>
         <li data-section="schedule" onclick="showSection('schedule')" class="has-sub"><i class="fas fa-calendar-alt"></i><span>場地</span>
             <div class="menu-sub"><button type="button" onclick="event.stopPropagation(); showSection('court-status')">場地狀態</button><button type="button" class="captain-only auth-only" onclick="event.stopPropagation(); showSection('strategy')">投籤策略</button></div></li>
-        <li data-section="matches" onclick="showSection('matches')" class="auth-only"><i class="fas fa-clipboard-list"></i><span>比賽</span></li>
         <li data-section="videos" onclick="showSection('videos')" class="auth-only has-sub"><i class="fas fa-dumbbell"></i><span>訓練</span>
             <div class="menu-sub"><button type="button" class="auth-only" onclick="event.stopPropagation(); showSection('video-analysis')">動作分析</button><button type="button" class="auth-only" onclick="event.stopPropagation(); showSection('menu')">訓練菜單</button></div></li>
+        <li data-section="matches" onclick="showSection('matches')" class="auth-only"><i class="fas fa-clipboard-list"></i><span>比賽</span></li>
         <li data-section="team-data" data-also="posts" onclick="showSection('team-data')" class="auth-only has-sub"><i class="fas fa-folder-open"></i><span>資料</span>
             <div class="menu-sub"><button type="button" class="auth-only" onclick="event.stopPropagation(); showSection('posts')">貼文</button><button type="button" class="auth-only" onclick="event.stopPropagation(); showSection('team-videos')">影片</button><button type="button" class="auth-only" onclick="event.stopPropagation(); showSection('team-docs')">文件與連結</button></div></li>
         <li data-section="approval" onclick="showSection('approval')" class="captain-only auth-only"><i class="fas fa-user-check"></i><span>帳號</span></li>

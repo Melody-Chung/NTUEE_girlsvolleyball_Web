@@ -13,6 +13,12 @@
         </div>
         <div id="user-zone" style="display: none;">
             <span id="display-role" class="role-badge"></span>
+            <div class="notif">
+                <button type="button" id="notif-btn" class="notif__btn" onclick="toggleNotifications(event)" aria-label="通知" title="通知">
+                    <i class="far fa-bell"></i><span id="notif-badge" class="notif__badge" hidden>0</span>
+                </button>
+                <div id="notif-menu" class="notif__menu" hidden></div>
+            </div>
             <div class="avatar-dropdown-container">
                 <button type="button" class="avatar circle-orange" onclick="toggleAvatarMenu(event)" aria-label="帳號選單">
                     <span id="display-avatar">?</span>
