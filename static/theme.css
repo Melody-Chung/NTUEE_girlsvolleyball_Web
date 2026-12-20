@@ -1330,11 +1330,13 @@ button.sidebar-brand:focus-visible { outline: 2px solid var(--interactive-color)
     /* invisible bridge over the gap between the item and the panel */
     .menu-sub::before { content: ''; position: absolute; top: 0; bottom: 0; left: -24px; width: 24px; }
     .menu-list li.has-sub.sub-open,
-    .menu-list li.has-sub:focus-within { z-index: 31; }
+    .menu-list li.has-sub:has(:focus-visible) { z-index: 31; }
     .menu-list li.has-sub.sub-open .menu-sub,
-    .menu-list li.has-sub:focus-within .menu-sub {
+    .menu-list li.has-sub:has(:focus-visible) .menu-sub {
         z-index: 32; opacity: 1; visibility: visible; pointer-events: auto; transform: none;
         transition: opacity 0.12s ease, transform 0.12s ease, visibility 0s;
     }
     .menu-sub button { white-space: nowrap; color: rgba(235, 240, 248, 0.72); }
+    /* sidebar slid away: never leave a panel sticking out of it */
+    .sidebar-toggled .menu-list li.has-sub .menu-sub { visibility: hidden !important; opacity: 0 !important; transition: none !important; }
 }

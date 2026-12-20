@@ -203,7 +203,10 @@ function initSidebarFlyouts() {
             clearTimeout(li._flyoutTimer);
             li._flyoutTimer = setTimeout(() => li.classList.remove('sub-open'), FLYOUT_GRACE_MS);
         });
-        li.querySelectorAll('.menu-sub button').forEach((button) => button.addEventListener('click', () => closeSidebarFlyouts()));
+        li.querySelectorAll('.menu-sub button').forEach((button) => button.addEventListener('click', () => {
+            button.blur();
+            closeSidebarFlyouts();
+        }));
     });
 }
 
