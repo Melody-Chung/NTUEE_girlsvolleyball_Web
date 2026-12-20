@@ -330,7 +330,8 @@ function vbaPlayer(ctx, p, s, isMe, t) {
     const face = p.face || vbDir(p.side);
     const air = Math.max(0, VB.GROUND_Y - p.y);
     const diving = (p.dive || 0) > 0 || (p.rest || 0) > 0;
-    const receiving = (p.recv || 0) > 0 || p.rcv;
+    const pose = p.passPose ?? p.rk ?? ''; // 'under' 下手 / 'over' 上手
+    const receiving = !!pose;
     const swinging = (p.swing || 0) > 0 || p.sw;
     const blocking = air > 20 && Math.abs(p.x - VB.NET_X) < 90 && !swinging;
     // shadow
@@ -351,14 +352,14 @@ function vbaPlayer(ctx, p, s, isMe, t) {
         ctx.fillStyle = aura;
         ctx.beginPath(); ctx.arc(0, -12, 64, 0, Math.PI * 2); ctx.fill();
     }
-    const squash = air > 2 ? 1 : 1;
-    ctx.scale(1, squash);
+    const crouch = pose === 'under' && air < 6 ? 7 : 0; // get low to 下手
+    ctx.translate(0, crouch);
     const outline = 'rgba(11,16,32,0.55)';
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     // legs
     const walk = Math.sin(p.walk || 0) * 7;
-    const tuck = air > 6 ? 10 : 0;
+    const tuck = air > 6 ? 10 : crouch;
     const legs = [[-8, walk], [8, -walk]];
     legs.forEach(([lx, sw]) => {
         const kneeX = lx + sw * 0.4 + face * (tuck ? 6 : 0);
@@ -384,7 +385,7 @@ function vbaPlayer(ctx, p, s, isMe, t) {
     ctx.fillStyle = team.color;
     ctx.fillRect(-15, 13, 30, 2.5);
     // arms behind the body (far arm)
-    const arm = (side) => vbaArm(ctx, p, look, side, { face, receiving, swinging, blocking, air, diving, t });
+    const arm = (side) => vbaArm(ctx, p, look, side, { face, pose, swinging, blocking, air, diving, t });
     arm(-1);
     // torso / jersey
     const jersey = ctx.createLinearGradient(-16, -26, 16, 8);
@@ -432,7 +433,7 @@ function vbaPlayer(ctx, p, s, isMe, t) {
 }
 
 function vbaArm(ctx, p, look, side, st) {
-    const { face, receiving, swinging, blocking, air, diving, t } = st;
+    const { face, pose, swinging, blocking, air, diving, t } = st;
     const near = side > 0;
     const sx = face * (near ? 10 : -9) * 0.9;
     const sy = -18;
@@ -442,17 +443,17 @@ function vbaArm(ctx, p, look, side, st) {
     let hy;
     if (diving) {
         ex = face * 18; ey = -24; hx = face * 30; hy = -34;
-    } else if (receiving && air < 20) { // 接: arms together forward and down, a platform
-        ex = face * 14; ey = -2; hx = face * 26; hy = 6;
+    } else if (pose === 'under' && air < 20) { // 下手: long straight arms together, forward and down — a platform
+        hx = face * 50 + (near ? 1 : -1); hy = 10; ex = (sx + hx) / 2; ey = (sy + hy) / 2; // straight, locked elbows
     } else if (blocking) {
         ex = face * 6 + (near ? 4 : -4); ey = -46; hx = face * 10 + (near ? 5 : -5); hy = -70;
     } else if (swinging) { // 扣: the near arm high and back, then down through the ball
         const k = Math.min(1, (p.swing || 0.15) / 0.3);
         if (near) { ex = -face * 4 + face * 18 * (1 - k); ey = -46; hx = -face * 10 + face * 34 * (1 - k); hy = -68 + 40 * (1 - k); } else { ex = face * 14; ey = -36; hx = face * 22; hy = -48; }
+    } else if (pose) { // 上手 (or a set in the air): hands up over the forehead
+        ex = face * 10 + (near ? 3 : -3); ey = -46; hx = face * 14 + (near ? 4 : -4); hy = -66;
     } else if (air > 20) {
         ex = face * (near ? 12 : 4); ey = -40; hx = face * (near ? 18 : 8); hy = -60;
-    } else if (receiving) { // 接/舉 in the air: hands up over the head (a set)
-        ex = face * 8; ey = -42; hx = face * 14; hy = -60;
     } else {
         const swing = Math.sin((p.walk || 0) + (near ? 0 : Math.PI)) * 6;
         ex = face * 6 + swing * 0.5; ey = 0; hx = face * 10 + swing; hy = 14 + Math.sin(t * 3) * 0.8;
@@ -466,6 +467,17 @@ function vbaArm(ctx, p, look, side, st) {
     ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx + (ex - sx) * 0.3, sy + (ey - sy) * 0.3); ctx.stroke();
     ctx.fillStyle = look.skin;
     ctx.beginPath(); ctx.arc(hx, hy, 4.4, 0, Math.PI * 2); ctx.fill();
+    if (near && pose === 'under' && air < 20 && !diving) { // clasped hands at the end of the platform
+        ctx.fillStyle = look.skin;
+        ctx.strokeStyle = 'rgba(11,16,32,0.55)'; ctx.lineWidth = 1.2;
+        ctx.beginPath(); ctx.ellipse(hx + face * 2, hy + 1, 5.5, 4.5, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    }
+    if (pose === 'over' && !swinging && !blocking && !diving) { // open fingers, like a set
+        ctx.strokeStyle = look.skin; ctx.lineWidth = 2;
+        for (let i = -1; i <= 1; i += 1) {
+            ctx.beginPath(); ctx.moveTo(hx, hy); ctx.lineTo(hx + face * 3 + i * 3, hy - 6); ctx.stroke();
+        }
+    }
 }
 
 function vbaHead(ctx, p, look, face, s, t, swinging) {
@@ -600,7 +612,7 @@ function vbaBall(ctx, s, t) {
     ctx.stroke();
     if (s.phase === 'serve' && !s.coop) {
         const server = s.serverId !== undefined ? (s.players || []).find((p) => p.id === s.serverId) : vbServer(s);
-        if (server && server.ctrl !== 'cpu') vbaHint(ctx, b.x, b.y - 36, server.ctrl === 'kb2' ? 'Enter 發球・先 ↑ 跳起來再按是跳發' : 'Space 發球・先 W 跳起來再按是跳發');
+        if (server && server.ctrl !== 'cpu') vbaHint(ctx, b.x, b.y - 36, server.ctrl === 'kb2' ? '右 Shift 發球・先 Enter 跳起來再按是跳發' : 'Shift 發球・先 Space 跳起來再按是跳發');
     }
 }
 

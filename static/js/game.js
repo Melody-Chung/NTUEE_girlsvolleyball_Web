@@ -82,7 +82,7 @@ const vb = {
     audio: null, bg: null, ballPath: null,
 };
 
-function vbBlankKeys() { return { l: false, r: false, j: false, h: false, b: false, jc: 0, hc: 0, bc: 0 }; }
+function vbBlankKeys() { return { l: false, r: false, j: false, h: false, b: false, u: false, jc: 0, hc: 0, bc: 0, uc: 0 }; }
 function vbRand(a, b) { return a + Math.random() * (b - a); }
 function vbClamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
 function vbSideOf(x) { return x < VB.NET_X ? 0 : 1; }
@@ -165,14 +165,16 @@ function vbRenderLobby() {
             <span class="vbx-mode__text">${text}</span>
         </button>`;
     const moves = [
-        ['接', '球來之前按 <kbd>S</kbd>（可以按住）', '按得剛好是「完美接球」，傳得最準；忘了按偶爾也能勉強接到，但困難模式很少。打到手臂前面球往前，後面就往後。'],
-        ['扣殺', '空中按 <kbd>Space</kbd>', '球快碰到手才按是「完美扣殺」；太早按只會輕扣。'],
+        ['下手接球', '球來之前按 <kbd>S</kbd>（可以按住）', '蹲低用手臂墊球，接扣殺最穩。按得剛好是「完美接球」；打到手臂前面球往前，後面就往後。'],
+        ['上手接球', '球來之前按 <kbd>W</kbd>（可以按住）', '在頭上方用手指托球，傳得最準，舉球一定要用上手；但上手接扣殺很容易被打掉。'],
+        ['用頭接？！', '什麼都沒按', '球打到頭一定接不起來；打到身上偶爾能勉強救起（困難模式很少）。'],
+        ['扣殺', '<kbd class="wide">Space</kbd> 跳，空中按 <kbd class="wide">Shift</kbd>', '球快碰到手才按是「完美扣殺」；太早按只會輕扣。'],
         ['瞄準', '扣的時候按住方向', '往前＝打深（小心出界）、往後＝打網前、不按＝找空檔。'],
         ['飛撲', '方向 + <kbd>S</kbd>', '球還很遠時，往球的方向撲過去救球。'],
-        ['攔網', '對面要扣時在網前跳', '兩個人一起跳是「雙人攔網」，連大招都擋得住。'],
+        ['攔網', '對面要扣時在網前 <kbd class="wide">Space</kbd>', '兩個人一起跳是「雙人攔網」，連大招都擋得住。'],
         ['快攻', '舉球之前先在網前起跳', '舉球的人會直接把球送到你手上，很難防。'],
-        ['跳發', '發球時先 <kbd>W</kbd> 再 <kbd>Space</kbd>', '比一般發球快很多。'],
-        ['大招', '能量滿了在空中 <kbd>Space</kbd>+<kbd>W</kbd>', '流星扣！隊友在旁邊一起跳就是「合體大招」。'],
+        ['跳發', '發球時先 <kbd class="wide">Space</kbd> 再 <kbd class="wide">Shift</kbd>', '比一般發球快很多。'],
+        ['大招', '能量滿了在空中 <kbd class="wide">Shift</kbd>+<kbd class="wide">Space</kbd>', '流星扣！隊友在旁邊一起跳就是「合體大招」。'],
     ];
     box.innerHTML = `
         <div class="vbx">
@@ -203,9 +205,9 @@ function vbRenderLobby() {
                         <div class="vbx-row"><span>打到幾分</span>${pills('target', lobby.target, [[7, '7'], [11, '11'], [15, '15']])}</div>`}
                     <div class="vbx-row"><span>電腦強度</span>${pills('level', lobby.level, Object.entries(VB_LEVELS).map(([k, v]) => [k, v.label]))}</div>
                     <div class="vbx-keys">
-                        <div><b>1P</b><kbd>A</kbd><kbd>D</kbd> 移動 <kbd>W</kbd> 跳 <kbd>S</kbd> 接 <kbd class="wide">Space</kbd> 扣</div>
-                        <div><b>2P</b><kbd>←</kbd><kbd>→</kbd> 移動 <kbd>↑</kbd> 跳 <kbd>↓</kbd> 接 <kbd class="wide">Enter</kbd> 扣</div>
-                        <div class="vbx-keys__touch">手機：畫面下方有 接・扣・跳・大招 按鈕。</div>
+                        <div><b>1P</b><kbd>A</kbd><kbd>D</kbd> 移動 <kbd>W</kbd> 上手 <kbd>S</kbd> 下手 <kbd class="wide">Space</kbd> 跳 <kbd class="wide">左 Shift</kbd> 扣</div>
+                        <div><b>2P</b><kbd>←</kbd><kbd>→</kbd> 移動 <kbd>↑</kbd> 上手 <kbd>↓</kbd> 下手 <kbd class="wide">Enter</kbd> 跳 <kbd class="wide">右 Shift</kbd> 扣</div>
+                        <div class="vbx-keys__touch">手機：畫面下方有 上手・下手・扣・跳・大招 按鈕。</div>
                     </div>
                 </section>
                 <section class="vbx-panel">
@@ -410,7 +412,7 @@ function vbPlayer(h, index) {
         x: 0, y: VB.GROUND_Y, vx: 0, vy: 0, onGround: true, swing: 0, swingT0: -9, cool: 0, face: vbDir(h.side),
         dive: 0, diveDir: 0, rest: 0, armed: false, lastJT: -9, lastHT: -9, jumpT: -9, aim: 0, lastAim: 0, wig: [],
         recv: 0, recvT0: -9, tip: false, wall: false, auto: h.ctrl === 'cpu', style: 0,
-        jcSeen: null, hcSeen: null, bcSeen: null, walk: 0,
+        jcSeen: null, hcSeen: null, bcSeen: null, ucSeen: null, recvKind: 'under', poseKind: '', poseT: -9, passPose: '', walk: 0,
         ai: { t: 0, target: 0, mode: 'idle', key: -1, wantSpike: false, spikeT: 0, err: 0, block: false, quick: false, dive: false, hitAt: 70 },
     };
 }
@@ -533,7 +535,7 @@ function vbStepPlayers(s, dt, frozen) {
             p.vx = 0;
             p.serveCmd = null;
             if (c.jump && p.onGround && s.phaseT > 0.4) { vbJump(s, p); s.serveJump = true; }
-            if (c.hit || c.recv) p.serveCmd = p.onGround ? 'float' : 'jump';
+            if (c.hit || c.recv || c.over) p.serveCmd = p.onGround ? 'float' : 'jump';
             if (c.hit) p.lastHT = s.t;
         } else if (s.phase === 'over') {
             p.vx = 0;
@@ -553,7 +555,8 @@ function vbStepPlayers(s, dt, frozen) {
             const speed = VB.SPEED * (p.ctrl === 'cpu' ? VB_LEVELS[s.level].speed : 1);
             p.vx = p.aim * speed;
             if (p.recv > 0 && p.onGround && s.t - p.recvT0 < 0.18) p.vx *= 0.6; // set your feet to pass
-            if (c.recvHeld && live && p.recv > 0) p.recv = Math.max(p.recv, 0.05); // holding 接 keeps you ready (but not 完美)
+            const held = p.recvKind === 'over' ? c.overHeld : c.recvHeld;
+            if (held && live && p.recv > 0) p.recv = Math.max(p.recv, 0.05); // holding 接 keeps you ready (but not 完美)
             if ((c.jump || c.jumpHeld) && p.onGround && !frozen) vbJump(s, p);
             if (c.jump && p.onGround && frozen && s.phase !== 'serve') { p.vy = -VB.JUMP * 0.7; p.onGround = false; }
             if (c.hit) {
@@ -564,7 +567,8 @@ function vbStepPlayers(s, dt, frozen) {
                 }
                 p.lastHT = s.t;
             }
-            if (c.recv && live) {
+            if ((c.recv || c.over) && live) {
+                p.recvKind = c.over ? 'over' : 'under'; // ↑ 上手 / ↓ 下手
                 if (!p.onGround) {
                     p.recv = VB.RECV_T;
                     p.recvT0 = s.t;
@@ -573,7 +577,7 @@ function vbStepPlayers(s, dt, frozen) {
                     const pred = vbPredict(s.ball, VB.CONTACT_Y, 1.5);
                     const far = vbSideOf(pred.x) === p.side && Math.abs(pred.x - p.x) > 80 && pred.t < 0.75;
                     const toward = Math.sign(pred.x - p.x);
-                    if (far && (p.aim === toward || p.auto)) { // 方向+接 when it's out of reach: dive for it
+                    if (far && !c.over && (p.aim === toward || p.auto)) { // 方向+下手 when it's out of reach: dive for it
                         p.dive = VB.DIVE_T;
                         p.diveDir = toward;
                         p.recv = VB.DIVE_T + 0.05;
@@ -598,6 +602,7 @@ function vbStepPlayers(s, dt, frozen) {
         const max = p.side === 0 ? VB.NET_X - VB.NET_HALF - VB.P_R : VB.W - VB.P_R;
         p.x = vbClamp(p.x, min, max);
         if (Math.abs(p.vx) > 1 && p.onGround && p.dive <= 0) p.walk += dt * 14; else p.walk *= 0.9;
+        p.passPose = p.recv > 0 && p.dive <= 0 ? p.recvKind : (s.t - p.poseT < 0.25 ? p.poseKind : '');
         const b = s.ball;
         if (p.dive <= 0 && p.rest <= 0) p.face = Math.abs(b.x - p.x) > 4 ? Math.sign(b.x - p.x) : p.face;
     });
@@ -679,11 +684,19 @@ function vbStepBall(s, dt) {
         for (const p of s.players) {
             if (p.cool > 0) continue;
             const diving = p.dive > 0;
-            const cy = diving ? p.y + 12 : p.y - 4;
+            // 下手: you get low and meet it at the waist; 上手: above your head; neither: wherever it hits you
+            let ready = null;
+            if (p.onGround && !diving) {
+                if (p.recv > 0) ready = p.recvKind;
+                else if (p.auto) ready = s.lastTeam === p.side && s.touches[p.side] === 1 ? 'over' : 'under';
+            }
+            const cy = diving ? p.y + 12 : ready === 'under' ? p.y + 4 : ready === 'over' ? p.y - 30 : p.y - 4;
             const reach = R + VB.P_R + (diving ? 16 : 4);
             const dx = b.x - p.x;
             const dy = b.y - cy;
-            if (dx * dx + dy * dy < reach * reach && b.y < p.y + (diving ? 30 : 6)) {
+            if (ready === 'under' && b.y < p.y - 22) continue; // still above you: let it come down to your arms
+            if (dx * dx + dy * dy < reach * reach && b.y < p.y + (diving ? 30 : ready === 'under' ? 16 : 6)) {
+                p.touchKind = ready;
                 vbTouch(s, p);
                 if (s.phase !== 'play') break;
             }
@@ -785,8 +798,10 @@ function vbTouch(s, p) {
     const fx = VB_FX[incoming] || VB_FX[''];
     let pressed = !human || p.recv > 0 || p.dive > 0;
     const perfect = human ? pressed && timing >= VB.RECV_PERFECT[0] && timing <= VB.RECV_PERFECT[1] : true;
+    const style = p.dive > 0 ? 'under' : (p.touchKind || (airborne ? 'over' : 'under')); // 上手 / 下手
+    const headHit = !pressed && p.onGround && b.y < p.y - 20; // standing there and it hits your head: no save
     let scrappy = false;
-    if (!pressed) { // forgot 接: sometimes you still get a piece of it, less so against hard hits and big moves
+    if (!pressed && !headHit) { // forgot 接 and it hit your arms or body: sometimes you still get a piece of it
         const hard = incomingAttack ? (fx.power >= 2 ? 0.3 : 0.7) : 1;
         if (Math.random() < lv.assist * hard) { pressed = true; scrappy = true; }
     }
@@ -794,16 +809,21 @@ function vbTouch(s, p) {
     if (!human) take = fx.take[1] * lv.take;
     else if (scrappy || !incoming || fx.power === 0) take = 1; // an ordinary ball you pressed for always comes up
     else take = Math.min(1, fx.take[0] * (perfect ? 1.1 : 0.95) + (s.level === 'easy' ? 0.08 : 0));
+    const overVsSpike = human && style === 'over' && incomingAttack && fx.power >= 1 && incoming !== 'tip';
+    if (overVsSpike) take *= perfect ? 0.6 : 0.4; // 上手 against a hard spike: it rips through your fingers
     if (p.dive > 0) take += 0.12;
+    p.poseKind = style;
+    p.poseT = s.t;
     if (!pressed || Math.random() > take) {
-        vbShank(s, p, pressed, incomingAttack && incoming);
+        vbShank(s, p, pressed, incomingAttack && incoming, overVsSpike);
         s.lastKind = 'shank';
         s.chain = { side: -1, n: 0 };
         return;
     }
     // where it goes depends on where it hit you: the net side of your arms sends it forward, the back side back
     const rel = vbClamp((b.x - p.x) * dir, -40, 40);
-    const sloppy = human && !perfect;
+    const sloppy = human && (!perfect || (n === 2 && style === 'under'));
+    const neat = human && style === 'over' && !incomingAttack; // 上手 on a soft ball goes where you aim it
     let kind;
     if (scrappy) vbPop(s, '勉強接到！', p.x, p.y - 70, '#fde68a');
     if (n <= 2 && incomingAttack && VB_DIG_REWARD[incoming] && !scrappy) vbDigReward(s, p, incoming, perfect && human);
@@ -818,12 +838,12 @@ function vbTouch(s, p) {
     } else if (n === 1) {
         kind = 'bump';
         const ideal = VB.NET_X - dir * vbRand(118, 145);
-        const tx = ideal + dir * rel * (human ? 3.4 : 0.6) + (sloppy ? vbRand(-60, 60) : 0) + (human ? 0 : vbRand(-1, 1) * VB_LEVELS[s.level].noise * 1.5);
-        const apex = sloppy ? vbRand(170, 230) : vbRand(95, 130);
+        const tx = ideal + dir * rel * (human ? (neat ? 2 : 3.4) : 0.6) + (sloppy ? vbRand(-60, 60) * (neat ? 0.35 : 1) : 0) + (human ? 0 : vbRand(-1, 1) * VB_LEVELS[s.level].noise * 1.5);
+        const apex = sloppy && !neat ? vbRand(170, 230) : vbRand(95, 130);
         const v = vbLob(b.x, b.y, vbClamp(tx, 30, VB.W - 30), apex, VB.CONTACT_Y);
         b.vx = v.vx; b.vy = v.vy;
-        if (human && perfect && !incomingAttack) { vbPop(s, '完美接球！', b.x, b.y - 30, '#a7f3d0'); vbGain(s, side, VB_ENERGY.perfectPass); vbStyle(s, p, 5); }
-        else if (!incomingAttack) vbPop(s, sloppy ? '接到了…' : '接起來！', b.x, b.y - 30, '#ffffff');
+        if (human && perfect && !incomingAttack) { vbPop(s, neat ? '完美上手！' : '完美接球！', b.x, b.y - 30, '#a7f3d0'); vbGain(s, side, VB_ENERGY.perfectPass); vbStyle(s, p, 5); }
+        else if (!incomingAttack) vbPop(s, neat ? '上手接球！' : sloppy ? '接到了…' : '接起來！', b.x, b.y - 30, '#ffffff');
         s.chain = human && perfect ? { side, n: 1 } : { side: -1, n: 0 };
         vbEvent(s, 'hit');
     } else if (n === 2) {
@@ -843,10 +863,10 @@ function vbTouch(s, p) {
             const tx = VB.NET_X - dir * vbRand(62, 82) + dir * rel * (human ? 2.2 : 0.3) + (sloppy ? vbRand(-55, 55) : 0);
             const v = vbLob(b.x, b.y, tx, sloppy ? vbRand(110, 200) : vbRand(135, 160), VB.SPIKE_Y);
             b.vx = v.vx; b.vy = v.vy;
-            vbPop(s, human && perfect ? '完美舉球！' : '舉！', b.x, b.y - 30, '#bfdbfe');
+            vbPop(s, human && style === 'under' ? '下手舉球…' : human && perfect ? '完美舉球！' : '舉！', b.x, b.y - 30, '#bfdbfe');
         }
-        s.chain = human && perfect && s.chain.side === side && s.chain.n === 1 ? { side, n: 2 } : { side: -1, n: 0 };
-        if (human && perfect) vbStyle(s, p, 5);
+        s.chain = human && perfect && style === 'over' && s.chain.side === side && s.chain.n === 1 ? { side, n: 2 } : { side: -1, n: 0 };
+        if (human && perfect && style === 'over') vbStyle(s, p, 5);
         vbEvent(s, 'set');
     } else {
         kind = 'free';
@@ -862,12 +882,12 @@ function vbTouch(s, p) {
 }
 
 // It hit you and you didn't 接 (or it was too hard to hold): it flies off somewhere.
-function vbShank(s, p, pressed, hard) {
+function vbShank(s, p, pressed, hard, fingers) {
     const b = s.ball;
-    const head = b.y < p.y - 12;
+    const head = b.y < p.y - 20;
     b.vx = (Math.random() < 0.5 ? -1 : 1) * vbRand(90, 280);
     b.vy = -vbRand(hard ? 160 : 240, hard ? 330 : 430);
-    const text = pressed ? (hard ? '太強了！彈飛了' : '沒接好！') : (head ? '用頭接？！' : '沒按接！');
+    const text = fingers ? '上手接不住扣球！用下手' : pressed ? (hard ? '太強了！彈飛了' : '沒接好！') : (head ? '用頭接？！' : '沒按接！');
     vbPop(s, text, p.x, p.y - 70, '#fca5a5', 1.1);
     vbEvent(s, 'net');
 }
@@ -1277,8 +1297,8 @@ function vbLocalKeys(ctrl) {
     const solo = !(vb.lobby?.local2);
     const parts = solo || vb.role === 'guest' ? [k.kb1, k.kb2, k.touch] : [k.kb1, k.touch];
     return {
-        l: parts.some((p) => p.l), r: parts.some((p) => p.r), j: parts.some((p) => p.j), h: parts.some((p) => p.h), b: parts.some((p) => p.b),
-        jc: parts.reduce((a, p) => a + p.jc, 0), hc: parts.reduce((a, p) => a + p.hc, 0), bc: parts.reduce((a, p) => a + p.bc, 0),
+        l: parts.some((p) => p.l), r: parts.some((p) => p.r), j: parts.some((p) => p.j), h: parts.some((p) => p.h), b: parts.some((p) => p.b), u: parts.some((p) => p.u),
+        jc: parts.reduce((a, p) => a + p.jc, 0), hc: parts.reduce((a, p) => a + p.hc, 0), bc: parts.reduce((a, p) => a + p.bc, 0), uc: parts.reduce((a, p) => a + (p.uc || 0), 0),
     };
 }
 
@@ -1294,8 +1314,11 @@ function vbControl(s, p, dt) {
     const jc = keys.jc || 0;
     const hc = keys.hc || 0;
     const bc = keys.bc || 0;
-    if (p.jcSeen === null) { p.jcSeen = jc; p.hcSeen = hc; p.bcSeen = bc; }
-    const out = { l: !!keys.l, r: !!keys.r, jump: jc > p.jcSeen, jumpHeld: !!keys.j, hit: hc > p.hcSeen, recv: bc > (p.bcSeen ?? bc), recvHeld: !!keys.b, auto: false };
+    const uc = keys.uc || 0;
+    if (p.jcSeen === null) { p.jcSeen = jc; p.hcSeen = hc; p.bcSeen = bc; p.ucSeen = uc; }
+    const out = { l: !!keys.l, r: !!keys.r, jump: jc > p.jcSeen, jumpHeld: !!keys.j, hit: hc > p.hcSeen,
+        recv: bc > (p.bcSeen ?? bc), recvHeld: !!keys.b, over: uc > (p.ucSeen ?? uc), overHeld: !!keys.u, auto: false };
+    p.ucSeen = uc;
     p.jcSeen = jc;
     p.hcSeen = hc;
     p.bcSeen = bc;
@@ -1317,7 +1340,7 @@ function vbPredict(b, levelY, maxT = 3) {
 }
 
 function vbAI(s, p, dt) {
-    const out = { l: false, r: false, jump: false, jumpHeld: false, hit: false, recv: false, auto: true };
+    const out = { l: false, r: false, jump: false, jumpHeld: false, hit: false, recv: false, over: false, auto: true };
     const lv = VB_LEVELS[s.level];
     const ai = p.ai;
     const dir = vbDir(p.side);
@@ -1600,11 +1623,13 @@ function vbSound(kind) {
 // --- keyboard & touch ---------------------------------------------------------------------
 
 const VB_KEYMAP = {
-    KeyA: ['kb1', 'l'], KeyD: ['kb1', 'r'], KeyW: ['kb1', 'j'], KeyS: ['kb1', 'b'], Space: ['kb1', 'h'],
-    ArrowLeft: ['kb2', 'l'], ArrowRight: ['kb2', 'r'], ArrowUp: ['kb2', 'j'], ArrowDown: ['kb2', 'b'],
-    Enter: ['kb2', 'h'], NumpadEnter: ['kb2', 'h'], Numpad0: ['kb2', 'h'], Slash: ['kb2', 'h'],
+    // 1P: A/D move, W 上手, S 下手, Space jump, Left Shift 扣
+    KeyA: ['kb1', 'l'], KeyD: ['kb1', 'r'], KeyW: ['kb1', 'u'], KeyS: ['kb1', 'b'], Space: ['kb1', 'j'], ShiftLeft: ['kb1', 'h'],
+    // 2P: ←/→ move, ↑ 上手, ↓ 下手, Enter jump, Right Shift 扣
+    ArrowLeft: ['kb2', 'l'], ArrowRight: ['kb2', 'r'], ArrowUp: ['kb2', 'u'], ArrowDown: ['kb2', 'b'],
+    Enter: ['kb2', 'j'], NumpadEnter: ['kb2', 'j'], ShiftRight: ['kb2', 'h'], Numpad0: ['kb2', 'h'], Slash: ['kb2', 'h'],
 };
-const VB_COUNTER = { j: 'jc', h: 'hc', b: 'bc' };
+const VB_COUNTER = { j: 'jc', h: 'hc', b: 'bc', u: 'uc' };
 
 function vbGameVisible() {
     const section = document.getElementById('game');
@@ -1628,7 +1653,7 @@ function vbBindInput() {
     };
     document.addEventListener('keydown', onKey(true));
     document.addEventListener('keyup', onKey(false));
-    window.addEventListener('blur', () => { Object.values(vb.keys).forEach((k) => { k.l = k.r = k.j = k.h = k.b = false; }); });
+    window.addEventListener('blur', () => { Object.values(vb.keys).forEach((k) => { k.l = k.r = k.j = k.h = k.b = k.u = false; }); });
     window.addEventListener('resize', vbResize);
     document.addEventListener('fullscreenchange', () => setTimeout(vbResize, 50));
     document.querySelectorAll('[data-vb-touch]').forEach((btn) => {
@@ -1727,7 +1752,7 @@ function vbSnapshot(s) {
         ball: { x: r(s.ball.x), y: r(s.ball.y), vx: r(s.ball.vx), vy: r(s.ball.vy), spin: r(s.ball.spin) },
         players: s.players.map((p) => ({ id: p.id, side: p.side, ctrl: p.ctrl, user: p.user, name: p.name, num: p.num,
             x: r(p.x), y: r(p.y), vx: r(p.vx), vy: r(p.vy), onGround: p.onGround, face: p.face, sw: p.swing > 0, walk: r(p.walk),
-            dive: r(p.dive), rest: r(p.rest), diveDir: p.diveDir, rcv: p.recv > 0, armed: p.armed, wl: p.wall, style: p.style })),
+            dive: r(p.dive), rest: r(p.rest), diveDir: p.diveDir, rcv: p.recv > 0, rk: p.passPose, armed: p.armed, wl: p.wall, style: p.style })),
         pops: s.pops.map((p) => ({ ...p, x: r(p.x), y: r(p.y), t0: r(p.t0) })),
         events: s.events,
         msg: s.msg,

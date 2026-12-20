@@ -28,7 +28,7 @@ MEMBER_TTL = 12        # a player silent this long has left
 INVITE_TTL = 120       # an invitation shows for this long
 MAX_MEMBERS = 5        # besides the host
 MAX_STATE_BYTES = 24_000
-INPUT_KEYS = {"l", "r", "j", "h", "b", "jc", "hc", "bc"}  # move, jump, 扣, 接 + press counters
+INPUT_KEYS = {"l", "r", "j", "h", "b", "u", "jc", "hc", "bc", "uc"}  # move, jump, 扣, 下手, 上手 + press counters
 
 SCORE_MODES = {"coop", "versus"}
 SCORE_LEVELS = {"easy", "normal", "hard"}
@@ -64,7 +64,7 @@ def _clean_input(raw) -> dict:
     out = {}
     for key in INPUT_KEYS:
         value = raw.get(key)
-        if key in ("jc", "hc", "bc"):
+        if key in ("jc", "hc", "bc", "uc"):
             out[key] = int(value) if isinstance(value, (int, float)) and 0 <= value < 10**9 else 0
         else:
             out[key] = bool(value)

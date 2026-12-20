@@ -849,12 +849,13 @@ class SmokeTest(unittest.TestCase):
         self.assertEqual(guest.post(f"/api/game/rooms/{room}/join", headers=csrf(guest)).json["members"], ["gamer1"])
         self.assertEqual(guest.get("/api/game/invites").json, [])
 
-        r = guest.post(f"/api/game/rooms/{room}/sync", json={"input": {"l": True, "jc": 3, "bc": 2, "bad": 1}}, headers=csrf(guest))
+        r = guest.post(f"/api/game/rooms/{room}/sync", json={"input": {"l": True, "jc": 3, "bc": 2, "uc": 4, "bad": 1}}, headers=csrf(guest))
         self.assertEqual(r.status_code, 200)
         r = host.post(f"/api/game/rooms/{room}/sync", json={"status": "playing", "lobby": {"mode": "versus"},
                                                              "state": {"ball": [1, 2]}}, headers=csrf(host))
         self.assertEqual(r.json["inputs"]["gamer1"]["jc"], 3)
         self.assertEqual(r.json["inputs"]["gamer1"]["bc"], 2)
+        self.assertEqual(r.json["inputs"]["gamer1"]["uc"], 4)
         self.assertNotIn("bad", r.json["inputs"]["gamer1"])
         r = guest.post(f"/api/game/rooms/{room}/sync", json={"input": {}}, headers=csrf(guest)).json
         self.assertEqual((r["status"], r["state"], r["lobby"]["mode"]), ("playing", {"ball": [1, 2]}, "versus"))
