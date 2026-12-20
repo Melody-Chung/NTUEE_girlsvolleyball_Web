@@ -1,12 +1,14 @@
 // ==========================================
 // 貼文：像 FB 社團一樣「寫點什麼」+ 照片，下面可以留言。
-// 首頁發文、看最新動態；「資料 → 貼文」搜尋、按年月翻舊貼文。
-// 練球文由系統自動發布，請假會自動變成練球文底下的留言。
+// 首頁：發文框、置頂的練球文（本身就是練球卡，member_home.js 畫內容；請假變成它的留言）、最新一篇貼文。
+// 「貼文」頁：全部貼文和練球文，往下滑自動載入更早的。
 // ==========================================
 
 const postsState = {
-    feed: [], feedPage: 1, feedTotal: 0,
+    feed: [], feedTotal: 0,                                  // home: the latest free post
+    all: [], allPage: 0, allTotal: 0, allLoading: false,     // 貼文 page
 };
+const HOME_LATEST = 1;
 const composerFiles = new WeakMap();
 const postCache = new Map();
 const expandedComments = new Set();
@@ -108,31 +110,37 @@ function expandComments(postId) {
     if (post) updatePostEverywhere(post);
 }
 
-function renderPostCard(post) {
+function isPinnedPractice(post) {
+    return typeof mhIsPinned === 'function' && mhIsPinned(post);
+}
+
+// pinned: drawn as the home page's practice card (only there; elsewhere it is a normal post).
+function renderPostCard(post, { pinned = false } = {}) {
     postCache.set(post.id, post);
     const lines = (post.body || '').split('\n').length;
     const long = post.auto ? lines > 2 : ((post.body || '').length > 320 || lines > 9);
     const commentCount = (post.comments || []).length;
     return `
-        <article class="fb-post${post.auto ? ' fb-post--practice' : ''}" data-post-id="${post.id}">
+        <article class="fb-post${post.auto ? ' fb-post--practice' : ''}${pinned ? ' fb-post--pinned' : ''}" data-post-id="${post.id}">
             <header class="fb-post__head">
                 ${postAvatar(post)}
                 <div class="fb-post__who">
                     <strong>${post.auto ? '練球小幫手' : escapeHtml(post.author || '')}</strong>
-                    <small>${roleBadge(post.author_role)}${postTime(post.created_at)} · <i class="fas ${post.visibility === 'public' ? 'fa-globe-asia' : 'fa-user-friends'}" title="${post.visibility === 'public' ? '公開' : '只有隊員'}"></i></small>
+                    <small>${pinned ? '<span class="fb-pin"><i class="fas fa-thumbtack"></i> 置頂</span>' : ''}${roleBadge(post.author_role)}${postTime(post.created_at)} · <i class="fas ${post.visibility === 'public' ? 'fa-globe-asia' : 'fa-user-friends'}" title="${post.visibility === 'public' ? '公開' : '只有隊員'}"></i></small>
                 </div>
                 <div class="fb-post__actions">
                     <button type="button" class="icon-btn" title="複製內文（貼到 FB 社團）" onclick="copyPostText(${post.id})"><i class="far fa-copy"></i></button>
-                    ${post.can_edit ? `
+                    ${post.can_edit && !pinned ? `
                         <label class="icon-btn" title="加照片"><i class="far fa-image"></i><input type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple hidden onchange="uploadPostPhotos(${post.id}, this)"></label>
                         <button type="button" class="icon-btn" title="編輯" onclick="editPost(${post.id})"><i class="fas fa-pen"></i></button>
                         <button type="button" class="icon-btn icon-btn--danger" title="刪除" onclick="deletePost(${post.id})"><i class="far fa-trash-alt"></i></button>` : ''}
                 </div>
             </header>
             <div class="fb-post__content">
+                ${pinned ? mhPracticeContent(post) : `
                 ${showsTitle(post) ? `<h5 class="fb-post__title">${escapeHtml(post.title)}</h5>` : ''}
                 ${post.body ? `<div class="fb-post__body${long ? ' is-clamped' : ''}${post.auto ? ' fb-post__body--practice' : ''}">${linkify(post.body)}</div>
-                ${long ? `<button type="button" class="fb-post__more" onclick="this.previousElementSibling.classList.toggle('is-clamped'); this.textContent = this.textContent === '顯示更多' ? '收合' : '顯示更多'">顯示更多</button>` : ''}` : ''}
+                ${long ? `<button type="button" class="fb-post__more" onclick="this.previousElementSibling.classList.toggle('is-clamped'); this.textContent = this.textContent === '顯示更多' ? '收合' : '顯示更多'">顯示更多</button>` : ''}` : ''}`}
             </div>
             ${renderPostVideos(post)}
             ${renderPostPhotos(post)}
@@ -143,17 +151,29 @@ function renderPostCard(post) {
 
 // Re-render one post everywhere it is shown.
 function updatePostEverywhere(post) {
+    const pinned = isPinnedPractice(post);
+    if (pinned) {
+        mhSaveDraft();
+        memberHomeState.practicePost = post;
+    }
     postCache.set(post.id, post);
     document.querySelectorAll(`.fb-post[data-post-id="${post.id}"]`).forEach((el) => {
-        el.outerHTML = renderPostCard(post);
+        el.outerHTML = renderPostCard(post, { pinned: el.classList.contains('fb-post--pinned') });
     });
-    postsState.feed = postsState.feed.map((p) => (p.id === post.id ? post : p));
+    ['feed', 'all'].forEach((key) => {
+        postsState[key] = postsState[key].map((p) => (p.id === post.id ? post : p));
+    });
+    if (pinned) mhAfterRender();
 }
 
 function removePostEverywhere(postId) {
     document.querySelectorAll(`.fb-post[data-post-id="${postId}"]`).forEach((el) => el.remove());
+    const wasLatest = postsState.feed.some((p) => p.id === postId);
     postsState.feed = postsState.feed.filter((p) => p.id !== postId);
+    if (postsState.all.some((p) => p.id === postId)) postsState.allTotal = Math.max(0, postsState.allTotal - 1);
+    postsState.all = postsState.all.filter((p) => p.id !== postId);
     postCache.delete(postId);
+    if (wasLatest) loadHomeFeed(); // the next newest post moves up
 }
 
 // Called after a leave is submitted / cancelled: the practice post's comments changed.
@@ -164,7 +184,7 @@ async function refreshPracticePost(postId) {
     }
     try {
         const post = await apiJson(`/api/posts/${postId}`);
-        if (postsState.feed.some((p) => p.id === postId)) updatePostEverywhere(post);
+        if (isPinnedPractice(post) || postCache.has(postId)) updatePostEverywhere(post);
         else await loadHomeFeed();
     } catch (error) {
         loadHomeFeed();
@@ -247,25 +267,28 @@ async function submitComposer(event) {
             composerFiles.delete(form);
             renderHomeComposer();
             showToast('已發布', 'success');
-            postsState.feed = [post, ...postsState.feed];
+            postsState.feed = [post];
             postsState.feedTotal += 1;
             renderHomeFeed();
+            if (postsState.allPage) {
+                postsState.all = [post, ...postsState.all];
+                postsState.allTotal += 1;
+                renderAllPosts();
+            }
         } catch (error) {
             showToast(error.message, 'error', 6000);
         }
     });
 }
 
-// --- home feed ----------------------------------------------------------------
+// --- home feed: pinned 練球文 + the latest free post ----------------------------------------
 
-async function loadHomeFeed(more = false) {
+async function loadHomeFeed() {
     const box = document.getElementById('mh-feed');
     if (!box || !currentRole()) return;
-    const page = more ? postsState.feedPage + 1 : 1;
     try {
-        const data = await apiJson(`/api/posts?page=${page}`);
-        postsState.feed = more ? [...postsState.feed, ...data.posts] : data.posts;
-        postsState.feedPage = page;
+        const data = await apiJson('/api/posts?category=general&page=1');
+        postsState.feed = data.posts.slice(0, HOME_LATEST);
         postsState.feedTotal = data.total;
         renderHomeFeed();
     } catch (error) {
@@ -276,13 +299,65 @@ async function loadHomeFeed(more = false) {
 function renderHomeFeed() {
     const box = document.getElementById('mh-feed');
     if (!box) return;
-    if (!postsState.feed.length) {
-        box.innerHTML = '<p class="panel-placeholder">還沒有貼文，寫第一篇吧！</p>';
-        return;
+    const pinned = typeof mhPinnedPost === 'function' ? mhPinnedPost() : null;
+    if (pinned) mhSaveDraft();
+    const latest = postsState.feed.filter((p) => !pinned || p.id !== pinned.id);
+    box.innerHTML = `${pinned ? renderPostCard(pinned, { pinned: true }) : ''}
+        ${latest.length ? `<div class="fb-feed__label">最新貼文</div>${latest.map((p) => renderPostCard(p)).join('')}` : '<p class="panel-placeholder">還沒有貼文，寫第一篇吧！</p>'}
+        <div class="fb-feed__more"><button type="button" class="court-btn" onclick="showSection('posts')">看全部貼文${postsState.feedTotal > latest.length ? `（還有 ${postsState.feedTotal - latest.length} 篇）` : ''} <i class="fas fa-arrow-right"></i></button></div>`;
+    if (pinned) mhAfterRender();
+}
+
+// --- 貼文 page: every post, newest first; more load as you scroll down ------------------------
+
+let postsObserver = null;
+
+async function loadAllPosts(more = false) {
+    const box = document.getElementById('posts-feed');
+    if (!box || !currentRole() || postsState.allLoading) return;
+    if (more && postsState.all.length >= postsState.allTotal) return;
+    postsState.allLoading = true;
+    const page = more ? postsState.allPage + 1 : 1;
+    try {
+        const data = await apiJson(`/api/posts?page=${page}`);
+        const seen = new Set(more ? postsState.all.map((p) => p.id) : []);
+        postsState.all = [...(more ? postsState.all : []), ...data.posts.filter((p) => !seen.has(p.id))];
+        postsState.allPage = page;
+        postsState.allTotal = data.total;
+        renderAllPosts();
+    } catch (error) {
+        if (!more) box.innerHTML = `<p class="strategy-note">${escapeHtml(error.message)}</p>`;
+        else showToast(error.message, 'error');
+    } finally {
+        postsState.allLoading = false;
     }
-    const hasMore = postsState.feed.length < postsState.feedTotal;
-    box.innerHTML = `${postsState.feed.map(renderPostCard).join('')}
-        ${hasMore ? '<div class="fb-feed__more"><button type="button" class="court-btn" onclick="loadHomeFeed(true)">看更多</button></div>' : ''}`;
+    watchPostsSentinel();
+}
+
+function renderAllPosts() {
+    const box = document.getElementById('posts-feed');
+    const sentinel = document.getElementById('posts-sentinel');
+    if (!box) return;
+    box.innerHTML = postsState.all.length ? postsState.all.map((p) => renderPostCard(p)).join('') : '<p class="panel-placeholder">還沒有貼文。</p>';
+    if (sentinel) {
+        const more = postsState.all.length < postsState.allTotal;
+        sentinel.innerHTML = more
+            ? '<button type="button" class="court-btn" onclick="loadAllPosts(true)">載入更早的貼文</button>'
+            : (postsState.all.length ? '<p class="strategy-note">沒有更早的貼文了</p>' : '');
+    }
+}
+
+// Load the next page when the bottom of the list scrolls into view (the button stays as a fallback).
+function watchPostsSentinel() {
+    const sentinel = document.getElementById('posts-sentinel');
+    if (!sentinel || !('IntersectionObserver' in window)) return;
+    if (!postsObserver) {
+        postsObserver = new IntersectionObserver((entries) => {
+            const section = document.getElementById('posts');
+            if (entries.some((e) => e.isIntersecting) && section && section.style.display !== 'none') loadAllPosts(true);
+        }, { root: document.querySelector('.content-wrapper'), rootMargin: '0px 0px 400px 0px' });
+        postsObserver.observe(sentinel);
+    }
 }
 
 // --- actions --------------------------------------------------------------------
@@ -387,9 +462,10 @@ async function deletePost(postId) {
     if (!confirm('刪除這篇貼文？照片和留言也會一起刪除。')) return;
     try {
         await apiJson(`/api/posts/${postId}`, { method: 'DELETE' });
+        const wasPinned = isPinnedPractice({ id: postId });
         removePostEverywhere(postId);
         showToast('已刪除', 'success');
-        postsState.feedTotal = Math.max(0, postsState.feedTotal - 1);
+        if (wasPinned && typeof loadPracticePost === 'function') loadPracticePost();
     } catch (error) {
         showToast(error.message, 'error');
     }

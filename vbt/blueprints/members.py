@@ -135,18 +135,19 @@ def save_attendance():
         return jsonify({"error": "請填寫請假原因。"}), 400
     private = 1 if data.get("private") else 0
 
-    # Merge with this member's overlapping or touching ranges on the same day.
+    # The newest choice wins: ranges it overlaps are replaced (so 18-22 changed to 18-19 really
+    # becomes 18-19); ranges that only touch it (18-19 + 19-20) are joined into one.
     conn = db.connect()
     with conn:
         existing = conn.execute(
             "SELECT id, start_min, end_min, private FROM attendance_ranges WHERE username=? AND date=? AND status=?",
             (user["username"], day, status),
         ).fetchall()
-        merged_ids = []
+        merged_ids = [row["id"] for row in existing if row["start_min"] < end and row["end_min"] > start]
         for row in existing:
-            if row["start_min"] <= end and row["end_min"] >= start:
+            if row["end_min"] == start or row["start_min"] == end:
                 start, end = min(start, row["start_min"]), max(end, row["end_min"])
-                private = private or row["private"]  # merging never makes a private reason public
+                private = private or row["private"]  # joining never makes a private reason public
                 merged_ids.append(row["id"])
         if merged_ids:
             conn.execute(f"DELETE FROM attendance_ranges WHERE id IN ({','.join('?' for _ in merged_ids)})", merged_ids)

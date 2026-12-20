@@ -5,6 +5,7 @@
     </div>
     <ul class="menu-list">
         <li data-section="home" onclick="showSection('home')" class="active"><i class="fas fa-home"></i><span>首頁</span></li>
+        <li data-section="posts" onclick="showSection('posts')" class="auth-only"><i class="fas fa-comments"></i><span>貼文</span></li>
         <li data-section="schedule" onclick="showSection('schedule')" class="has-sub"><i class="fas fa-calendar-alt"></i><span>場地</span>
             <div class="menu-sub"><button type="button" onclick="event.stopPropagation(); showSection('court-status')">場地狀態</button><button type="button" class="captain-only auth-only" onclick="event.stopPropagation(); showSection('strategy')">投籤策略</button></div></li>
         <li data-section="matches" onclick="showSection('matches')" class="auth-only"><i class="fas fa-clipboard-list"></i><span>比賽</span></li>

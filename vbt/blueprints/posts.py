@@ -13,6 +13,7 @@ from .. import db
 from ..images import ImageRejected
 from ..security import audit, captain_required, current_user, current_username, is_captain, login_required, rate_limited
 from ..services import posts as svc
+from ..services import practice_days
 from .media import POSTS_BUCKET, delete_photo_files, save_clean_image
 from .members import _today
 
@@ -310,6 +311,23 @@ def delete_comment(comment_id):
         db.delete("attendance_ranges", [("eq", "id", row["attendance_id"])])
         audit("attendance_cancel", str(row["attendance_id"]))
     return jsonify(_full(row["post_id"]))
+
+
+@bp.route("/api/posts/next_practice", methods=["GET"])
+@login_required
+def next_practice_post():
+    """The 練球文 of an upcoming practice day (default: the next one), created now if needed.
+
+    The home page shows it pinned as the practice card itself: leave form inside, leaves as its
+    comments; picking another date in the card switches to that day's post. Only upcoming practice
+    days are allowed, so nobody can create posts for arbitrary dates."""
+    days = [d["date"] for d in practice_days.upcoming()]
+    if not days:
+        return jsonify({"date": "", "post": None})
+    day = request.args.get("date") or days[0]
+    if day not in days:
+        return jsonify({"error": "這天沒有排練球。"}), 400
+    return jsonify({"date": day, "post": _full(svc.ensure_practice_post(day))})
 
 
 @bp.route("/api/posts/practice_now", methods=["POST"])

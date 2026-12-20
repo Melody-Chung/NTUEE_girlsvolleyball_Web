@@ -119,10 +119,21 @@ class SmokeTest(unittest.TestCase):
         r = c.post("/api/attendance", json={"date": day, "start": "18:30", "end": "19:30", "reason": "期中考",
                                             "private": True}, headers=csrf())
         self.assertEqual(r.status_code, 200)
-        # overlapping range merges into 18:30-20:15; times outside the window are clamped
-        r = c.post("/api/attendance", json={"date": day, "start": "19:00", "end": "20:15", "reason": "期中考"},
+        # an overlapping range replaces the old one (the newest choice wins) ...
+        r = c.post("/api/attendance", json={"date": day, "start": "19:00", "end": "20:15", "reason": "期中考",
+                                            "private": True}, headers=csrf()).json
+        self.assertEqual((r["start_min"], r["end_min"]), (19 * 60, 20 * 60 + 15))
+        # ... shrinking works too: 19:00-20:15 -> 19:00-19:30
+        r = c.post("/api/attendance", json={"date": day, "start": "19:00", "end": "19:30", "reason": "期中考",
+                                            "private": True}, headers=csrf()).json
+        self.assertEqual((r["start_min"], r["end_min"]), (19 * 60, 19 * 60 + 30))
+        # a range that only touches it is joined: 19:30-20:00 -> 19:00-20:00
+        r = c.post("/api/attendance", json={"date": day, "start": "19:30", "end": "20:00", "reason": "期中考"},
                    headers=csrf()).json
-        self.assertEqual((r["start_min"], r["end_min"]), (18 * 60 + 30, 20 * 60 + 15))
+        self.assertEqual((r["start_min"], r["end_min"]), (19 * 60, 20 * 60))
+        mine = [x for x in c.get("/api/attendance").json if x["username"] == "active1" and x["date"] == day]
+        self.assertEqual(len(mine), 1)
+        # times outside the window are clamped
         r = c.post("/api/attendance", json={"date": day, "start": "21:30", "end": "23:59", "reason": "趕車"},
                    headers=csrf()).json
         self.assertEqual(r["end_min"], 22 * 60)
@@ -133,9 +144,15 @@ class SmokeTest(unittest.TestCase):
         self.assertEqual((practice["category"], practice["auto"], practice["event_date"]), ("practice", True, day))
         self.assertIn("18:00-22:00", practice["body"])
         leave_comments = [x for x in practice["comments"] if x["attendance_id"]]
-        self.assertEqual(len(leave_comments), 2)  # merged range replaced its comment
+        self.assertEqual(len(leave_comments), 2)  # replaced / joined ranges replaced their comments
         self.assertTrue(any("原因只給隊長" in x["body"] for x in leave_comments))
         self.assertFalse(any("期中考" in x["body"] for x in leave_comments))  # private reason not in the comment
+        # the home page's pinned practice card is that same post, picked by date (upcoming days only)
+        pinned = c.get(f"/api/posts/next_practice?date={day}").json
+        self.assertEqual((pinned["date"], pinned["post"]["id"]), (day, practice_id))
+        self.assertEqual(len([x for x in pinned["post"]["comments"] if x["attendance_id"]]), 2)
+        self.assertEqual(c.get(f"/api/posts/next_practice?date={off_day}").status_code, 400)
+        self.assertIsNotNone(c.get("/api/posts/next_practice").json["post"])
         # FB-style post: no title / category / date, first line becomes the title
         mine = c.post("/api/posts", json={"body": "週五要帶球\n記得帶水"}, headers=csrf())
         self.assertEqual(mine.status_code, 201)
@@ -168,7 +185,7 @@ class SmokeTest(unittest.TestCase):
         self.assertEqual(roster["window"], {"start_min": 18 * 60, "end_min": 22 * 60})
         members = {m["username"]: m for m in roster["members"]}
         self.assertEqual([(r["start_min"], r["end_min"]) for r in members["active1"]["ranges"]],
-                         [(18 * 60 + 30, 20 * 60 + 15), (21 * 60 + 30, 22 * 60)])
+                         [(19 * 60, 20 * 60), (21 * 60 + 30, 22 * 60)])
         self.assertEqual(members["active1"]["ranges"][0]["reason"], "期中考")  # captain sees private reason
         self.assertEqual(members["retired1"]["member_type"], "retired")
         self.assertEqual(len(c.get(f"/api/posts/{post['id']}").json["comments"]), 1)

@@ -1050,3 +1050,109 @@ select.video-control-input, .menu-inline-field select, .settings-field select { 
     .contact-rows__row { grid-template-columns: 1fr; gap: 6px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
     .contact-rows__row:last-child { border-bottom: 0; padding-bottom: 0; }
 }
+
+/* --- home: the practice card is the pinned 練球文 ----------------------------------------- */
+.mh-grid { grid-template-columns: minmax(0, 760px); justify-content: center; }
+body.role-captain .mh-grid { grid-template-columns: minmax(0, 1fr) minmax(300px, 380px); justify-content: stretch; }
+body.role-captain .mh-side { position: sticky; top: 76px; }
+@media (max-width: 1000px) { body.role-captain .mh-grid { grid-template-columns: minmax(0, 1fr); } body.role-captain .mh-side { position: static; } }
+
+.fb-post--pinned { border-color: color-mix(in srgb, var(--accent-color) 35%, var(--line)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-color) 8%, transparent), var(--shadow); }
+.fb-pin { display: inline-flex; align-items: center; gap: 4px; margin-right: 6px; color: var(--accent-color); font-weight: 800; }
+.fb-pin i { font-size: 0.72rem; }
+
+.pp { display: grid; gap: 14px; }
+.pp__top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.pp__top .fb-post__title { margin: 0; }
+.pp__date {
+    height: var(--control-h); padding: 0 30px 0 12px; border: 1px solid var(--line-strong); border-radius: 10px;
+    background-color: var(--input-bg); color: var(--ink); font: inherit; font-size: 1rem; font-weight: 800; max-width: 100%;
+}
+.pp__hours { font-weight: 800; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.pp__top .mh-chip { margin-left: auto; }
+
+.pp__slots { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+.pp-slot { display: flex; align-items: baseline; gap: 8px; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface-2); }
+.pp-slot.is-on { background: color-mix(in srgb, var(--good) 8%, var(--surface)); border-color: color-mix(in srgb, var(--good) 28%, var(--line)); }
+.pp-slot__half { font-weight: 900; color: var(--ink); }
+.pp-slot__time { font-size: 0.78rem; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.pp-slot__court { margin-left: auto; font-weight: 800; color: var(--text-muted); }
+.pp-slot.is-on .pp-slot__court { color: var(--good); }
+
+.pp-menu { padding-top: 12px; border-top: 1px dashed var(--line-strong); }
+.pp-menu__head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 8px; font-weight: 800; color: var(--ink); }
+.pp-menu__head small { font-weight: 500; font-size: 0.76rem; color: var(--text-muted); }
+.pp-menu__cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.pp-menu__half { display: block; margin-bottom: 4px; font-weight: 900; font-size: 0.9rem; color: var(--accent-color); }
+.pp-menu__col ol { margin: 0; padding-left: 1.4em; display: grid; gap: 2px; font-size: 0.9rem; color: var(--ink-2); }
+
+.pp__leave { padding-top: 12px; border-top: 1px solid var(--line); display: grid; gap: 12px; }
+.pp__leave-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.pp__leave-toggle { margin-left: auto; }
+.pp-mine { display: inline-flex; align-items: center; gap: 6px; padding: 4px 6px 4px 12px; border-radius: 999px; background: var(--bad-soft); color: var(--bad); font-size: 0.84rem; font-weight: 700; }
+.pp-mine--attend { background: var(--good-soft); color: var(--good); }
+.pp-mine .link-btn { font-size: 0.8rem; padding: 2px 6px; }
+
+.pp__form { display: grid; gap: 12px; padding: 14px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--line); }
+.pp__row { display: grid; grid-template-columns: 44px minmax(0, 1fr); align-items: center; gap: 10px; }
+.pp__label { font-size: 0.84rem; font-weight: 800; color: var(--text-muted); }
+.pp__presets { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.pp-seg { display: inline-flex; border: 1px solid var(--line-strong); border-radius: 10px; overflow: hidden; background: var(--surface); }
+.pp-seg .mh-preset { min-height: 34px; border: 0; border-radius: 0; padding: 0 14px; background: transparent; }
+.pp-seg .mh-preset + .mh-preset { border-left: 1px solid var(--line-strong); }
+.pp-seg .mh-preset.is-active { background: var(--accent-color); color: #fff; }
+.pp-quick { display: inline-flex; align-items: center; gap: 4px; }
+.pp-quick small { font-size: 0.78rem; font-weight: 700; color: var(--text-muted); margin-right: 2px; }
+.pp-quick .mh-preset { min-height: 30px; padding: 0 10px; font-size: 0.8rem; }
+.pp__time { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 14px; }
+.pp__time .mh-time-row select { font-size: 0.95rem; }
+.pp__reason {
+    width: 100%; height: var(--control-h); padding: 0 12px; box-sizing: border-box; border: 1px solid var(--line-strong);
+    border-radius: 10px; background: var(--input-bg); color: var(--ink); font: inherit; font-size: 0.93rem;
+}
+.pp__reason:focus, .pp__date:focus { outline: none; border-color: var(--accent-color); box-shadow: 0 0 0 3px var(--ring); }
+.pp__form-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+@media (max-width: 640px) {
+    .pp__top .mh-chip { margin-left: 0; }
+    .pp__row { grid-template-columns: 1fr; gap: 6px; }
+    .pp__time { grid-template-columns: 1fr; gap: 8px; }
+}
+
+/* pinned practice post: one column per half (time + court on top, that half's menu below) */
+.pp-menu__head { display: flex; align-items: baseline; gap: 8px; font-weight: 800; color: var(--ink); margin: 0 0 -6px; }
+.pp-halves { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+.pp-half { padding: 10px 12px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface-2); min-width: 0; }
+.pp-half.is-on { background: color-mix(in srgb, var(--good) 6%, var(--surface)); border-color: color-mix(in srgb, var(--good) 28%, var(--line)); }
+.pp-half__head { display: flex; align-items: baseline; gap: 8px; }
+.pp-half__name { font-weight: 900; font-size: 1.02rem; color: var(--ink); }
+.pp-half__time { font-size: 0.78rem; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.pp-half__court { margin-left: auto; font-weight: 800; color: var(--text-muted); }
+.pp-half.is-on .pp-half__court { color: var(--good); }
+.pp-half__menu { margin: 8px 0 0; padding: 8px 0 0 1.4em; border-top: 1px dashed var(--line-strong); display: grid; gap: 2px; font-size: 0.9rem; color: var(--ink-2); }
+.pp-half__empty { margin: 8px 0 0; padding-top: 8px; border-top: 1px dashed var(--line-strong); }
+/* time bar: green = there, red = away */
+.pp-track--present { background: color-mix(in srgb, var(--good) 55%, var(--surface)); border-color: color-mix(in srgb, var(--good) 50%, var(--line)); }
+.pp-track--present .mh-range-preview__fill--absent { background: var(--bad); opacity: 1; }
+.mh-range-preview__fill--attend { background: var(--good) !important; opacity: 1 !important; }
+.pp__row--legend { margin-top: -6px; }
+.pp-legend { display: flex; gap: 14px; font-size: 0.78rem; color: var(--text-muted); }
+.pp-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.pp-key { width: 14px; height: 8px; border-radius: 3px; display: inline-block; }
+.pp-key--present { background: var(--good); }
+.pp-key--absent { background: var(--bad); }
+.pp-key--off { background: var(--surface); border: 1px solid var(--line-strong); }
+@media (max-width: 640px) { .pp__row--legend { margin-top: 0; } }
+.pp__top .pp__date { width: auto !important; flex: 0 1 auto; min-width: 0; }
+
+/* home: pinned 練球文 + latest post; 貼文 page: the whole feed */
+.fb-feed__label { margin: 4px 2px -6px; font-size: 0.8rem; font-weight: 800; color: var(--text-muted); letter-spacing: 0.04em; }
+.fb-feed__more { display: flex; justify-content: center; }
+.posts-page { max-width: 760px; margin: 0 auto; }
+.posts-page__sentinel { display: flex; justify-content: center; padding: 18px 0 8px; min-height: 1px; }
+.pp-halves { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 640px) {
+    .pp-half { padding: 8px 10px 10px; }
+    .pp-half__head { flex-wrap: wrap; gap: 2px 6px; }
+    .pp-half__time { order: 3; flex-basis: 100%; }
+    .pp-half__menu { font-size: 0.84rem; padding-left: 1.25em; }
+}

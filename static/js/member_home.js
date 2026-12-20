@@ -1,11 +1,15 @@
-// Personal home panel (logged-in members): next practice + leave / "I'm coming" in one card,
-// captain headcount timeline, and the posts feed (posts.js). A leave shows up as a comment
-// under that day's 練球文.
+// Personal home panel (logged-in members). The practice card is the day's 練球文 itself, pinned at
+// the top of the feed (posts.js): date picker, courts, menu and the leave / "I'm coming" form, with
+// leaves as its comments. Plus the captain's headcount timeline.
 
 const memberHomeState = {
     attendance: [],
     upcoming: [],
     selectedDate: '',
+    practicePost: null,
+    courtSummary: [],
+    leaveOpen: false,
+    draft: null,
     menu: null,
     rosterDate: '',
     roster: null,
@@ -119,6 +123,8 @@ async function mhCourtSummary(dateIso) {
 }
 
 // ---- load + render -----------------------------------------------------------
+// The practice card IS the day's 練球文: posts.js renders it pinned at the top of the feed and asks
+// mhPracticeContent() for its body (date picker, courts, menu, leave form). Leaves become its comments.
 async function loadMemberHome({ keepFeed = false } = {}) {
     const root = document.getElementById('member-home');
     if (!root || !currentRole() || memberHomeState.loading) return;
@@ -136,153 +142,237 @@ async function loadMemberHome({ keepFeed = false } = {}) {
         const dates = upcoming.map((d) => d.date);
         if (!dates.includes(memberHomeState.selectedDate)) memberHomeState.selectedDate = dates[0] || '';
         if (!memberHomeState.rosterDate) memberHomeState.rosterDate = dates[0] || mhIsoDate(new Date());
-        await renderMemberHome(dates);
+        renderMemberGreeting();
+        if (typeof renderHomeComposer === 'function' && !document.querySelector('#mh-compose form')) renderHomeComposer();
+        await loadPracticePost();
         if (isCaptainRole()) loadAttendanceRoster();
     } finally {
         memberHomeState.loading = false;
     }
 }
 
-async function renderMemberHome(dates) {
+function renderMemberGreeting() {
     const greeting = document.getElementById('mh-greeting');
-    if (greeting) {
-        const type = mhMemberType();
-        greeting.innerHTML = `
-            <span class="mh-greeting__hi">嗨，${escapeHtml(getCurrentUsername())}</span>
-            <span class="mh-type-chip mh-type-chip--${type}">${type === 'retired' ? '退休隊員' : '現役隊員'}</span>`;
-    }
-    await renderNextPracticeCard(dates[0] || '');
-    renderAttendanceForm(dates);
-    if (typeof renderHomeComposer === 'function' && !document.querySelector('#mh-compose form')) renderHomeComposer();
+    if (!greeting) return;
+    const type = mhMemberType();
+    greeting.innerHTML = `
+        <span class="mh-greeting__hi">嗨，${escapeHtml(getCurrentUsername())}</span>
+        <span class="mh-type-chip mh-type-chip--${type}">${type === 'retired' ? '退休隊員' : '現役隊員'}</span>`;
 }
 
-async function renderNextPracticeCard(dateIso) {
-    const box = document.getElementById('mh-next');
-    if (!box) return;
-    if (!dateIso) {
-        box.innerHTML = `<h4 class="mh-card-title">下次練球</h4><p class="strategy-note">近期沒有排練球。隊長可以在下方「練球日曆」排練球日。</p>`;
-        return;
+// Fetch (or create) the 練球文 of the selected date, then redraw the feed with it pinned on top.
+async function loadPracticePost() {
+    const day = memberHomeState.selectedDate;
+    if (!day) {
+        memberHomeState.practicePost = null;
+    } else {
+        const [data, summary] = await Promise.all([
+            apiJson(`/api/posts/next_practice?date=${encodeURIComponent(day)}`).catch(() => null),
+            mhCourtSummary(day),
+        ]);
+        if (day !== memberHomeState.selectedDate) return; // another date was picked meanwhile
+        memberHomeState.practicePost = data?.post || null;
+        memberHomeState.courtSummary = summary;
     }
-    const summary = await mhCourtSummary(dateIso);
+    if (typeof renderHomeFeed === 'function') renderHomeFeed();
+}
+
+function mhPinnedPost() {
+    return memberHomeState.practicePost;
+}
+
+function mhIsPinned(post) {
+    return Boolean(post && memberHomeState.practicePost && post.id === memberHomeState.practicePost.id);
+}
+
+// Pick another date in the card -> show that day's 練球文 (created if it doesn't exist yet).
+async function changeMhDate(value) {
+    if (!value || value === memberHomeState.selectedDate) return;
+    memberHomeState.selectedDate = value;
+    memberHomeState.leaveOpen = false;
+    memberHomeState.draft = null;
+    await loadPracticePost();
+    if (isCaptainRole()) loadAttendanceRoster(value);
+}
+
+function mhDateOptions() {
+    const dates = memberHomeState.upcoming.map((d) => d.date);
+    const first = mhWindow(dates[0]);
+    const mineDates = new Set(mhMyRecords().map((row) => row.date));
     const retired = mhMemberType() === 'retired';
-    const mine = mhMyRecords().filter((row) => row.date === dateIso);
-    const slotRows = summary.map((slot) => {
-        const info = mhSlots().find((item) => item.key === slot.key);
-        const hits = info ? mine.filter((row) => mhOverlaps(row, info.start_min, info.end_min)) : [];
-        const myChip = hits.map((row) => `<span class="mh-chip ${retired ? 'mh-chip--good' : 'mh-chip--bad'}">${retired ? '會來' : '請假'} ${escapeHtml(mhRange(row))}</span>`).join('');
+    return dates.map((iso) => {
+        const w = mhWindow(iso);
+        const time = w.start === first.start && w.end === first.end ? '' : `（${mhFmt(w.start)}–${mhFmt(w.end)}）`;
+        const mark = mineDates.has(iso) ? (retired ? '・已登記' : '・已請假') : '';
+        return `<option value="${iso}" ${iso === memberHomeState.selectedDate ? 'selected' : ''}>${escapeHtml(mhDateLabel(iso))}・${escapeHtml(mhRelative(iso))}${time}${mark}</option>`;
+    }).join('');
+}
+
+// Body of the pinned 練球文.
+function mhPracticeContent(post) {
+    const day = memberHomeState.selectedDate;
+    const win = mhWindow(day);
+    const retired = mhMemberType() === 'retired';
+    const summary = memberHomeState.courtSummary || [];
+    const anyCourt = summary.some((slot) => slot.hasCourt);
+    // One column per half: its time and court on top, that half's planned menu below.
+    // (The menu is planned for the next practice only.)
+    const isNext = day === memberHomeState.upcoming[0]?.date;
+    const menu = memberHomeState.menu || {};
+    const halves = [menu.first_half || [], menu.second_half || []];
+    const hasMenu = isNext && halves.some((items) => items.length);
+    const columns = summary.map((slot, index) => {
+        const items = halves[index] || [];
+        const list = !isNext ? '' : (items.length
+            ? `<ol class="pp-half__menu">${items.map((item) => `<li>${escapeHtml(item.name || item)}</li>`).join('')}</ol>`
+            : '<p class="strategy-note pp-half__empty">尚未排菜單</p>');
         return `
-            <div class="mh-slot ${slot.hasCourt ? 'mh-slot--on' : 'mh-slot--off'}">
-                <span class="mh-slot__half">${escapeHtml(slotHalfLabel(slot.key) || slot.label)}</span>
-                <span class="mh-slot__time">${escapeHtml(slot.label)}</span>
-                <span class="mh-slot__court">${slot.unknown ? '未知' : (slot.hasCourt ? escapeHtml(slot.value) : '沒場')}</span>
-                <span class="mh-slot__mine">${myChip}</span>
+            <div class="pp-half ${slot.hasCourt ? 'is-on' : ''}">
+                <div class="pp-half__head">
+                    <span class="pp-half__name">${escapeHtml(slotHalfLabel(slot.key) || slot.label)}</span>
+                    <span class="pp-half__time">${escapeHtml(slot.label)}</span>
+                    <span class="pp-half__court">${slot.unknown ? '未知' : (slot.hasCourt ? `場 ${escapeHtml(slot.value)}` : '沒場')}</span>
+                </div>
+                ${list}
             </div>`;
     }).join('');
-    const menu = memberHomeState.menu || {};
-    const menuList = (items) => (items || []).length
-        ? `<ol class="mh-menu__list">${items.map((item) => `<li>${escapeHtml(item.name || item)}</li>`).join('')}</ol>`
-        : '<p class="strategy-note">尚未排定</p>';
-    const hasMenu = (menu.first_half || []).length || (menu.second_half || []).length;
-    const anyCourt = summary.some((slot) => slot.hasCourt);
-    box.innerHTML = `
-        <div class="mh-next__head">
-            <h4 class="mh-card-title">下次練球</h4>
-            <span class="mh-chip ${anyCourt ? 'mh-chip--good' : 'mh-chip--muted'}">${anyCourt ? '有場' : '目前沒場'}</span>
-        </div>
-        <div class="mh-next__date">
-            <strong>${escapeHtml(mhDateLabel(dateIso))}</strong>
-            <span>${escapeHtml(mhRelative(dateIso))}</span>
-            <em class="mh-next__time">${mhFmt(mhWindow(dateIso).start)}–${mhFmt(mhWindow(dateIso).end)}</em>
-        </div>
-        <div class="mh-slots">${slotRows}</div>
-        <div class="mh-menu">
-            <div class="mh-menu__head">預計菜單${menu.updated_at ? `<small>更新於 ${escapeHtml(menu.updated_at)}</small>` : ''}</div>
-            ${hasMenu ? `<div class="mh-menu__cols">
-                <div><span class="mh-menu__half">上半</span>${menuList(menu.first_half)}</div>
-                <div><span class="mh-menu__half">下半</span>${menuList(menu.second_half)}</div>
-            </div>` : '<p class="strategy-note">隊長還沒排這次的菜單。</p>'}
+    const menuNote = isNext
+        ? `<div class="pp-menu__head">預計菜單${menu.updated_at ? `<small>更新於 ${escapeHtml(menu.updated_at)}</small>` : ''}${hasMenu ? '' : '<small>隊長還沒排這次的菜單</small>'}</div>`
+        : '';
+
+    const mine = mhMyRecords().filter((row) => row.date === day).sort((a, b) => a.start_min - b.start_min);
+    const mineHtml = mine.map((row) => `
+        <span class="pp-mine ${retired ? 'pp-mine--attend' : ''}">${retired ? '你會來' : '你請假'} ${escapeHtml(mhRange(row))}${row.reason ? `・${escapeHtml(row.reason)}` : ''}${row.private ? ' <i class="fas fa-lock" title="只有隊長看得到原因"></i>' : ''}
+            <button type="button" class="link-btn" onclick="cancelAttendance(${Number(row.id)})">取消</button></span>`).join('');
+    const open = memberHomeState.leaveOpen;
+    return `
+        <div class="pp">
+            <div class="pp__top">
+                <h5 class="fb-post__title">${escapeHtml(post.title || '')}</h5>
+                <select class="pp__date" onchange="changeMhDate(this.value)" aria-label="選練球日期">${mhDateOptions()}</select>
+                <span class="pp__hours">${mhFmt(win.start)}–${mhFmt(win.end)}</span>
+                <span class="mh-chip ${anyCourt ? 'mh-chip--good' : 'mh-chip--muted'}">${anyCourt ? '有場' : '目前沒場'}</span>
+            </div>
+            ${menuNote}
+            <div class="pp-halves">${columns}</div>
+            <div class="pp__leave">
+                <div class="pp__leave-bar">
+                    ${mineHtml}
+                    <button type="button" class="court-btn ${open ? 'court-btn--ghost' : 'court-btn--primary'} pp__leave-toggle" onclick="toggleMhLeave()">${open ? '收起' : (mine.length ? (retired ? '改時間' : '改請假') : (retired ? '我會來' : '請假'))}</button>
+                </div>
+                ${open ? mhLeaveForm(day, retired) : ''}
+            </div>
         </div>`;
 }
 
-// ---- leave / "I'm coming" form with free time range ------------------------------
-function mhPresets(retired) {
-    const win = mhWindow();
-    const presets = [{ label: '整場', start: win.start, end: win.end }];
-    mhSlots().forEach((slot) => presets.push({ label: slotHalfLabel(slot.key) || slot.label, start: slot.start_min, end: slot.end_min }));
-    if (retired) {
-        presets.push({ label: '後半小時', start: win.end - 30, end: win.end });
-    } else {
-        presets.push({ label: '晚到 30 分', start: win.start, end: win.start + 30 });
-        presets.push({ label: '晚到 1 小時', start: win.start, end: win.start + 60 });
-        presets.push({ label: '早退 30 分', start: win.end - 30, end: win.end });
-    }
-    return presets;
+function toggleMhLeave() {
+    memberHomeState.leaveOpen = !memberHomeState.leaveOpen;
+    // open with the current leave of that day filled in: changing it replaces it on the server
+    const mine = mhMyRecords().filter((row) => row.date === memberHomeState.selectedDate);
+    memberHomeState.draft = memberHomeState.leaveOpen && mine.length
+        ? { start: mhFmt(mine[0].start_min), end: mhFmt(mine[0].end_min), reason: mine[0].reason || '', private: Boolean(mine[0].private) }
+        : null;
+    mhRerenderPinned();
+    if (memberHomeState.leaveOpen) document.getElementById('mh-reason')?.focus();
 }
 
-function renderAttendanceForm(dates) {
-    const box = document.getElementById('mh-leave');
-    if (!box) return;
-    const retired = mhMemberType() === 'retired';
-    if (!dates.length) {
-        box.innerHTML = `<h4 class="mh-card-title">${retired ? '我會來練球' : '請假'}</h4><p class="strategy-note">近期沒有排練球。</p>`;
-        return;
-    }
-    const win = mhWindow();
-    const timeNote = (iso) => {
-        const w = mhWindow(iso);
-        const d = mhWindow(dates[0]);
-        return w.start === d.start && w.end === d.end ? '' : `（${mhFmt(w.start)}–${mhFmt(w.end)}）`;
+function mhRerenderPinned() {
+    const post = memberHomeState.practicePost;
+    if (post && typeof updatePostEverywhere === 'function') updatePostEverywhere(post);
+}
+
+// Keep what was typed in the leave form when the pinned post re-renders (e.g. a new comment).
+function mhSaveDraft() {
+    const start = document.getElementById('mh-start');
+    if (!start) return;
+    memberHomeState.draft = {
+        start: start.value,
+        end: document.getElementById('mh-end')?.value,
+        reason: document.getElementById('mh-reason')?.value || '',
+        private: document.getElementById('mh-private')?.checked || false,
     };
-    const options = dates.map((iso) => `<option value="${iso}" ${iso === memberHomeState.selectedDate ? 'selected' : ''}>${escapeHtml(mhDateLabel(iso))}・${escapeHtml(mhRelative(iso))}${timeNote(iso)}</option>`).join('');
-    const presets = mhPresets(retired).map((preset) => `
-        <button type="button" class="mh-preset" data-start="${preset.start}" data-end="${preset.end}" onclick="applyMhPreset(this)">${escapeHtml(preset.label)}</button>`).join('');
+}
+
+function mhAfterRender() {
+    const draft = memberHomeState.draft;
+    if (draft && document.getElementById('mh-start')) {
+        mhSetSelectTime(document.getElementById('mh-start'), mhToMin(draft.start));
+        mhSetSelectTime(document.getElementById('mh-end'), mhToMin(draft.end));
+        document.getElementById('mh-reason').value = draft.reason;
+        const box = document.getElementById('mh-private');
+        if (box) box.checked = draft.private;
+    }
+    updateMhRangePreview();
+}
+
+// ---- leave / "I'm coming" form with free time range ------------------------------
+// Main choices (whole practice / one half) and quick adjustments (late / leave early).
+function mhPresets(retired) {
+    const win = mhWindow();
+    const main = [{ label: '整場', start: win.start, end: win.end }];
+    mhSlots().forEach((slot) => main.push({ label: slotHalfLabel(slot.key) || slot.label, start: slot.start_min, end: slot.end_min }));
+    const quick = retired
+        ? [{ group: '最後', label: '30 分', start: win.end - 30, end: win.end }]
+        : [
+            { group: '晚到', label: '30 分', start: win.start, end: win.start + 30 },
+            { group: '晚到', label: '1 小時', start: win.start, end: win.start + 60 },
+            { group: '早退', label: '30 分', start: win.end - 30, end: win.end },
+        ];
+    return { main, quick };
+}
+
+function mhPresetButton(preset, cls) {
+    return `<button type="button" class="mh-preset ${cls}" data-start="${preset.start}" data-end="${preset.end}" onclick="applyMhPreset(this)">${escapeHtml(preset.label)}</button>`;
+}
+
+function mhLeaveForm(day, retired) {
+    const win = mhWindow(day);
+    const { main, quick } = mhPresets(retired);
+    const groups = [];
+    quick.forEach((preset) => {
+        const last = groups[groups.length - 1];
+        if (last && last.name === preset.group) last.items.push(preset);
+        else groups.push({ name: preset.group, items: [preset] });
+    });
+    const quickHtml = groups.map((g) => `<span class="pp-quick"><small>${escapeHtml(g.name)}</small>${g.items.map((p) => mhPresetButton(p, 'pp-quick__btn')).join('')}</span>`).join('');
     const ticks = mhSlots().map((slot) => `<span style="left:${((slot.start_min - win.start) / (win.end - win.start)) * 100}%">${escapeHtml(slotHalfLabel(slot.key) || '')}</span>`).join('');
-
-    const records = mhMyRecords().slice().sort((a, b) => a.date.localeCompare(b.date) || a.start_min - b.start_min);
-    const myList = records.length
-        ? `<ul class="mh-my-records">${records.map((row) => `
-            <li>
-                <span class="mh-my-records__date">${escapeHtml(mhDateLabel(row.date))}</span>
-                <span class="mh-my-records__slots">${escapeHtml(mhRange(row))}</span>
-                <span class="mh-my-records__reason">${escapeHtml(row.reason || '')}${row.private ? ' <i class="fas fa-lock" title="只有隊長看得到原因"></i>' : ''}</span>
-                <button type="button" class="link-btn" onclick="cancelAttendance(${Number(row.id)})">取消</button>
-            </li>`).join('')}</ul>`
-        : `<p class="strategy-note">${retired ? '還沒有登記要來的日期。' : '目前沒有請假。'}</p>`;
-
-    box.innerHTML = `
-        <h4 class="mh-card-title">${retired ? '我會來練球' : '請假'}</h4>
-        <p class="strategy-note">${retired ? '退休隊員預設不會來，選好日期和時間讓隊長知道你會來。' : '現役隊員預設全程都會到；晚到、早退或整場不能來都在這裡登記。'}</p>
-        <form class="mh-form" onsubmit="submitAttendance(event)">
-            <label class="mh-field">
-                <span>日期</span>
-                <select id="mh-date" onchange="changeMhDate(this.value)">
-                    ${options}
-                </select>
-            </label>
-            <div class="mh-field">
-                <span>${retired ? '會來的時間' : '不在的時間'}</span>
-                <div class="mh-presets">${presets}</div>
-                <div class="mh-time-row">
-                    <select id="mh-start" onchange="updateMhRangePreview()" aria-label="開始時間">${mhTimeOptions(win.start, win.end - MH_TIME_STEP, win.start)}</select>
-                    <span>到</span>
-                    <select id="mh-end" onchange="updateMhRangePreview()" aria-label="結束時間">${mhTimeOptions(win.start + MH_TIME_STEP, win.end, win.end)}</select>
-                </div>
-                <div class="mh-range-preview" aria-hidden="true">
-                    <div class="mh-range-preview__track"><div class="mh-range-preview__fill mh-range-preview__fill--${retired ? 'attend' : 'absent'}" id="mh-range-fill"></div></div>
-                    <div class="mh-range-preview__ticks">${ticks}<span style="left:100%"></span></div>
-                    <div class="mh-range-preview__labels"><span>${mhFmt(win.start)}</span><span id="mh-range-text"></span><span>${mhFmt(win.end)}</span></div>
+    return `
+        <form class="pp__form" onsubmit="submitAttendance(event)">
+            <div class="pp__row">
+                <span class="pp__label">${retired ? '會來' : '不在'}</span>
+                <div class="pp__presets">
+                    <div class="pp-seg" role="group" aria-label="時段">${main.map((p) => mhPresetButton(p, 'pp-seg__btn')).join('')}</div>
+                    ${quickHtml}
                 </div>
             </div>
-            <label class="mh-field">
-                <span>${retired ? '備註（選填）' : '原因'}</span>
-                <textarea id="mh-reason" rows="2" maxlength="200" placeholder="${retired ? '例如：會帶飲料' : '例如：期中考、實驗課晚下課'}" ${retired ? '' : 'required'}></textarea>
-            </label>
-            ${retired ? '' : `<label class="mh-check"><input type="checkbox" id="mh-private"> 原因只讓隊長看到</label>`}
-            <button type="submit" class="court-btn court-btn--primary">${retired ? '登記會來' : '送出請假'}</button>
-        </form>
-        <div class="mh-my-records__head">我的登記</div>
-        ${myList}`;
-    updateMhRangePreview();
+            <div class="pp__row">
+                <span class="pp__label">時間</span>
+                <div class="pp__time">
+                    <div class="mh-time-row">
+                        <select id="mh-start" onchange="updateMhRangePreview()" aria-label="開始時間">${mhTimeOptions(win.start, win.end - MH_TIME_STEP, win.start)}</select>
+                        <span>到</span>
+                        <select id="mh-end" onchange="updateMhRangePreview()" aria-label="結束時間">${mhTimeOptions(win.start + MH_TIME_STEP, win.end, win.end)}</select>
+                    </div>
+                    <div class="mh-range-preview" aria-hidden="true">
+                        <div class="mh-range-preview__track pp-track${retired ? '' : ' pp-track--present'}"><div class="mh-range-preview__fill mh-range-preview__fill--${retired ? 'attend' : 'absent'}" id="mh-range-fill"></div></div>
+                        <div class="mh-range-preview__ticks">${ticks}<span style="left:100%"></span></div>
+                        <div class="mh-range-preview__labels"><span>${mhFmt(win.start)}</span><span id="mh-range-text"></span><span>${mhFmt(win.end)}</span></div>
+                    </div>
+                </div>
+            </div>
+            <div class="pp__row pp__row--legend">
+                <span></span>
+                <div class="pp-legend"><span><i class="pp-key pp-key--present"></i>會在</span>${retired ? '<span><i class="pp-key pp-key--off"></i>不會來</span>' : '<span><i class="pp-key pp-key--absent"></i>不在</span>'}</div>
+            </div>
+            <div class="pp__row">
+                <label class="pp__label" for="mh-reason">${retired ? '備註' : '原因'}</label>
+                <input type="text" id="mh-reason" class="pp__reason" maxlength="200" placeholder="${retired ? '選填，例如：會帶飲料' : '例如：期中考、實驗課晚下課'}" ${retired ? '' : 'required'}>
+            </div>
+            <div class="pp__form-bar">
+                ${retired ? '<span class="strategy-note">退休隊員預設不會來，登記後隊長就知道你會來。</span>' : '<label class="mh-check"><input type="checkbox" id="mh-private"> 原因只讓隊長看到</label>'}
+                <button type="submit" class="court-btn court-btn--primary">${retired ? '登記會來' : '送出請假'}</button>
+            </div>
+        </form>`;
 }
 
 function applyMhPreset(button) {
@@ -311,43 +401,34 @@ function updateMhRangePreview() {
     });
 }
 
-// Another date can have another practice time: redraw presets / time pickers for it.
-function changeMhDate(value) {
-    const reason = document.getElementById('mh-reason')?.value || '';
-    const isPrivate = document.getElementById('mh-private')?.checked || false;
-    memberHomeState.selectedDate = value;
-    renderAttendanceForm(memberHomeState.upcoming.map((d) => d.date));
-    document.getElementById('mh-reason').value = reason;
-    const box = document.getElementById('mh-private');
-    if (box) box.checked = isPrivate;
-}
-
 async function submitAttendance(event) {
     event.preventDefault();
-    const select = document.getElementById('mh-date');
-    const date = select.value;
+    const date = memberHomeState.selectedDate;
     const start = document.getElementById('mh-start').value;
     const end = document.getElementById('mh-end').value;
     const reason = document.getElementById('mh-reason').value.trim();
     const isPrivate = document.getElementById('mh-private')?.checked || false;
     if (!date) return showToast('請選擇日期。', 'error');
     if (!(mhToMin(end) > mhToMin(start))) return showToast('結束時間要晚於開始時間。', 'error');
-    try {
-        const saved = await apiJson('/api/attendance', { method: 'POST', body: { date, start, end, reason, private: isPrivate } });
-        showToast(mhMemberType() === 'retired' ? '已登記，也留言在練球文底下了！' : '已送出請假，也留言在練球文底下了。', 'success');
-        await loadMemberHome({ keepFeed: true });
-        if (typeof refreshPracticePost === 'function') refreshPracticePost(saved.post_id);
-    } catch (error) {
-        showToast(error.message || '登記失敗。', 'error');
-    }
+    const button = event.target.querySelector('button[type="submit"]');
+    await withButtonLoading(button, '送出中', async () => {
+        try {
+            await apiJson('/api/attendance', { method: 'POST', body: { date, start, end, reason, private: isPrivate } });
+            showToast(mhMemberType() === 'retired' ? '已登記，留言在這篇底下了！' : '已送出請假，留言在這篇底下了。', 'success');
+            memberHomeState.leaveOpen = false;
+            memberHomeState.draft = null;
+            await loadMemberHome({ keepFeed: true });
+        } catch (error) {
+            showToast(error.message || '登記失敗。', 'error');
+        }
+    });
 }
 
 async function cancelAttendance(recordId) {
     if (!confirm('取消這筆登記？')) return;
     try {
-        const result = await apiJson(`/api/attendance/${recordId}`, { method: 'DELETE' });
+        await apiJson(`/api/attendance/${recordId}`, { method: 'DELETE' });
         await loadMemberHome({ keepFeed: true });
-        if (result.post_id && typeof refreshPracticePost === 'function') refreshPracticePost(result.post_id);
     } catch (error) {
         showToast(error.message || '取消失敗。', 'error');
     }

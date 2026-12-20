@@ -262,6 +262,9 @@ def _write_practice_post(day: str, existing=None) -> int:
         meta = json.loads(existing.get("meta") or "{}")
         if meta.get("edited"):
             return existing["id"]  # a captain edited it: keep their version
+        if (existing.get("title"), existing.get("body"), existing.get("meta")) == \
+                (values["title"], values["body"], values["meta"]):
+            return existing["id"]  # nothing changed: no write, no Drive re-sync
         db.update("posts", values, [("eq", "id", existing["id"])])
         post_id = existing["id"]
     else:
