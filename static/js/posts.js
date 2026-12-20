@@ -26,6 +26,15 @@ function postAvatar(post) {
     return userAvatar(post.author, '');
 }
 
+// 暱稱 if they set one (the roster may arrive after this is drawn: team.js fills it in then).
+function displayName(name) {
+    return typeof teamDisplayName === 'function' ? teamDisplayName(name) : (name || '');
+}
+
+function nameTag(name) {
+    return `<span data-name="${escapeHtml(name || '')}">${escapeHtml(displayName(name))}</span>`;
+}
+
 function userAvatar(name, size = 'sm') {
     if (typeof teamAvatar === 'function' && name) return teamAvatar(name, size); // 頭貼 + online dot
     return `<span class="member-avatar fb-avatar${size ? ` fb-avatar--${size}` : ''}">${escapeHtml(String(name || '?').charAt(0).toUpperCase())}</span>`;
@@ -94,7 +103,7 @@ function commentThreads(post) {
 }
 
 function renderComment(post, c, threadId, isReply, threadAuthor) {
-    const replyTo = isReply && c.reply_to && c.reply_to !== threadAuthor ? `<span class="fb-comment__to"><i class="fas fa-caret-right"></i> ${escapeHtml(c.reply_to)}</span>` : '';
+    const replyTo = isReply && c.reply_to && c.reply_to !== threadAuthor ? `<span class="fb-comment__to"><i class="fas fa-caret-right"></i> ${nameTag(c.reply_to)}</span>` : '';
     const reply = `<button type="button" class="link-btn" onclick="startReply(${post.id}, ${threadId}, ${c.id})">回覆</button>`;
     const remove = c.can_delete ? `<button type="button" class="link-btn" onclick="deleteComment(${post.id}, ${c.id}, ${c.attendance_id ? 'true' : 'false'})">${c.attendance_id ? '取消請假' : '刪除'}</button>` : '';
     return `
@@ -102,7 +111,7 @@ function renderComment(post, c, threadId, isReply, threadAuthor) {
             ${userAvatar(c.username)}
             <div class="fb-comment__main">
                 <div class="fb-comment__bubble">
-                    <div class="fb-comment__who"><strong>${escapeHtml(c.username)}</strong>${roleBadge(c.role)}${replyTo}<small>${postTime(c.created_at)}</small></div>
+                    <div class="fb-comment__who"><strong>${nameTag(c.username)}</strong>${roleBadge(c.role)}${replyTo}<small>${postTime(c.created_at)}</small></div>
                     <div class="fb-comment__text">${linkify(c.body).replace(/\n/g, '<br>')}</div>
                 </div>
                 <div class="fb-comment__meta">${reply}${remove}</div>
@@ -115,7 +124,7 @@ function renderReplyForm(post, threadId) {
     return `
         <form class="fb-comment-form fb-comment-form--reply" onsubmit="submitComment(event, ${post.id}, ${replyTarget.commentId})">
             ${userAvatar(getCurrentUsername())}
-            <input type="text" maxlength="2000" placeholder="回覆 ${escapeHtml(replyTarget.username)}……" aria-label="回覆 ${escapeHtml(replyTarget.username)}">
+            <input type="text" maxlength="2000" placeholder="回覆 ${escapeHtml(displayName(replyTarget.username))}……" aria-label="回覆 ${escapeHtml(displayName(replyTarget.username))}">
             <button type="button" class="fb-comment-form__cancel" title="取消" onclick="cancelReply(${post.id})"><i class="fas fa-times"></i></button>
             <button type="submit" class="fb-comment-form__send" title="送出"><i class="fas fa-paper-plane"></i></button>
         </form>`;
@@ -204,7 +213,7 @@ function renderPostCard(post, { pinned = false } = {}) {
             <header class="fb-post__head">
                 ${postAvatar(post)}
                 <div class="fb-post__who">
-                    <strong>${isMatchPost(post) ? '比賽小幫手' : (post.auto ? '練球小幫手' : escapeHtml(post.author || ''))}</strong>
+                    <strong>${isMatchPost(post) ? '比賽小幫手' : (post.auto ? '練球小幫手' : nameTag(post.author || ''))}</strong>
                     <small>${pinned ? '<span class="fb-pin"><i class="fas fa-thumbtack"></i> 置頂</span>' : ''}${roleBadge(post.author_role)}${postTime(post.created_at)} · <i class="fas ${post.visibility === 'public' ? 'fa-globe-asia' : 'fa-user-friends'}" title="${post.visibility === 'public' ? '公開' : '只有隊員'}"></i></small>
                 </div>
                 <div class="fb-post__actions">

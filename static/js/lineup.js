@@ -175,7 +175,7 @@ const LU_BALL_ART = [
 function luTokenSvg(player, [x, y], index) {
     const role = luRole(player.role);
     const selected = luState.selected === player.id;
-    const name = player.name || '';
+    const name = (typeof displayName === 'function' ? displayName(player.name) : player.name) || '';
     return `
         <g class="lu-token${selected ? ' is-selected' : ''}" data-kind="player" data-id="${player.id}" style="transform: translate(${x}px, ${y}px)" role="button" aria-label="${escapeHtml(`${role.label} ${name}`)}">
             <circle class="lu-token__hit" r="0.95"/>
@@ -243,7 +243,7 @@ function luNameControl(player) {
     const custom = player.name && !known;
     const active = luState.members.filter((m) => m.member_type === 'active');
     const retired = luState.members.filter((m) => m.member_type !== 'active');
-    const opt = (m) => `<option value="${escapeHtml(m.username)}" ${m.username === player.name ? 'selected' : ''}>${escapeHtml(m.username)}</option>`;
+    const opt = (m) => `<option value="${escapeHtml(m.username)}" ${m.username === player.name ? 'selected' : ''}>${escapeHtml(displayName(m.username))}</option>`;
     return `
         <select class="lu-player__name" onchange="luPickName('${player.id}', this.value)" aria-label="球員">
             <option value="" ${!player.name ? 'selected' : ''}>— 選人 —</option>

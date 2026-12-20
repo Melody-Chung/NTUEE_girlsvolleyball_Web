@@ -42,7 +42,15 @@ async function loadTeamDirectory() {
     teamState.me = data.me || getCurrentUsername();
     teamState.loaded = true;
     paintAvatars();
+    paintNames();
     paintTopbarAvatar();
+}
+
+// Names drawn before the roster arrived (or before a 暱稱 changed) show the 暱稱 now.
+function paintNames(root = document) {
+    root.querySelectorAll('[data-name]').forEach((el) => {
+        if (el.dataset.name) el.textContent = teamDisplayName(el.dataset.name);
+    });
 }
 
 function startPresence() {
@@ -333,6 +341,7 @@ function teamProfileChanged(me) {
     teamState.byName[me.username] = { ...(teamState.byName[me.username] || {}), ...me };
     teamState.members = teamState.members.map((m) => (m.username === me.username ? { ...m, ...me } : m));
     paintAvatars();
+    paintNames();
     document.querySelector('.avatar .presence-dot')?.remove();
     paintTopbarAvatar();
     if (typeof sectionLoadState !== 'undefined') delete sectionLoadState.home; // 現役 / 退休 changes the leave form

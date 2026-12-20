@@ -60,7 +60,7 @@ function closeNotifications() {
 }
 
 function notificationText(item) {
-    const who = `<strong>${escapeHtml(item.actor)}</strong>`;
+    const who = `<strong>${nameTag(item.actor)}</strong>`;
     const where = `<strong>${escapeHtml(item.post_title)}</strong>`;
     return item.kind === 'reply' ? `${who} 回覆了你在 ${where} 的留言` : `${who} 在 ${where} 留言`;
 }

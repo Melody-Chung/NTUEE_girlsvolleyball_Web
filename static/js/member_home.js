@@ -158,7 +158,7 @@ function renderMemberGreeting() {
     if (!greeting) return;
     const type = mhMemberType();
     greeting.innerHTML = `
-        <span class="mh-greeting__hi">嗨，${escapeHtml(getCurrentUsername())}</span>
+        <span class="mh-greeting__hi">嗨，${nameTag(getCurrentUsername())}</span>
         <span class="mh-type-chip mh-type-chip--${type}">${type === 'retired' ? '退休隊員' : '現役隊員'}</span>`;
 }
 
@@ -617,7 +617,7 @@ function mhBindChartHover(roster) {
         tip.hidden = false;
         tip.innerHTML = `
             <div class="mh-chart__tip-head"><strong>${mhFmt(t)}</strong><span>${info.count} 人在場</span></div>
-            ${info.absent.length ? `<div class="mh-chart__tip-row"><span class="mh-chart__key mh-chart__key--absent"></span>請假：${info.absent.map((a) => escapeHtml(a.username)).join('、')}</div>` : ''}
+            ${info.absent.length ? `<div class="mh-chart__tip-row"><span class="mh-chart__key mh-chart__key--absent"></span>請假：${info.absent.map((a) => escapeHtml(displayName(a.username))).join('、')}</div>` : ''}
             ${info.retired.length ? `<div class="mh-chart__tip-row"><span class="mh-chart__key mh-chart__key--retired"></span>退休來：${info.retired.map(escapeHtml).join('、')}</div>` : ''}`;
         const left = (px / W) * rect.width;
         tip.style.left = `${Math.min(rect.width - tip.offsetWidth - 4, Math.max(4, left + 12))}px`;
@@ -646,7 +646,7 @@ function mhPeopleTimeline(roster) {
                 title="${escapeHtml(`${mhRange(range)}${range.reason ? `・${range.reason}` : ''}`)}">${escapeHtml(mhRange(range))}${range.reason ? `<small>${escapeHtml(range.reason)}</small>` : ''}</span>`).join('');
         return `
             <div class="mh-people-tl__row">
-                <span class="mh-people-tl__name">${escapeHtml(member.username)}${retired ? '<small>退休</small>' : ''}</span>
+                <span class="mh-people-tl__name">${nameTag(member.username)}${retired ? '<small>退休</small>' : ''}</span>
                 <div class="mh-people-tl__track ${retired ? '' : 'mh-people-tl__track--present'}">${dividers}${bars}</div>
             </div>`;
     }).join('');
@@ -658,11 +658,11 @@ function mhPeopleTimeline(roster) {
                 <span><i class="mh-chart__key mh-chart__key--retired"></i>退休會來</span>
             </div>
             ${rows || '<p class="strategy-note">這天沒有人請假，也沒有退休隊員登記。</p>'}
-            ${fullyHere.length ? `<p class="pp-roster__full"><b>全程在場 ${fullyHere.length}</b>　${fullyHere.map((m) => escapeHtml(m.username)).join('、')}</p>` : ''}
+            ${fullyHere.length ? `<p class="pp-roster__full"><b>全程在場 ${fullyHere.length}</b>　${fullyHere.map((m) => nameTag(m.username)).join('、')}</p>` : ''}
         </div>`;
 }
 
 function mhStepsTable(steps) {
     return `<table class="court-table mh-steps-table"><thead><tr><th>時間</th><th>人數</th><th>請假</th><th>退休來</th></tr></thead><tbody>${steps.map((s) => `
-        <tr><td>${mhFmt(s.from)}–${mhFmt(s.to)}</td><td>${s.count}</td><td>${s.absent.map((a) => escapeHtml(a.username)).join('、') || '—'}</td><td>${s.retired.map(escapeHtml).join('、') || '—'}</td></tr>`).join('')}</tbody></table>`;
+        <tr><td>${mhFmt(s.from)}–${mhFmt(s.to)}</td><td>${s.count}</td><td>${s.absent.map((a) => nameTag(a.username)).join('、') || '—'}</td><td>${s.retired.map(nameTag).join('、') || '—'}</td></tr>`).join('')}</tbody></table>`;
 }
