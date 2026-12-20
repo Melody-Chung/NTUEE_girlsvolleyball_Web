@@ -171,7 +171,7 @@ function vbRenderLobby() {
         ['扣殺', '<kbd class="wide">Space</kbd> 跳，空中按 <kbd class="wide">Shift</kbd>', '球快碰到手才按是「完美扣殺」；太早按只會輕扣。'],
         ['瞄準', '扣的時候按住方向', '往前＝打深（小心出界）、往後＝打網前、不按＝找空檔。'],
         ['飛撲', '方向 + <kbd>S</kbd>', '球還很遠時，往球的方向撲過去救球。'],
-        ['攔網', '對面要扣時在網前 <kbd class="wide">Space</kbd>', '兩個人一起跳是「雙人攔網」，連大招都擋得住。'],
+        ['攔網', '對面要扣時在網前 <kbd class="wide">Space</kbd>', '兩個人一起跳是「雙人攔網」，連大招都擋得住。有時球會打手掉到攔網的人後面，還可以接。對方發球時不能攔（攔發球犯規）。'],
         ['快攻', '舉球之前先在網前起跳', '舉球的人會直接把球送到你手上，很難防。'],
         ['跳發', '發球時先 <kbd class="wide">Space</kbd> 再 <kbd class="wide">Shift</kbd>', '比一般發球快很多。'],
         ['大招', '能量滿了在空中 <kbd class="wide">Shift</kbd>+<kbd class="wide">Space</kbd>', '流星扣！隊友在旁邊一起跳就是「合體大招」。'],
@@ -774,8 +774,11 @@ function vbTouch(s, p) {
     const dir = vbDir(side);
     const airborne = !p.onGround && p.y < VB.GROUND_Y - 30;
     const attackIn = s.lastTeam === 1 - side && s.lastKind === 'spike' && b.vx * dir < 0 && s.fx !== 'tip';
-    if (airborne && attackIn && Math.abs(p.x - VB.NET_X) < 85 && b.y < VB.NET_TOP + 40) {
-        if (vbBlock(s, p)) return;
+    const serveIn = s.serveBall && s.lastTeam === 1 - side;
+    s.serveBall = false;
+    if (airborne && Math.abs(p.x - VB.NET_X) < 85 && b.y < VB.NET_TOP + 40) {
+        if (serveIn) { vbFault(s, side, '攔發球犯規！', p); return; } // you may not block a serve
+        if (attackIn && vbBlock(s, p)) return;
     }
     if (s.lastTeam !== side) { s.touches[side] = 0; s.lastToucher = null; s.rally = []; }
     const teamSize = vbTeam(s, side).length;
@@ -1084,6 +1087,29 @@ function vbBlock(s, p) {
         vbEvent(s, 'net');
         return true; // the ball goes on
     }
+    if (!iron && power >= 1 && Math.random() < (double ? 0.1 : 0.25)) {
+        // 打手: it rips off the blocker's fingers and drops behind them — their side can still dig it
+        const R = VB.BALL_R;
+        b.x = VB.NET_X - dir * (VB.NET_HALF + R + 2);
+        b.y = Math.min(b.y, VB.NET_TOP - R - 4);
+        b.vx = -dir * vbRand(80, 190);
+        b.vy = -vbRand(260, 400);
+        s.lastTeam = side;
+        s.touches = [0, 0]; // a block touch is not one of the three
+        s.lastToucher = null;
+        s.rally = [];
+        s.lastKind = 'block';
+        s.fx = '';
+        s.ballG = 1;
+        s.quickFor = null;
+        s.touchSeq += 1;
+        wall.forEach((q) => { q.cool = 0.45; });
+        const hitter = s.players.find((q) => q.side !== side && !q.onGround && Math.abs(q.x - VB.NET_X) < 200);
+        if (hitter) vbStyle(s, hitter, 10);
+        vbPop(s, '打手！球掉到後面', p.x, p.y - 64, '#fdba74', 1.2);
+        vbEvent(s, 'net');
+        return true;
+    }
     b.vx = dir * vbRand(150, 250);
     b.vy = vbRand(40, 140);
     b.y = Math.min(b.y, VB.NET_TOP - VB.BALL_R - 4);
@@ -1140,6 +1166,7 @@ function vbOut(s) {
 function vbPoint(s, winner, text) {
     s.phase = 'point';
     s.phaseT = 0;
+    s.serveBall = false;
     s.score[winner] += 1;
     s.scoreAt = s.scoreAt || [-9, -9];
     s.scoreAt[winner] = s.t;
@@ -1206,6 +1233,7 @@ function vbServe(s, server, jump) {
     s.rally = [];
     s.touchSeq += 1;
     s.lastKind = jump ? 'spike' : 'serve';
+    s.serveBall = true; // until the other side touches it: blocking it is a fault
     s.serveJump = false;
     server.cool = 0.5;
     server.serveCmd = null;
@@ -1407,7 +1435,7 @@ function vbAI(s, p, dt) {
             const fromThem = s.lastTeam === 1 - p.side;
             const land = pred ? vbPredict(b, VB.FLOOR - VB.BALL_R) : null;
             const goingOut = land && (land.x < VB.COURT_L - 4 || land.x > VB.COURT_R + 4);
-            if (theirs && front && ai.block && s.touches[1 - p.side] >= 1 && s.lastKind !== 'spike') {
+            if (theirs && front && ai.block && !s.serveBall && s.touches[1 - p.side] >= 1 && s.lastKind !== 'spike') {
                 // they are building an attack: go up at the net to block it
                 ai.mode = 'block';
                 ai.target = VB.NET_X - dir * 40;
