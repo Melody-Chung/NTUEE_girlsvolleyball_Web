@@ -1063,3 +1063,21 @@ select.video-control-input, .menu-inline-field select, .settings-field select { 
     }
 }
 .mb-auto__panel .court-btn { justify-self: start; align-self: flex-start; }
+
+/* --- settings: contacts, one row per person (who | display name | link) --- */
+.contact-rows { display: grid; gap: 8px; }
+.contact-rows__head, .contact-rows__row {
+    display: grid; grid-template-columns: 84px minmax(120px, 220px) minmax(0, 1fr); gap: 10px; align-items: center;
+}
+.contact-rows__head span { font-size: 0.78rem; font-weight: 700; color: var(--text-muted); }
+.contact-rows__who { font-size: 0.9rem; font-weight: 700; color: var(--ink); }
+.contact-rows input {
+    width: 100%; min-width: 0; height: var(--control-h); padding: 0 12px; box-sizing: border-box;
+    border: 1px solid var(--line-strong); border-radius: 10px; background: var(--input-bg); color: var(--ink); font: inherit; font-size: 0.93rem;
+}
+.contact-rows input:focus { outline: none; border-color: var(--accent-color); box-shadow: 0 0 0 3px var(--ring); }
+@media (max-width: 640px) {
+    .contact-rows__head { display: none; }
+    .contact-rows__row { grid-template-columns: 1fr; gap: 6px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+    .contact-rows__row:last-child { border-bottom: 0; padding-bottom: 0; }
+}

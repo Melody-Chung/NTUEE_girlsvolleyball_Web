@@ -129,6 +129,12 @@ function textInput(path, { placeholder = '', type = 'text', dataType = '' } = {}
     return `<input type="${type}" data-path="${path}" ${dataType ? `data-type="${dataType}"` : ''} value="${escapeHtml(String(shown))}" placeholder="${escapeHtml(placeholder)}">`;
 }
 
+function contactRow(label, namePath, linkPath, namePlaceholder, linkPlaceholder) {
+    const nameInput = textInput(namePath, { placeholder: namePlaceholder }).replace('<input ', `<input aria-label="${label}${namePlaceholder}" `);
+    const linkInput = textInput(linkPath, { placeholder: linkPlaceholder, type: 'url' }).replace('<input ', `<input aria-label="${label}連結" `);
+    return `<div class="contact-rows__row" role="row"><span class="contact-rows__who" role="rowheader">${label}</span>${nameInput}${linkInput}</div>`;
+}
+
 function numberInput(path, min, max, step = 1) {
     return `<input type="number" data-path="${path}" data-type="${step === 1 ? 'int' : 'float'}" min="${min}" max="${max}" step="${step}" value="${escapeHtml(String(settingsValue(path) ?? ''))}">`;
 }
@@ -155,17 +161,14 @@ function renderTeamSettings() {
             ${field('頁尾版權文字', textInput('team.copyright', { placeholder: '© 2026 ...' }))}
         `, '這些資料會顯示在網站標題、頁尾與 FB 貼文中。'),
         card('聯絡人', `
-            <div class="settings-grid">
-                ${field('隊長名字', textInput('contacts.captain_name'))}
-                ${field('隊長連結', textInput('contacts.captain_link', { placeholder: 'https://instagram.com/...' }))}
-                ${field('副隊長名字', textInput('contacts.vice_name'))}
-                ${field('副隊長連結', textInput('contacts.vice_link'))}
-                ${field('IG 名稱', textInput('contacts.ig_text'))}
-                ${field('IG 連結', textInput('contacts.ig_link'))}
-                ${field('FB 社團名稱', textInput('contacts.fb_group_name'))}
-                ${field('FB 社團網址', textInput('contacts.fb_group_url', { placeholder: 'https://www.facebook.com/groups/...' }))}
+            <div class="contact-rows" role="table" aria-label="聯絡人">
+                <div class="contact-rows__head" role="row"><span></span><span role="columnheader">顯示名稱</span><span role="columnheader">連結</span></div>
+                ${contactRow('隊長', 'contacts.captain_name', 'contacts.captain_link', '名字', 'https://www.facebook.com/...')}
+                ${contactRow('副隊長', 'contacts.vice_name', 'contacts.vice_link', '名字', 'https://www.facebook.com/...')}
+                ${contactRow('Instagram', 'contacts.ig_text', 'contacts.ig_link', '帳號名稱', 'https://www.instagram.com/...')}
+                ${contactRow('FB 社團', 'contacts.fb_group_name', 'contacts.fb_group_url', '社團名稱', 'https://www.facebook.com/groups/...')}
             </div>
-        `),
+        `, '顯示在網站頁尾；有填連結的會變成可以點的連結。'),
     ].join('');
 }
 
