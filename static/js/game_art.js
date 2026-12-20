@@ -482,7 +482,6 @@ function vbaArm(ctx, p, look, side, st) {
 
 function vbaHead(ctx, p, look, face, s, t, swinging) {
     const hy = -40;
-    const team = VB_TEAMS[p.side];
     const outline = 'rgba(11,16,32,0.6)';
     // ponytail swings with movement
     const sway = vbClamp(-(p.vx || 0) / 340, -1, 1) * 8 + Math.sin(t * 7 + p.x * 0.05) * 1.5 + (p.vy || 0) / 260;
@@ -509,11 +508,9 @@ function vbaHead(ctx, p, look, face, s, t, swinging) {
     ctx.quadraticCurveTo(face * 6, hy - 6, -face * 2, hy - 4);
     ctx.quadraticCurveTo(-face * 10, hy - 2, -16 * 0.98, hy + 2);
     ctx.closePath(); ctx.fill();
-    // headband
-    ctx.strokeStyle = team.color; ctx.lineWidth = 4;
-    ctx.beginPath(); ctx.arc(0, hy, 15.5, Math.PI * 1.08, Math.PI * 1.92); ctx.stroke();
-    ctx.strokeStyle = 'rgba(255,255,255,0.65)'; ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.arc(0, hy, 16.8, Math.PI * 1.15, Math.PI * 1.4); ctx.stroke();
+    // a little shine on the hair
+    ctx.strokeStyle = 'rgba(255,255,255,0.22)'; ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.arc(0, hy, 13.5, Math.PI * 1.2, Math.PI * 1.45); ctx.stroke();
     // face looks at the ball
     const b = s.ball;
     const ang = Math.atan2(b.y - (p.y + hy), b.x - p.x);

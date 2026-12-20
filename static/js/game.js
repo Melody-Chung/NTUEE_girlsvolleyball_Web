@@ -676,9 +676,13 @@ function vbStepBall(s, dt) {
     // net: the band on top bounces up, the rest is a wall
     if (Math.abs(b.x - VB.NET_X) < VB.NET_HALF + R && b.y > VB.NET_TOP - R) {
         if (b.y < VB.NET_TOP && b.vy > 0) {
+            if (s.phase === 'play' && b.vy > 150) vbEvent(s, 'net');
             b.vy = -Math.abs(b.vy) * 0.45;
             b.vx *= 0.7;
             b.y = VB.NET_TOP - R;
+            // a ball on the tape always tips off one side (it can't sit on top of the net)
+            const away = Math.sign(b.x - VB.NET_X) || (Math.random() < 0.5 ? -1 : 1);
+            if (Math.abs(b.vx) < 70) b.vx = away * vbRand(70, 120);
         } else {
             b.x = b.x < VB.NET_X ? VB.NET_X - VB.NET_HALF - R : VB.NET_X + VB.NET_HALF + R;
             b.vx = -b.vx * 0.35;
