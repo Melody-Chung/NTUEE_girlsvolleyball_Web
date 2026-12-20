@@ -25,6 +25,10 @@
                 </button>
                 <div class="avatar-dropdown-menu" id="avatarMenu">
                     <div class="dropdown-header"><span id="display-username"></span></div>
+                    <button class="dropdown-item auth-only" onclick="showSection('profile')">
+                        <span class="dropdown-item__icon"><i class="fas fa-id-badge"></i></span>
+                        <span class="dropdown-item__content"><strong>個人資料</strong><small>頭貼、暱稱、位置、上線狀態</small></span>
+                    </button>
                     <button class="dropdown-item" onclick="openChangePassword()">
                         <span class="dropdown-item__icon"><i class="fas fa-key"></i></span>
                         <span class="dropdown-item__content"><strong>更改密碼</strong><small>更新後其他裝置會登出</small></span>

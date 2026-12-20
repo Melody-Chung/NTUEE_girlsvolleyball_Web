@@ -755,5 +755,66 @@ class SmokeTest(unittest.TestCase):
         c.delete(f"/api/posts/{kept['id']}", headers=csrf())
 
 
+    def test_zz_team_profiles_and_presence(self):
+        """隊員 page: own profile + 頭貼, others read it; online status and hiding it."""
+        import io
+
+        from PIL import Image
+
+        c = self.app.test_client()
+        csrf = lambda: {"X-CSRF-Token": c.get("/api/me").json["csrf_token"]}  # noqa: E731
+        login = lambda u, p: c.post("/api/login", json={"username": u, "password": p}, headers=csrf())  # noqa: E731
+        if login("cap", "Captain123").status_code != 200:
+            c.post("/api/register", json={"username": "cap", "password": "Captain123"}, headers=csrf())
+            self.assertEqual(login("cap", "Captain123").status_code, 200)
+        c.post("/api/logout", headers=csrf())
+        c.post("/api/register", json={"username": "prof1", "password": "Member1234"}, headers=csrf())
+        login("cap", "Captain123")
+        for user in c.get("/api/pending_users").json:
+            if user["username"] == "prof1":
+                c.post("/api/approve_user", json={"user_id": user["id"], "action": "approve"}, headers=csrf())
+        c.post("/api/logout", headers=csrf())
+        self.assertEqual(c.get("/api/team").status_code, 401)
+
+        login("prof1", "Member1234")
+        r = c.put("/api/profile", json={"nickname": "小芳", "motto": "每球都要救", "dept_year": "電機三",
+                                        "title": "器材", "positions": ["L", "OH"], "member_type": "retired"},
+                  headers=csrf())
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual((r.json["nickname"], r.json["positions"], r.json["member_type"]), ("小芳", ["OH", "L"], "retired"))
+        self.assertEqual(c.put("/api/profile", json={"positions": ["XX"]}, headers=csrf()).status_code, 400)
+        self.assertEqual(c.put("/api/profile", json={"motto": "長" * 61}, headers=csrf()).status_code, 400)
+        buf = io.BytesIO()
+        Image.new("RGB", (64, 64), (200, 80, 40)).save(buf, "PNG")
+        buf.seek(0)
+        r = c.post("/api/profile/avatar", data={"file": (buf, "me.png")}, headers=csrf(),
+                   content_type="multipart/form-data")
+        self.assertEqual(r.status_code, 200)
+        avatar = r.json["avatar_url"]
+        self.assertTrue(avatar.startswith("/media/avatars/"))
+        self.assertEqual(c.get(avatar).status_code, 200)
+        self.assertEqual(c.post("/api/presence", json={"idle_seconds": 0}, headers=csrf()).json["statuses"]["prof1"],
+                         "online")
+        c.post("/api/logout", headers=csrf())
+        self.assertEqual(c.get(avatar).status_code, 404)  # team only
+
+        login("cap", "Captain123")
+        team = {m["username"]: m for m in c.get("/api/team").json["members"]}
+        self.assertEqual((team["prof1"]["nickname"], team["prof1"]["title"]), ("小芳", "器材"))
+        self.assertNotIn("show_presence", team["prof1"])
+        c.post("/api/presence", json={"idle_seconds": 600}, headers=csrf())
+        self.assertEqual(c.get("/api/team").json["statuses"].get("cap"), "idle")
+        c.post("/api/logout", headers=csrf())  # logout -> prof1 sees cap offline
+
+        login("prof1", "Member1234")
+        self.assertNotIn("cap", c.post("/api/presence", json={}, headers=csrf()).json["statuses"])
+        c.put("/api/profile", json={"show_presence": False}, headers=csrf())
+        self.assertEqual(c.get("/api/team").json["statuses"].get("prof1"), "online")  # I still see myself
+        c.post("/api/logout", headers=csrf())
+        login("cap", "Captain123")
+        c.post("/api/presence", json={}, headers=csrf())
+        self.assertNotIn("prof1", c.get("/api/team").json["statuses"])  # hidden = offline to others
+        c.post("/api/logout", headers=csrf())
+
 if __name__ == "__main__":
     unittest.main()

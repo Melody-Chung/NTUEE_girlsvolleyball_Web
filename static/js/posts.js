@@ -27,6 +27,7 @@ function postAvatar(post) {
 }
 
 function userAvatar(name, size = 'sm') {
+    if (typeof teamAvatar === 'function' && name) return teamAvatar(name, size); // 頭貼 + online dot
     return `<span class="member-avatar fb-avatar${size ? ` fb-avatar--${size}` : ''}">${escapeHtml(String(name || '?').charAt(0).toUpperCase())}</span>`;
 }
 

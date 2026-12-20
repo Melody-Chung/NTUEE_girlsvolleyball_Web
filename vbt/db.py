@@ -211,6 +211,30 @@ CREATE TABLE IF NOT EXISTS lineups (
 );
 CREATE INDEX IF NOT EXISTS idx_videos_section ON videos(section_id);
 CREATE INDEX IF NOT EXISTS idx_job_runs_job ON job_runs(job, id);
+CREATE TABLE IF NOT EXISTS member_profiles (
+    username TEXT PRIMARY KEY,
+    nickname TEXT NOT NULL DEFAULT '',
+    motto TEXT NOT NULL DEFAULT '',
+    intro TEXT NOT NULL DEFAULT '',
+    dept_year TEXT NOT NULL DEFAULT '',
+    title TEXT NOT NULL DEFAULT '',
+    positions TEXT NOT NULL DEFAULT '[]',
+    show_presence INTEGER NOT NULL DEFAULT 1,
+    updated_at TEXT
+);
+CREATE TABLE IF NOT EXISTS member_avatars (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT NOT NULL UNIQUE,
+    filename TEXT NOT NULL UNIQUE,
+    drive_file_id TEXT,
+    drive_thumb_id TEXT,
+    created_at TEXT
+);
+CREATE TABLE IF NOT EXISTS presence (
+    username TEXT PRIMARY KEY,
+    seen_at REAL NOT NULL,
+    active_at REAL NOT NULL
+);
 """
 
 # Columns added after the first schema version: (table, column, ddl)

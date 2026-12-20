@@ -128,6 +128,9 @@ def login():
 
 @bp.route("/api/logout", methods=["POST"])
 def logout():
+    user = current_user()
+    if user:
+        db.delete("presence", [("eq", "username", user["username"])])  # shows offline right away
     logout_user()
     return jsonify({"status": "success", "csrf_token": csrf_token()})
 

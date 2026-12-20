@@ -122,6 +122,7 @@ function applyLoginUI(username, role, options = {}) {
     }
     refreshUIByRole(role);
     if (typeof startNotifications === 'function') startNotifications();
+    if (typeof startPresence === 'function') startPresence();
     if (options.skipReload) return;
 
     resetSectionLoadState();

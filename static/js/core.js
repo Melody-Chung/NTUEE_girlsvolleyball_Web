@@ -461,6 +461,12 @@ async function ensureSectionDataLoaded(sectionId, options = {}) {
         await Promise.all([loadTeamResources(), loadVideoSections()]);
     } else if (sectionId === 'matches' && currentRole()) {
         await initMatchTracker();
+    } else if (sectionId === 'team' && currentRole()) {
+        await loadTeamPage();
+        return; // always fresh: profiles and who is online
+    } else if (sectionId === 'profile' && currentRole()) {
+        await loadProfilePage();
+        return;
     } else if (sectionId === 'lineup' && currentRole()) {
         await loadLineupBoard();
     } else if (sectionId === 'settings' && currentRole() === 'captain') {

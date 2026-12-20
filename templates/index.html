@@ -39,6 +39,8 @@
                 {% include "sections/videos.html" %}
                 {% include "sections/training_menu.html" %}
                 {% include "sections/settings.html" %}
+                {% include "sections/team.html" %}
+                {% include "sections/profile.html" %}
                 {% include "partials/footer.html" %}
             </div>
         </main>
@@ -48,7 +50,7 @@
     <div id="toast-host" class="toast-host" aria-live="polite"></div>
 
     {# api.js must load first: it provides config, session and the CSRF-aware fetch. #}
-    {% for name in ['api', 'core', 'auth', 'home', 'gallery', 'courts', 'lottery', 'menu', 'menu_board', 'videos', 'match', 'lineup', 'member_home', 'posts', 'notifications', 'practice_calendar', 'settings'] %}
+    {% for name in ['api', 'core', 'auth', 'home', 'gallery', 'courts', 'lottery', 'menu', 'menu_board', 'videos', 'match', 'lineup', 'member_home', 'posts', 'notifications', 'team', 'practice_calendar', 'settings'] %}
     <script src="{{ url_for('static', filename='js/' ~ name ~ '.js', v=static_asset_version) }}"></script>
     {% endfor %}
 </body>

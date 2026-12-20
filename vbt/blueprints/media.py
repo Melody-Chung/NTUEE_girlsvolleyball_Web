@@ -20,6 +20,7 @@ bp = Blueprint("media", __name__)
 GALLERY_BUCKET = "gallery"
 SHOWCASE_BUCKET = "showcase"
 POSTS_BUCKET = "posts"
+AVATARS_BUCKET = "avatars"
 ALLOWED_IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".gif", ".webp"}
 
 
@@ -45,13 +46,13 @@ def storage_public_url(bucket, filename):
     return url_for("media.serve_media", bucket=bucket, filename=filename)
 
 
-PHOTO_TABLES = {GALLERY_BUCKET: "gallery", POSTS_BUCKET: "post_photos"}
+PHOTO_TABLES = {GALLERY_BUCKET: "gallery", POSTS_BUCKET: "post_photos", AVATARS_BUCKET: "member_avatars"}
 MEDIA_CSP = "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'"
 
 
 @bp.route("/media/<bucket>/<path:filename>")
 def serve_media(bucket, filename):
-    if bucket not in {GALLERY_BUCKET, SHOWCASE_BUCKET, POSTS_BUCKET}:
+    if bucket not in {GALLERY_BUCKET, SHOWCASE_BUCKET, POSTS_BUCKET, AVATARS_BUCKET}:
         abort(404)
     private = False
     row = None
@@ -68,6 +69,10 @@ def serve_media(bucket, filename):
             if not current_user():
                 abort(404)
             private = True
+    if bucket == AVATARS_BUCKET:  # 頭貼 are for the team only
+        if not current_user():
+            abort(404)
+        private = True
     if row and row.get("drive_file_id"):
         file_id = row["drive_file_id"]
         if request.args.get("size") == "thumb" and row.get("drive_thumb_id"):
