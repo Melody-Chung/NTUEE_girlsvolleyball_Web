@@ -148,7 +148,7 @@ function renderPostCard(post, { pinned = false } = {}) {
             </header>
             <div class="fb-post__content">
                 ${pinned ? mhPracticeContent(post) : `
-                ${showsTitle(post) ? `<h5 class="fb-post__title">${escapeHtml(post.title)}${isMatchPost(post) ? matchCountdown(post) : ''}</h5>` : ''}
+                ${showsTitle(post) ? `<h5 class="fb-post__title">${post.auto && post.category === 'practice' ? practiceHeading(post) : escapeHtml(post.title)}${isMatchPost(post) ? matchCountdown(post) : ''}</h5>` : ''}
                 ${post.body ? `<div class="fb-post__body${long ? ' is-clamped' : ''}${post.auto ? ' fb-post__body--practice' : ''}">${linkify(post.body)}</div>
                 ${long ? `<button type="button" class="fb-post__more" onclick="this.previousElementSibling.classList.toggle('is-clamped'); this.textContent = this.textContent === '顯示更多' ? '收合' : '顯示更多'">顯示更多</button>` : ''}` : ''}`}
             </div>
@@ -157,6 +157,23 @@ function renderPostCard(post, { pinned = false } = {}) {
             ${currentRole() ? `<div class="fb-post__stats"><i class="far fa-comment"></i> ${commentCount}</div>` : ''}
             ${renderComments(post)}
         </article>`;
+}
+
+// Auto 練球文 titles are stored FB-style ("[W16]", "[寒訓]") for copying; on the site they show
+// as a week badge + the date. A title the captain changed is shown as written.
+function practiceWeekBadge(post) {
+    const match = /^\[(W(\d+)|寒訓|暑訓)\]$/.exec(post.title || '');
+    if (!match) return '';
+    const text = match[2] ? `第 ${match[2]} 週` : match[1];
+    return `<span class="fb-week${match[2] ? '' : ' is-break'}">${text}</span>`;
+}
+
+function practiceHeading(post) {
+    const badge = practiceWeekBadge(post);
+    if (!badge) return escapeHtml(post.title || '');
+    const d = new Date(`${post.event_date}T00:00:00`);
+    const weekday = ['日', '一', '二', '三', '四', '五', '六'][d.getDay()];
+    return `${badge}<span class="fb-week-date">${d.getMonth() + 1}/${d.getDate()}（${weekday}）練球</span>`;
 }
 
 function matchCountdown(post) {

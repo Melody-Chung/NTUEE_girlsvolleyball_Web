@@ -259,7 +259,7 @@ function mhPracticeContent(post) {
     return `
         <div class="pp">
             <div class="pp__top">
-                <h5 class="fb-post__title">${escapeHtml(post.title || '')}</h5>
+                ${practiceWeekBadge(post) ? `<span class="pp__week">${practiceWeekBadge(post)}</span>` : `<h5 class="fb-post__title">${escapeHtml(post.title || '')}</h5>`}
                 <select class="pp__date" onchange="changeMhDate(this.value)" aria-label="選練球日期">${mhDateOptions()}</select>
                 <span class="pp__hours">${mhFmt(win.start)}–${mhFmt(win.end)}</span>
                 <span class="mh-chip ${anyCourt ? 'mh-chip--good' : 'mh-chip--muted'}">${anyCourt ? '有場' : '目前沒場'}</span>
@@ -509,22 +509,24 @@ function renderAttendanceRoster(roster) {
     const slotSummary = roster.slots.map((slot) => {
         const inside = steps.filter((s) => s.from < slot.end_min && s.to > slot.start_min);
         const low = inside.length ? Math.min(...inside.map((s) => s.count)) : 0;
-        return `<div class="mh-stat"><span class="mh-stat__label">${escapeHtml(slotHalfLabel(slot.key) || slot.label)}最少</span><strong>${low}</strong><span>人</span></div>`;
-    }).join('');
+        return `${escapeHtml(slotHalfLabel(slot.key) || slot.label)} <b>${low}</b>`;
+    }).join('・');
+    const lowest = minStep && maxStep && minStep.count !== maxStep.count
+        ? `・最少 <b>${minStep.count}</b>（${mhFmt(minStep.from)}–${mhFmt(minStep.to)}）` : '';
 
+    // compact: one summary line + who is away; the chart and table fold away
     box.innerHTML = `
-        <div class="mh-roster__head">
-            <h4 class="mh-card-title">出席人數 <small>只有隊長看得到</small></h4>
+        <div class="pp-roster__head">
+            <h4 class="mh-card-title">出席 <small>只有隊長看得到</small></h4>
+            <span class="pp-roster__sum">${slotSummary} 人${lowest}</span>
         </div>
-        <div class="mh-stats">
-            ${slotSummary}
-            ${minStep ? `<div class="mh-stat"><span class="mh-stat__label">最少的時候</span><strong>${minStep.count}</strong><span>人・${mhFmt(minStep.from)}–${mhFmt(minStep.to)}</span></div>` : ''}
-            ${maxStep ? `<div class="mh-stat"><span class="mh-stat__label">最多</span><strong>${maxStep.count}</strong><span>人</span></div>` : ''}
-        </div>
-        <div class="mh-chart" id="mh-chart">${mhHeadcountSvg(roster, steps, peak)}<div class="mh-chart__tip" id="mh-chart-tip" hidden></div></div>
         ${mhPeopleTimeline(roster)}
-        <details class="mh-table-view"><summary>表格檢視</summary>${mhStepsTable(steps)}</details>
-        <p class="strategy-note">現役隊員沒請假的時間都算在場；退休隊員只算自己登記會來的時間。隊員身分（現役／退休）可在「帳號審核」的成員名單調整。</p>`;
+        <details class="pp-roster__more">
+            <summary>人數變化圖・表格</summary>
+            <div class="mh-chart" id="mh-chart">${mhHeadcountSvg(roster, steps, peak)}<div class="mh-chart__tip" id="mh-chart-tip" hidden></div></div>
+            ${mhStepsTable(steps)}
+            <p class="strategy-note">現役隊員沒請假的時間都算在場；退休隊員只算自己登記會來的時間。隊員身分可在「帳號審核」調整。</p>
+        </details>`;
     mhBindChartHover(roster);
 }
 
@@ -633,7 +635,7 @@ function mhPeopleTimeline(roster) {
                 <span><i class="mh-chart__key mh-chart__key--retired"></i>退休會來</span>
             </div>
             ${rows || '<p class="strategy-note">這天沒有人請假，也沒有退休隊員登記。</p>'}
-            ${fullyHere.length ? `<div class="mh-people-tl__full"><span class="mh-people-tl__name">全程在場 ${fullyHere.length}</span><div class="mh-people">${fullyHere.map((m) => `<span class="mh-person">${escapeHtml(m.username)}</span>`).join('')}</div></div>` : ''}
+            ${fullyHere.length ? `<p class="pp-roster__full"><b>全程在場 ${fullyHere.length}</b>　${fullyHere.map((m) => escapeHtml(m.username)).join('、')}</p>` : ''}
         </div>`;
 }
 

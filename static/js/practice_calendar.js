@@ -4,7 +4,7 @@
 // 每場比賽有自己的比賽文，比賽前 10 天會出現在首頁練球文下面讓大家留言。
 // ==========================================
 
-const practiceCalState = { month: '', months: [], data: {}, selected: '', editingMatch: 0 };
+const practiceCalState = { month: '', months: [], data: {}, selected: '', editingMatch: 0, matchOpen: false, weekFormOpen: false };
 const PC_WEEKDAYS = ['日', '一', '二', '三', '四', '五', '六'];
 
 function pcMonthId(offset = 0) {
@@ -19,6 +19,13 @@ function pcFmt(minutes) {
 
 function pcShort(minutes) {
     return minutes % 60 ? pcFmt(minutes) : String(minutes / 60);
+}
+
+// 'W16' -> '第 16 週'; 寒訓 / 暑訓 as they are.
+function weekLabelText(label, short = false) {
+    const match = /^W(\d+)$/.exec(label || '');
+    if (match) return short ? `${match[1]}週` : `第 ${match[1]} 週`;
+    return label || '';
 }
 
 function pcSlotNames(count) {
@@ -93,6 +100,7 @@ function renderPracticeCalendar() {
             <div>
                 <h3 class="pc-title">練球日曆</h3>
                 <p class="pc-sub">${practiceCount ? `這個月練 ${practiceCount} 次` : '這個月還沒排練球'}${data.configured ? '' : '（依每週固定練球日）'}${mismatch ? `・<strong>${mismatch} 天場單還沒抽到場</strong>` : ''}</p>
+                ${renderSemesterLine(data)}
             </div>
             <div class="pc-tabs" role="tablist" aria-label="月份">${tabs}</div>
         </div>
@@ -135,13 +143,59 @@ function renderPracticeDayEditor(data) {
             <button type="button" role="radio" aria-checked="${isDefault}" class="pc-seg__btn${isDefault ? ' is-active' : ''}" onclick="savePracticeDay('${day.date}', true, '${pcFmt(def.start_min)}', '${pcFmt(def.end_min)}')">${pcFmt(def.start_min)}–${pcFmt(def.end_min)}</button>
             <button type="button" role="radio" aria-checked="${isCustom}" class="pc-seg__btn${isCustom ? ' is-active' : ''}" onclick="document.getElementById('pc-custom').hidden = false">自訂</button>
         </div>
+        <button type="button" class="pc-seg__btn pc-match-toggle${practiceCalState.matchOpen ? ' is-open' : ''}" aria-expanded="${practiceCalState.matchOpen}" onclick="toggleCalendarMatches()"><i class="fas fa-trophy"></i> 比賽${(day.matches || []).length ? `<span class="pc-match-toggle__count">${day.matches.length}</span>` : ''}<i class="fas fa-chevron-${practiceCalState.matchOpen ? 'up' : 'down'}"></i></button>
         <form id="pc-custom" class="pc-custom" ${isCustom ? '' : 'hidden'} onsubmit="event.preventDefault(); savePracticeDay('${day.date}', true, this.start.value, this.end.value)">
             <select name="start" aria-label="開始">${pcTimeOptions(day.start_min)}</select>
             <span>到</span>
             <select name="end" aria-label="結束">${pcTimeOptions(day.end_min)}</select>
             <button type="submit" class="court-btn court-btn--primary">儲存</button>
         </form>
-        ${renderMatchEditor(day)}`;
+        ${practiceCalState.matchOpen ? renderMatchEditor(day) : ''}`;
+}
+
+// --- semester weeks: week 1..16, then 寒訓 / 暑訓 ----------------------------------------
+
+function renderSemesterLine(data) {
+    const sem = data.semester || {};
+    if (!sem.start) return '';
+    const start = new Date(`${sem.start}T00:00:00`);
+    const startText = `${start.getMonth() + 1}/${start.getDate()}`;
+    const now = sem.week ? `現在是${weekLabelText(sem.label)}` : `${sem.label}中`;
+    const captain = isCaptainRole();
+    return `
+        <div class="pc-semester">
+            <span class="pc-semester__now${sem.week ? '' : ' is-break'}">${escapeHtml(now)}</span>
+            <span class="pc-semester__meta">第一週從 ${startText} 開始・一學期 ${sem.weeks || 16} 週${sem.configured ? '' : '（系統推測）'}</span>
+            ${captain ? `<button type="button" class="link-btn" onclick="toggleWeekForm()">${practiceCalState.weekFormOpen ? '取消' : '設定第一週'}</button>` : ''}
+        </div>
+        ${captain && practiceCalState.weekFormOpen ? `
+            <form class="pc-week-form" onsubmit="saveSemesterStart(event)">
+                <label>第一週的任一天 <input type="date" name="date" required value="${escapeHtml(sem.start)}"></label>
+                <button type="submit" class="court-btn court-btn--primary">儲存</button>
+                <small>從那一週的星期日算第 1 週；第 ${sem.weeks || 16} 週之後的練球文標成寒訓（上學期）或暑訓（下學期）。</small>
+            </form>` : ''}`;
+}
+
+function toggleWeekForm() {
+    practiceCalState.weekFormOpen = !practiceCalState.weekFormOpen;
+    renderPracticeCalendar();
+}
+
+async function saveSemesterStart(event) {
+    event.preventDefault();
+    const form = event.target;
+    await withButtonLoading(form.querySelector('button[type="submit"]'), '儲存中', async () => {
+        try {
+            const info = await apiJson('/api/practice_calendar/semester_start', { method: 'PUT', body: { date: form.date.value } });
+            practiceCalState.weekFormOpen = false;
+            practiceCalState.data = {};
+            await loadPracticeCalendar(practiceCalState.month);
+            showToast(`已設定：第一週從 ${info.set.slice(5).replace('-', '/')} 開始`, 'success');
+            if (typeof loadMemberHome === 'function') loadMemberHome({ keepFeed: false });
+        } catch (error) {
+            showToast(error.message, 'error');
+        }
+    });
 }
 
 // --- matches on the calendar (captain) ---------------------------------------------
@@ -169,6 +223,13 @@ function renderMatchEditor(day) {
             </form>
             <p class="pc-matches__hint">每場比賽會有一篇比賽文，比賽前 10 天起會出現在首頁練球文下面，大家可以在那裡留言。</p>
         </div>`;
+}
+
+function toggleCalendarMatches() {
+    practiceCalState.matchOpen = !practiceCalState.matchOpen;
+    practiceCalState.editingMatch = 0;
+    renderPracticeCalendar();
+    if (practiceCalState.matchOpen) document.querySelector('.pc-match-form input[name="cup"]')?.focus();
 }
 
 function editCalendarMatch(id) {
@@ -212,6 +273,7 @@ async function deleteCalendarMatch(id) {
 function selectPracticeDay(date) {
     practiceCalState.selected = practiceCalState.selected === date ? '' : date;
     practiceCalState.editingMatch = 0;
+    practiceCalState.matchOpen = false;
     renderPracticeCalendar();
 }
 

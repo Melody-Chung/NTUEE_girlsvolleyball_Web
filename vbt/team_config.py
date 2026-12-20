@@ -98,7 +98,7 @@ DEFAULT_CONFIG = {
         "practice_post_lead_minutes": 360,
         "practice_post_skip_no_court": False,
         "default_visibility": "members",
-        # first Monday of the semester (YYYY-MM-DD) for the [W1]..[W18] titles; empty = guess
+        # legacy: a day in week 1 (YYYY-MM-DD); now set on the practice calendar (semester_starts)
         "semester_start": "",
     },
     "security": {

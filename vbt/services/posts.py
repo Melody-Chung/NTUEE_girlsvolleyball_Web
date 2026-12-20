@@ -172,31 +172,94 @@ def _fmt(minutes: int) -> str:
     return f"{minutes // 60:02d}:{minutes % 60:02d}"
 
 
-def semester_start(day: date) -> date | None:
-    """First Monday of the semester that ``day`` belongs to (config, else a NTU-style guess)."""
-    configured = get_config()["posts"].get("semester_start") or ""
-    if configured:
+SEMESTER_WEEKS = 16  # [W1]..[W16]; after that the practice posts are 寒訓 (fall) / 暑訓 (spring)
+
+
+def week_sunday(d: date) -> date:
+    """Weeks run Sunday to Saturday: the Sunday that starts ``d``'s week."""
+    return d - timedelta(days=(d.weekday() + 1) % 7)
+
+
+def _guess_start(d: date) -> date:
+    """Classes start on the first Monday on/after ``d``; week 1 begins the Sunday before it."""
+    return week_sunday(d + timedelta(days=(7 - d.weekday()) % 7))
+
+
+def configured_semester_starts() -> list[date]:
+    """First days of week 1 the captain set on the practice calendar (one per semester)."""
+    out = []
+    for value in [*(db.get_json("semester_starts", []) or []), get_config()["posts"].get("semester_start") or ""]:
         try:
-            start = date.fromisoformat(configured)
-            if start <= day <= start + timedelta(weeks=24):
-                return start
+            out.append(week_sunday(date.fromisoformat(str(value))))
         except ValueError:
-            pass
-    def monday_on_or_after(d: date) -> date:
-        return d + timedelta(days=(7 - d.weekday()) % 7)
-    if day.month >= 8:
-        return monday_on_or_after(date(day.year, 9, 1))
-    if day.month == 1:
-        return monday_on_or_after(date(day.year - 1, 9, 1))
-    return monday_on_or_after(date(day.year, 2, 15))
+            continue
+    return sorted(set(out))
+
+
+def semester_kind(start: date) -> str:
+    return "fall" if start.month >= 7 else "spring"
+
+
+def _semesters_around(day: date) -> list[tuple[date, str]]:
+    """(start, kind) of the semesters near ``day``: the captain's date, else a NTU-style guess."""
+    configured = configured_semester_starts()
+    out = []
+    for year in (day.year - 1, day.year):
+        for kind in ("spring", "fall"):
+            mine = [d for d in configured if d.year == year and semester_kind(d) == kind]
+            guess = _guess_start(date(year, 9, 1) if kind == "fall" else date(year, 2, 15))
+            out.append((mine[-1] if mine else guess, kind))
+    return sorted(out)
+
+
+def semester_of(day: date) -> tuple[date, str, bool] | None:
+    """(start, kind, configured) of the semester ``day`` belongs to (its break included)."""
+    candidates = [(start, kind) for start, kind in _semesters_around(day) if start <= day]
+    if not candidates:
+        return None
+    start, kind = candidates[-1]
+    return start, kind, start in configured_semester_starts()
+
+
+def semester_start(day: date) -> date | None:
+    found = semester_of(day)
+    return found[0] if found else None
 
 
 def semester_week(day: date) -> int | None:
-    start = semester_start(day)
-    if not start or day < start:
+    """Week 1..16 of the semester, or None during the break after it."""
+    found = semester_of(day)
+    if not found:
         return None
-    week = (day - start).days // 7 + 1
-    return week if week <= 22 else None
+    week = (day - found[0]).days // 7 + 1
+    return week if week <= SEMESTER_WEEKS else None
+
+
+def week_label(day: date) -> str:
+    """'W15', or '寒訓' / '暑訓' after week 16 (until the next semester starts)."""
+    found = semester_of(day)
+    if not found:
+        return ""
+    week = semester_week(day)
+    if week:
+        return f"W{week}"
+    return "寒訓" if found[1] == "fall" else "暑訓"
+
+
+def set_semester_start(value: date) -> None:
+    """Week 1 of a semester starts on ``value``'s Sunday (replaces that semester's earlier setting)."""
+    value = week_sunday(value)
+    kept = [d.isoformat() for d in configured_semester_starts()
+            if not (d.year == value.year and semester_kind(d) == semester_kind(value))]
+    db.set_json("semester_starts", sorted({*kept, value.isoformat()}))
+
+
+def semester_info(day: date) -> dict:
+    found = semester_of(day)
+    if not found:
+        return {"start": "", "kind": "", "configured": False, "label": "", "week": None}
+    return {"start": found[0].isoformat(), "kind": found[1], "configured": found[2],
+            "label": week_label(day), "week": semester_week(day), "weeks": SEMESTER_WEEKS}
 
 
 def slot_names(count: int) -> list[str]:
@@ -225,8 +288,8 @@ def practice_snapshot(day: str) -> dict:
 
 def practice_title(day: str) -> str:
     d = date.fromisoformat(day)
-    week = semester_week(d)
-    return f"[W{week}]" if week else f"{d.month}/{d.day}（{WEEKDAYS[d.weekday()]}）練球"
+    label = week_label(d)
+    return f"[{label}]" if label else f"{d.month}/{d.day}（{WEEKDAYS[d.weekday()]}）練球"
 
 
 def practice_body(snap: dict) -> str:

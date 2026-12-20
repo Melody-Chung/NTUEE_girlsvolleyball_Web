@@ -4,7 +4,7 @@ Matches (盃賽 / 時間 / 對手) are marked on the same calendar; each has a p
 from __future__ import annotations
 
 import re
-from datetime import date
+from datetime import date, timedelta
 
 from flask import Blueprint, jsonify, request
 
@@ -34,9 +34,11 @@ def calendar_month():
     view = pd.month_view(month)
     matches = cm.by_date(f"{month}-01", f"{month}-31")
     for day in view["days"]:
+        day["week"] = posts_svc.week_label(date.fromisoformat(day["date"]))  # 'W16' / '寒訓' / '暑訓'
         day["matches"] = [{k: m[k] for k in ("id", "date", "time", "cup", "opponent", "note", "post_id")}
                           for m in matches.get(day["date"], [])]
     view["editable"] = month in _editable_months()
+    view["semester"] = posts_svc.semester_info(date.fromisoformat(_today()))
     view["today"] = _today()
     return jsonify(view)
 
@@ -69,6 +71,26 @@ def calendar_set(day):
         posts_svc.refresh_practice_post(day)  # time changed -> the 練球文 shows the new time
     audit("practice_day", f"{day} {'on' if practice else 'off'} {start}-{end}")
     return jsonify(info)
+
+
+@bp.route("/api/practice_calendar/semester_start", methods=["PUT"])
+@captain_required
+def calendar_semester_start():
+    """Week 1 of a semester (16 weeks; after that the 練球文 are 寒訓 / 暑訓)."""
+    try:
+        picked = date.fromisoformat(str((request.json or {}).get("date") or ""))
+    except ValueError:
+        return jsonify({"error": "日期格式錯誤。"}), 400
+    start = posts_svc.week_sunday(picked)  # weeks run Sunday to Saturday
+    posts_svc.set_semester_start(start)
+    # retitle that semester's 練球文 ([W..] / 寒訓 / 暑訓); captain-edited ones are left alone
+    until = (start + timedelta(weeks=30)).isoformat()
+    days = db.select("posts", "event_date", [("eq", "category", "practice"), ("eq", "auto", 1),
+                                             ("gte", "event_date", start.isoformat()), ("lte", "event_date", until)])
+    for row in days:
+        posts_svc.refresh_practice_post(row["event_date"])
+    audit("semester_start", start.isoformat())
+    return jsonify(posts_svc.semester_info(date.fromisoformat(_today())) | {"set": start.isoformat()})
 
 
 @bp.route("/api/practice_calendar/<month>/reset", methods=["POST"])

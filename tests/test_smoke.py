@@ -222,8 +222,22 @@ class SmokeTest(unittest.TestCase):
         self.assertEqual(c.get(f"/api/posts/{match['post_id']}").status_code, 404)  # post (and comments) gone
         c.delete(f"/api/cup_matches/{far_match['id']}", headers=csrf())
 
+        # first week of the semester (weeks run Sunday..Saturday; 16 weeks, then 寒訓 / 暑訓)
+        info = c.put("/api/practice_calendar/semester_start", json={"date": "2025-09-10"}, headers=csrf()).json
+        self.assertEqual(info["set"], "2025-09-07")  # the Sunday of that week
+        weeks = {d["date"]: d["week"] for d in c.get("/api/practice_calendar?month=2025-12").json["days"]}
+        self.assertEqual((weeks["2025-12-27"], weeks["2025-12-28"]), ("W16", "寒訓"))
+        weeks = {d["date"]: d["week"] for d in c.get("/api/practice_calendar?month=2025-09").json["days"]}
+        self.assertEqual((weeks["2025-09-06"], weeks["2025-09-07"], weeks["2025-09-14"]), ("暑訓", "W1", "W2"))
+        c.put("/api/practice_calendar/semester_start", json={"date": "2025-09-14"}, headers=csrf())  # replaces it
+        weeks = {d["date"]: d["week"] for d in c.get("/api/practice_calendar?month=2025-09").json["days"]}
+        self.assertEqual((weeks["2025-09-13"], weeks["2025-09-14"]), ("暑訓", "W1"))
+        self.assertEqual(c.put("/api/practice_calendar/semester_start", json={"date": "x"}, headers=csrf()).status_code, 400)
+
         c.post("/api/logout", headers=csrf())
         self.assertEqual(c.post("/api/cup_matches", json={"date": soon, "cup": "x"}, headers=csrf()).status_code, 401)
+        self.assertIn(c.put("/api/practice_calendar/semester_start", json={"date": "2025-09-10"},
+                            headers=csrf()).status_code, (401, 403))
         self.assertEqual(c.get(f"/api/posts/{practice_id}").status_code, 404)  # members-only
 
     def test_model_recovers_competition(self):
