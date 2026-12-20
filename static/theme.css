@@ -1027,8 +1027,8 @@ select.video-control-input, .menu-inline-field select, .settings-field select { 
 .settings-field input[type="date"], .settings-field select { max-width: 280px; }
 @media (max-width: 640px) {
     .inline-form > .video-control-input, .inline-form__sm, .inline-form__md, .inline-form__lg { flex: 1 1 100%; max-width: none; }
-    .inline-form .court-btn { flex: 1 1 100%; }
-    .court-date-picker { max-width: none; width: 100%; }
+    /* the last field shares its row with the submit button */
+    .inline-form > .video-control-input:nth-last-child(2) { flex: 1 1 0; }
 }
 .settings-table input:not([type="checkbox"]) { height: var(--control-h); padding: 0 10px; max-width: 260px; }
 .settings-table input[type="number"], .settings-table td:first-child input[type="text"] { max-width: 110px; }
@@ -1043,6 +1043,23 @@ select.video-control-input, .menu-inline-field select, .settings-field select { 
 @media (max-width: 640px) { .court-date-tools { flex-wrap: wrap !important; } .court-date-panel { flex: 1 1 100% !important; } }
 .court-date-tools { display: flex !important; flex-wrap: wrap; align-items: center; gap: 8px !important; width: auto !important; }
 .court-date-tools .court-btn { height: var(--control-h); }
-@media (max-width: 640px) { .court-date-panel { width: 100%; } .court-date-tools .court-btn { flex: 1; } }
+@media (max-width: 640px) { .court-date-panel { width: 100%; } }
 .mh-field select { height: var(--control-h); padding-top: 0; padding-bottom: 0; }
 .strategy-date-manager__field input { height: var(--control-h); min-height: 0; padding: 0 10px; box-sizing: border-box; border: 1px solid var(--line-strong); border-radius: 10px; }
+
+/* --- Buttons keep their normal size on every device: never stretched to the full width on phones --- */
+@media (max-width: 900px) {
+    .strategy-month-controls, .strategy-range-controls, .strategy-weight-controls,
+    .strategy-date-manager__controls, .menu-import-panel__controls, .menu-editor-actions,
+    .video-section-card__actions {
+        flex-direction: row !important; flex-wrap: wrap !important; align-items: flex-end !important; gap: 8px !important;
+    }
+    .strategy-month-controls label, .strategy-range-controls label, .strategy-weight-controls label,
+    .strategy-date-manager__field { flex: 1 1 100%; }
+    .scraper-card__controls .button-group { width: auto; }
+    .court-btn, .menu-import-panel .court-btn, .menu-editor-actions .court-btn,
+    .strategy-date-manager__controls .court-btn, .scraper-card__controls .court-btn {
+        width: auto !important; flex: 0 0 auto !important; align-self: auto;
+    }
+}
+.mb-auto__panel .court-btn { justify-self: start; align-self: flex-start; }

@@ -5474,10 +5474,6 @@ html, body, .app-container {
         margin-right: 0 !important;
     }
 
-    #schedule .card.auth-only.captain-only button {
-        width: 100% !important;
-    }
-
     .schedule-scraper-card .schedule-month-btn {
         width: calc(50% - 6px) !important;
     }
