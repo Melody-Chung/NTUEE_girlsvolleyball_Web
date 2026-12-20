@@ -1,4 +1,6 @@
-"""Practice calendar API: everyone can see it, the captain edits this month and next."""
+"""Practice calendar API: everyone can see it, the captain edits this month and next.
+
+Matches (盃賽 / 時間 / 對手) are marked on the same calendar; each has a post to comment on."""
 from __future__ import annotations
 
 import re
@@ -6,10 +8,13 @@ from datetime import date
 
 from flask import Blueprint, jsonify, request
 
+from .. import db
 from ..security import audit, captain_required, current_username, login_required
+from ..services import cup_matches as cm
 from ..services import practice_days as pd
 from ..services import posts as posts_svc
 from .members import _parse_time, _today
+from .posts import delete_post_rows
 
 bp = Blueprint("practice", __name__)
 MONTH_RE = re.compile(r"^\d{4}-\d{2}$")
@@ -27,6 +32,10 @@ def calendar_month():
     if not MONTH_RE.match(month) or not 1 <= int(month[5:]) <= 12:
         return jsonify({"error": "月份格式錯誤。"}), 400
     view = pd.month_view(month)
+    matches = cm.by_date(f"{month}-01", f"{month}-31")
+    for day in view["days"]:
+        day["matches"] = [{k: m[k] for k in ("id", "date", "time", "cup", "opponent", "note", "post_id")}
+                          for m in matches.get(day["date"], [])]
     view["editable"] = month in _editable_months()
     view["today"] = _today()
     return jsonify(view)
@@ -70,3 +79,66 @@ def calendar_reset(month):
     pd.reset_month(month)
     audit("practice_month_reset", month)
     return jsonify(pd.month_view(month))
+
+
+# --- matches on the calendar ---------------------------------------------------------
+
+def _match_fields(data) -> tuple[dict | None, str | None]:
+    day = str(data.get("date") or "")
+    try:
+        date.fromisoformat(day)
+    except ValueError:
+        return None, "日期格式錯誤。"
+    cup = str(data.get("cup") or "").strip()[:cm.MAX_CUP]
+    if not cup:
+        return None, "請填盃賽名稱。"
+    time = str(data.get("time") or "").strip()
+    if time and _parse_time(time) is None:
+        return None, "時間格式錯誤（例如 13:00）。"
+    if time:
+        minutes = _parse_time(time)
+        time = f"{minutes // 60:02d}:{minutes % 60:02d}"
+    return {"date": day, "time": time, "cup": cup,
+            "opponent": str(data.get("opponent") or "").strip()[:cm.MAX_OPPONENT],
+            "note": str(data.get("note") or "").replace("\r\n", "\n").strip()[:cm.MAX_NOTE]}, None
+
+
+@bp.route("/api/cup_matches", methods=["POST"])
+@captain_required
+def match_create():
+    fields, error = _match_fields(request.json or {})
+    if error:
+        return jsonify({"error": error}), 400
+    match_id = db.insert("cup_matches", {**fields, "created_by": current_username(), "created_at": cm._now(),
+                                         "updated_at": cm._now()})[0]["id"]
+    post_id = cm.sync_post(match_id)
+    audit("cup_match_create", f"{fields['date']} {fields['cup']}")
+    return jsonify({**db.select_one("cup_matches", "*", [("eq", "id", match_id)]), "post_id": post_id}), 201
+
+
+@bp.route("/api/cup_matches/<int:match_id>", methods=["PUT"])
+@captain_required
+def match_update(match_id):
+    existing = db.select_one("cup_matches", "*", [("eq", "id", match_id)])
+    if not existing:
+        return jsonify({"error": "找不到這場比賽。"}), 404
+    fields, error = _match_fields({**existing, **(request.json or {})})
+    if error:
+        return jsonify({"error": error}), 400
+    db.update("cup_matches", {**fields, "updated_at": cm._now()}, [("eq", "id", match_id)])
+    cm.sync_post(match_id)
+    audit("cup_match_update", f"{match_id} {fields['cup']}")
+    return jsonify(db.select_one("cup_matches", "*", [("eq", "id", match_id)]))
+
+
+@bp.route("/api/cup_matches/<int:match_id>", methods=["DELETE"])
+@captain_required
+def match_delete(match_id):
+    existing = db.select_one("cup_matches", "*", [("eq", "id", match_id)])
+    if not existing:
+        return jsonify({"error": "找不到這場比賽。"}), 404
+    if existing.get("post_id"):
+        delete_post_rows(existing["post_id"])  # the match post and its comments go with it
+    db.delete("cup_matches", [("eq", "id", match_id)])
+    audit("cup_match_delete", f"{match_id} {existing['cup']}")
+    return jsonify({"status": "success"})

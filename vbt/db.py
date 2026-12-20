@@ -159,6 +159,19 @@ CREATE TABLE IF NOT EXISTS practice_days (
     updated_by TEXT,
     updated_at TEXT
 );
+CREATE TABLE IF NOT EXISTS cup_matches (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    date TEXT NOT NULL,
+    time TEXT NOT NULL DEFAULT '',
+    cup TEXT NOT NULL,
+    opponent TEXT NOT NULL DEFAULT '',
+    note TEXT NOT NULL DEFAULT '',
+    post_id INTEGER,
+    created_by TEXT,
+    created_at TEXT,
+    updated_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_cup_matches_date ON cup_matches(date);
 CREATE TABLE IF NOT EXISTS post_comments (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     post_id INTEGER NOT NULL,

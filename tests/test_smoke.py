@@ -196,7 +196,34 @@ class SmokeTest(unittest.TestCase):
         self.assertNotIn(leave_comment["attendance_id"], ids)
         self.assertEqual(c.delete(f"/api/posts/{post['id']}", headers=csrf()).status_code, 200)
         self.assertEqual(c.get(f"/api/posts/{practice_id}").status_code, 200)
+
+        # matches on the calendar: each gets a 比賽文; from 10 days before it shows on the home page
+        soon = (date.today() + timedelta(days=5)).isoformat()
+        later = (date.today() + timedelta(days=25)).isoformat()
+        self.assertEqual(c.post("/api/cup_matches", json={"date": soon, "cup": ""}, headers=csrf()).status_code, 400)
+        self.assertEqual(c.post("/api/cup_matches", json={"date": soon, "cup": "大電盃", "time": "25:99"},
+                                headers=csrf()).status_code, 400)
+        match = c.post("/api/cup_matches", json={"date": soon, "cup": "大電盃", "time": "13:00", "opponent": "機械系"},
+                       headers=csrf()).json
+        far_match = c.post("/api/cup_matches", json={"date": later, "cup": "台大盃"}, headers=csrf()).json
+        match_post = c.get(f"/api/posts/{match['post_id']}").json
+        self.assertEqual((match_post["category"], match_post["auto"], match_post["title"]), ("match", True, "大電盃 vs 機械系"))
+        self.assertIn("13:00", match_post["body"])
+        cal = c.get(f"/api/practice_calendar?month={soon[:7]}").json
+        self.assertEqual(next(d for d in cal["days"] if d["date"] == soon)["matches"][0]["cup"], "大電盃")
+        upcoming = c.get("/api/posts/upcoming_matches").json
+        self.assertEqual([u["match"]["id"] for u in upcoming], [match["id"]])  # 25 days out: not yet
+        general = c.get("/api/posts?category=general").json["posts"]
+        self.assertFalse(any(p["auto"] for p in general))  # 最新貼文 never shows auto posts
+        c.put(f"/api/cup_matches/{match['id']}", json={"opponent": "化工系"}, headers=csrf())
+        self.assertEqual(c.get(f"/api/posts/{match['post_id']}").json["title"], "大電盃 vs 化工系")
+        c.post(f"/api/posts/{match['post_id']}/comments", json={"body": "加油！"}, headers=csrf())
+        self.assertEqual(c.delete(f"/api/cup_matches/{match['id']}", headers=csrf()).status_code, 200)
+        self.assertEqual(c.get(f"/api/posts/{match['post_id']}").status_code, 404)  # post (and comments) gone
+        c.delete(f"/api/cup_matches/{far_match['id']}", headers=csrf())
+
         c.post("/api/logout", headers=csrf())
+        self.assertEqual(c.post("/api/cup_matches", json={"date": soon, "cup": "x"}, headers=csrf()).status_code, 401)
         self.assertEqual(c.get(f"/api/posts/{practice_id}").status_code, 404)  # members-only
 
     def test_model_recovers_competition(self):

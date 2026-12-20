@@ -13,7 +13,7 @@ from .. import db
 from ..images import ImageRejected
 from ..security import audit, captain_required, current_user, current_username, is_captain, login_required, rate_limited
 from ..services import posts as svc
-from ..services import practice_days
+from ..services import cup_matches, practice_days
 from .media import POSTS_BUCKET, delete_photo_files, save_clean_image
 from .members import _today
 
@@ -130,8 +130,8 @@ def list_posts():
     if not current_user():
         where.append("visibility = 'public'")
     category = request.args.get("category") or ""
-    if category == "general":
-        where.append("category != 'practice'")
+    if category == "general":  # what people wrote: no auto 練球文 / 比賽文
+        where.append("auto = 0 AND category != 'practice'")
     elif category in svc.CATEGORIES:
         where.append("category = ?")
         params.append(category)
@@ -215,6 +215,15 @@ def update_post(post_id):
     return jsonify(_full(post_id))
 
 
+def delete_post_rows(post_id: int) -> None:
+    """A post with its photos (files too) and comments."""
+    photos = db.select("post_photos", "*", [("eq", "post_id", post_id)])
+    delete_photo_files(POSTS_BUCKET, photos)
+    db.delete("post_photos", [("eq", "post_id", post_id)])
+    db.delete("post_comments", [("eq", "post_id", post_id)])
+    db.delete("posts", [("eq", "id", post_id)])
+
+
 @bp.route("/api/posts/<int:post_id>", methods=["DELETE"])
 @login_required
 def delete_post(post_id):
@@ -223,11 +232,8 @@ def delete_post(post_id):
         return jsonify({"error": "找不到貼文。"}), 404
     if not _can_edit(existing):
         return jsonify({"error": "只有作者或隊長可以刪除。"}), 403
-    photos = db.select("post_photos", "*", [("eq", "post_id", post_id)])
-    delete_photo_files(POSTS_BUCKET, photos)
-    db.delete("post_photos", [("eq", "post_id", post_id)])
-    db.delete("post_comments", [("eq", "post_id", post_id)])
-    db.delete("posts", [("eq", "id", post_id)])
+    delete_post_rows(post_id)
+    db.update("cup_matches", {"post_id": None}, [("eq", "post_id", post_id)])  # re-created if edited later
     audit("post_delete", f"{post_id} {existing['title'][:40]}")
     return jsonify({"status": "success"})
 
@@ -328,6 +334,19 @@ def next_practice_post():
     if day not in days:
         return jsonify({"error": "這天沒有排練球。"}), 400
     return jsonify({"date": day, "post": _full(svc.ensure_practice_post(day))})
+
+
+@bp.route("/api/posts/upcoming_matches", methods=["GET"])
+@login_required
+def upcoming_match_posts():
+    """Match posts from 10 days before the match: the home page shows them under the 練球文."""
+    out = []
+    for match in cup_matches.upcoming():
+        post = _full(match["post_id"]) if match.get("post_id") else None
+        if not post:  # never created, or the captain deleted it: make it again
+            post = _full(cup_matches.sync_post(match["id"]))
+        out.append({"match": match, "post": post})
+    return jsonify(out)
 
 
 @bp.route("/api/posts/practice_now", methods=["POST"])

@@ -1156,3 +1156,47 @@ body.role-captain .mh-side { position: sticky; top: 76px; }
     .pp-half__time { order: 3; flex-basis: 100%; }
     .pp-half__menu { font-size: 0.84rem; padding-left: 1.25em; }
 }
+
+/* --- matches: purple on the calendar and for 比賽文 --- */
+:root { --match: #7c3aed; --match-soft: color-mix(in srgb, #7c3aed 12%, var(--surface)); }
+html[data-theme-mode="dark"] { --match: #a78bfa; --match-soft: color-mix(in srgb, #a78bfa 18%, var(--surface)); }
+.pc-key--match { background: var(--match); }
+.pc-day.has-match { box-shadow: inset 0 0 0 2px var(--match); }
+.pc-match {
+    display: flex; align-items: center; gap: 3px; max-width: 100%; margin-top: 3px; padding: 1px 5px; border-radius: 6px;
+    background: var(--match); color: #fff; font-size: 0.68rem; font-weight: 800; line-height: 1.5;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.pc-match i { font-size: 0.6rem; flex-shrink: 0; }
+.pc-matches { margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--line-strong); display: grid; gap: 10px; }
+.pc-matches__head { font-weight: 800; color: var(--match); }
+.pc-match-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.pc-match-row { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 10px; background: var(--match-soft); color: var(--ink); font-size: 0.9rem; }
+.pc-match-row > i { color: var(--match); }
+.pc-match-row__text { flex: 1; min-width: 0; }
+.pc-match-row.is-editing { outline: 2px solid var(--match); }
+.pc-match-form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.pc-match-form input {
+    height: var(--control-h); padding: 0 12px; box-sizing: border-box; border: 1px solid var(--line-strong); border-radius: 10px;
+    background: var(--input-bg); color: var(--ink); font: inherit; font-size: 0.93rem;
+}
+.pc-match-form input[name="cup"] { flex: 1 1 180px; max-width: 240px; }
+.pc-match-form input[name="time"] { width: 120px; }
+.pc-match-form input[name="opponent"] { flex: 1 1 140px; max-width: 200px; }
+.pc-match-form input:focus { outline: none; border-color: var(--match); box-shadow: 0 0 0 3px var(--match-soft); }
+.pc-matches__hint { margin: 0; font-size: 0.78rem; color: var(--text-muted); }
+@media (max-width: 640px) {
+    .pc-match { font-size: 0.6rem; padding: 1px 3px; }
+    .pc-match i { display: none; }
+    .pc-match-form input[name="cup"], .pc-match-form input[name="opponent"] { max-width: none; flex: 1 1 100%; }
+}
+.fb-post--match { border-color: color-mix(in srgb, var(--match) 40%, var(--line)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--match) 8%, transparent), var(--shadow); }
+.fb-avatar--match { background: var(--match) !important; color: #fff !important; }
+.fb-countdown { display: inline-block; margin-left: 10px; padding: 2px 10px; border-radius: 999px; background: var(--match-soft); color: var(--match); font-size: 0.8rem; font-weight: 800; vertical-align: middle; }
+.fb-countdown.is-soon { background: var(--match); color: #fff; }
+
+/* captain: headcount inside the pinned 練球文 (no side column any more) */
+body.role-captain .mh-grid { grid-template-columns: minmax(0, 760px); justify-content: center; }
+.pp-roster { padding-top: 12px; border-top: 1px dashed var(--line-strong); min-width: 0; }
+.pp-roster .mh-roster__head { margin-bottom: 8px; }
+.pp-roster .mh-card-title small { margin-left: 6px; font-size: 0.74rem; font-weight: 600; color: var(--text-muted); }

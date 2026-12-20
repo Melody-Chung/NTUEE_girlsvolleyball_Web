@@ -16,7 +16,12 @@ const COMMENTS_SHOWN = 3;
 
 // --- shared helpers ---------------------------------------------------------
 
+function isMatchPost(post) {
+    return post.auto && post.category === 'match';
+}
+
 function postAvatar(post) {
+    if (isMatchPost(post)) return '<span class="member-avatar fb-avatar fb-avatar--match"><i class="fas fa-trophy"></i></span>';
     if (post.auto) return '<span class="member-avatar fb-avatar fb-avatar--bot"><i class="fas fa-volleyball-ball"></i></span>';
     return userAvatar(post.author, '');
 }
@@ -94,7 +99,9 @@ function renderComments(post) {
         </div>`).join('');
     return `
         <div class="fb-comments">
-            ${expanded ? '' : `<button type="button" class="fb-comments__more" onclick="expandComments(${post.id})">查看更多留言（${all.length - COMMENTS_SHOWN}）</button>`}
+            ${all.length > COMMENTS_SHOWN ? (expanded
+                ? `<button type="button" class="fb-comments__more" onclick="toggleComments(${post.id}, false)"><i class="fas fa-chevron-up"></i> 收起留言</button>`
+                : `<button type="button" class="fb-comments__more" onclick="toggleComments(${post.id}, true)"><i class="fas fa-chevron-down"></i> 查看全部 ${all.length} 則留言</button>`) : ''}
             ${comments}
             <form class="fb-comment-form" onsubmit="submitComment(event, ${post.id})">
                 ${userAvatar(getCurrentUsername())}
@@ -104,10 +111,13 @@ function renderComments(post) {
         </div>`;
 }
 
-function expandComments(postId) {
-    expandedComments.add(postId);
+// More than COMMENTS_SHOWN comments: show the latest few, or all of them (toggle).
+function toggleComments(postId, open) {
+    if (open) expandedComments.add(postId);
+    else expandedComments.delete(postId);
     const post = postCache.get(postId);
     if (post) updatePostEverywhere(post);
+    if (!open) document.querySelector(`.fb-post[data-post-id="${postId}"] .fb-comments`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 }
 
 function isPinnedPractice(post) {
@@ -121,11 +131,11 @@ function renderPostCard(post, { pinned = false } = {}) {
     const long = post.auto ? lines > 2 : ((post.body || '').length > 320 || lines > 9);
     const commentCount = (post.comments || []).length;
     return `
-        <article class="fb-post${post.auto ? ' fb-post--practice' : ''}${pinned ? ' fb-post--pinned' : ''}" data-post-id="${post.id}">
+        <article class="fb-post${post.auto && !isMatchPost(post) ? ' fb-post--practice' : ''}${isMatchPost(post) ? ' fb-post--match' : ''}${pinned ? ' fb-post--pinned' : ''}" data-post-id="${post.id}">
             <header class="fb-post__head">
                 ${postAvatar(post)}
                 <div class="fb-post__who">
-                    <strong>${post.auto ? '練球小幫手' : escapeHtml(post.author || '')}</strong>
+                    <strong>${isMatchPost(post) ? '比賽小幫手' : (post.auto ? '練球小幫手' : escapeHtml(post.author || ''))}</strong>
                     <small>${pinned ? '<span class="fb-pin"><i class="fas fa-thumbtack"></i> 置頂</span>' : ''}${roleBadge(post.author_role)}${postTime(post.created_at)} · <i class="fas ${post.visibility === 'public' ? 'fa-globe-asia' : 'fa-user-friends'}" title="${post.visibility === 'public' ? '公開' : '只有隊員'}"></i></small>
                 </div>
                 <div class="fb-post__actions">
@@ -138,7 +148,7 @@ function renderPostCard(post, { pinned = false } = {}) {
             </header>
             <div class="fb-post__content">
                 ${pinned ? mhPracticeContent(post) : `
-                ${showsTitle(post) ? `<h5 class="fb-post__title">${escapeHtml(post.title)}</h5>` : ''}
+                ${showsTitle(post) ? `<h5 class="fb-post__title">${escapeHtml(post.title)}${isMatchPost(post) ? matchCountdown(post) : ''}</h5>` : ''}
                 ${post.body ? `<div class="fb-post__body${long ? ' is-clamped' : ''}${post.auto ? ' fb-post__body--practice' : ''}">${linkify(post.body)}</div>
                 ${long ? `<button type="button" class="fb-post__more" onclick="this.previousElementSibling.classList.toggle('is-clamped'); this.textContent = this.textContent === '顯示更多' ? '收合' : '顯示更多'">顯示更多</button>` : ''}` : ''}`}
             </div>
@@ -147,6 +157,14 @@ function renderPostCard(post, { pinned = false } = {}) {
             ${currentRole() ? `<div class="fb-post__stats"><i class="far fa-comment"></i> ${commentCount}</div>` : ''}
             ${renderComments(post)}
         </article>`;
+}
+
+function matchCountdown(post) {
+    const today = new Date();
+    const start = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+    const days = Math.round((new Date(`${post.event_date}T00:00:00`) - start) / 86400000);
+    const text = days < 0 ? '已結束' : days === 0 ? '今天' : days === 1 ? '明天' : `還有 ${days} 天`;
+    return `<span class="fb-countdown${days <= 1 && days >= 0 ? ' is-soon' : ''}">${text}</span>`;
 }
 
 // Re-render one post everywhere it is shown.
@@ -163,6 +181,9 @@ function updatePostEverywhere(post) {
     ['feed', 'all'].forEach((key) => {
         postsState[key] = postsState[key].map((p) => (p.id === post.id ? post : p));
     });
+    if (typeof memberHomeState !== 'undefined') {
+        memberHomeState.matchPosts = memberHomeState.matchPosts.map((item) => (item.post?.id === post.id ? { ...item, post } : item));
+    }
     if (pinned) mhAfterRender();
 }
 
@@ -302,7 +323,9 @@ function renderHomeFeed() {
     const pinned = typeof mhPinnedPost === 'function' ? mhPinnedPost() : null;
     if (pinned) mhSaveDraft();
     const latest = postsState.feed.filter((p) => !pinned || p.id !== pinned.id);
+    const matches = typeof mhMatchPosts === 'function' ? mhMatchPosts() : [];
     box.innerHTML = `${pinned ? renderPostCard(pinned, { pinned: true }) : ''}
+        ${matches.map((p) => renderPostCard(p)).join('')}
         ${latest.length ? `<div class="fb-feed__label">最新貼文</div>${latest.map((p) => renderPostCard(p)).join('')}` : '<p class="panel-placeholder">還沒有貼文，寫第一篇吧！</p>'}
         <div class="fb-feed__more"><button type="button" class="court-btn" onclick="showSection('posts')">看全部貼文${postsState.feedTotal > latest.length ? `（還有 ${postsState.feedTotal - latest.length} 篇）` : ''} <i class="fas fa-arrow-right"></i></button></div>`;
     if (pinned) mhAfterRender();

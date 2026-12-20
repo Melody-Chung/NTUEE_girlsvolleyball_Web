@@ -7,11 +7,11 @@ const memberHomeState = {
     upcoming: [],
     selectedDate: '',
     practicePost: null,
+    matchPosts: [],      // [{match, post}] from 10 days before each match
     courtSummary: [],
     leaveOpen: false,
     draft: null,
     menu: null,
-    rosterDate: '',
     roster: null,
     loading: false,
 };
@@ -141,10 +141,10 @@ async function loadMemberHome({ keepFeed = false } = {}) {
         memberHomeState.upcoming = upcoming;
         const dates = upcoming.map((d) => d.date);
         if (!dates.includes(memberHomeState.selectedDate)) memberHomeState.selectedDate = dates[0] || '';
-        if (!memberHomeState.rosterDate) memberHomeState.rosterDate = dates[0] || mhIsoDate(new Date());
         renderMemberGreeting();
         if (typeof renderHomeComposer === 'function' && !document.querySelector('#mh-compose form')) renderHomeComposer();
-        await loadPracticePost();
+        await Promise.all([loadPracticePost(), loadUpcomingMatchPosts({ render: false })]);
+        if (typeof renderHomeFeed === 'function') renderHomeFeed();
         if (isCaptainRole()) loadAttendanceRoster();
     } finally {
         memberHomeState.loading = false;
@@ -175,6 +175,17 @@ async function loadPracticePost() {
         memberHomeState.courtSummary = summary;
     }
     if (typeof renderHomeFeed === 'function') renderHomeFeed();
+}
+
+// Match posts shown under the 練球文 from 10 days before the match.
+async function loadUpcomingMatchPosts({ render = true } = {}) {
+    if (!currentRole()) return;
+    memberHomeState.matchPosts = await apiJson('/api/posts/upcoming_matches').catch(() => []);
+    if (render && typeof renderHomeFeed === 'function') renderHomeFeed();
+}
+
+function mhMatchPosts() {
+    return memberHomeState.matchPosts.map((item) => item.post).filter(Boolean);
 }
 
 function mhPinnedPost() {
@@ -255,6 +266,7 @@ function mhPracticeContent(post) {
             </div>
             ${menuNote}
             <div class="pp-halves">${columns}</div>
+            ${isCaptainRole() ? '<div class="pp-roster" id="mh-roster"><p class="strategy-note">出席人數載入中…</p></div>' : ''}
             <div class="pp__leave">
                 <div class="pp__leave-bar">
                     ${mineHtml}
@@ -294,6 +306,9 @@ function mhSaveDraft() {
 }
 
 function mhAfterRender() {
+    // captain: the headcount block lives inside the pinned post, redraw it from the cached roster
+    const roster = memberHomeState.roster;
+    if (roster && roster.date === memberHomeState.selectedDate && document.getElementById('mh-roster')) renderAttendanceRoster(roster);
     const draft = memberHomeState.draft;
     if (draft && document.getElementById('mh-start')) {
         mhSetSelectTime(document.getElementById('mh-start'), mhToMin(draft.start));
@@ -472,14 +487,15 @@ function mhHeadcountSteps(roster) {
 async function loadAttendanceRoster(dateIso) {
     const box = document.getElementById('mh-roster');
     if (!box || !isCaptainRole()) return;
-    if (dateIso) memberHomeState.rosterDate = dateIso;
-    const day = memberHomeState.rosterDate || mhIsoDate(new Date());
+    const day = dateIso || memberHomeState.selectedDate || mhIsoDate(new Date());
     try {
         const roster = await apiJson(`/api/attendance/roster?date=${encodeURIComponent(day)}`);
+        if (day !== memberHomeState.selectedDate) return; // another date was picked meanwhile
         memberHomeState.roster = roster;
-        renderAttendanceRoster(roster);
+        if (document.getElementById('mh-roster')) renderAttendanceRoster(roster);
     } catch (error) {
-        box.innerHTML = `<p class="strategy-note">名單載入失敗：${escapeHtml(error.message || '')}</p>`;
+        const current = document.getElementById('mh-roster');
+        if (current) current.innerHTML = `<p class="strategy-note">名單載入失敗：${escapeHtml(error.message || '')}</p>`;
     }
 }
 
@@ -498,8 +514,7 @@ function renderAttendanceRoster(roster) {
 
     box.innerHTML = `
         <div class="mh-roster__head">
-            <h4 class="mh-card-title">出席人數</h4>
-            <input type="date" value="${escapeHtml(roster.date)}" onchange="loadAttendanceRoster(this.value)" aria-label="日期">
+            <h4 class="mh-card-title">出席人數 <small>只有隊長看得到</small></h4>
         </div>
         <div class="mh-stats">
             ${slotSummary}
