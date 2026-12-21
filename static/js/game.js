@@ -32,12 +32,13 @@ const VB_LEVELS = {
 VB_LEVELS.hell = { ...VB_LEVELS.hard, label: '地獄', assist: 0.35 };
 // What the computers on the other side do better than your own computer teammates (接發: digging and
 // serving first). serve: jump serve speed; place: how often a serve goes for the gap between receivers;
-// solo: how often it spikes when it plays alone (attack is for a team).
+// solo: how often it spikes when it plays alone (attack is for a team); power: how hard;
+// aim: how many spots it looks at to find the open one; gain: how fast its 大招 bar fills.
 const VB_FOES = {
-    easy: { solo: 0.78, block: 0.2, dig: 0.42, shank: 0.07, noise: 17, take: 0.92, dive: 0.3, jumpServe: 0.1, serve: 1, place: 0.2 },
-    normal: { solo: 0.93, dig: 0.62, shank: 0.03, noise: 9, take: 1.05, dive: 0.55, jumpServe: 0.45, serve: 1.05, place: 0.45 },
-    hard: { react: 0.09, speed: 1.02, attack: 0.9, solo: 0.98, dig: 0.64, shank: 0.02, noise: 6, take: 1.08, block: 0.48, dive: 0.68, quick: 0.35, super: 0.8, hit: [54, 126], jumpServe: 0.55, serve: 1.08, place: 0.55 },
-    hell: { react: 0.04, speed: 1.14, attack: 1, dig: 0.9, shank: 0, noise: 2, take: 1.2, block: 0.75, dive: 0.95, quick: 0.55, super: 1, hit: [50, 95], judge: 1, jumpServe: 0.9, serve: 1.22, place: 0.9, tip: 0.1 },
+    easy: { power: 0.88, aim: 2, solo: 0.78, block: 0.2, dig: 0.42, shank: 0.07, noise: 17, take: 0.92, dive: 0.3, jumpServe: 0.1, serve: 1, place: 0.2 },
+    normal: { power: 0.76, aim: 1, solo: 0.93, dig: 0.62, shank: 0.03, noise: 9, take: 1.05, dive: 0.55, jumpServe: 0.45, serve: 1.05, place: 0.45 },
+    hard: { react: 0.09, speed: 1.02, power: 0.8, aim: 2, attack: 0.9, solo: 0.98, dig: 0.62, shank: 0.02, noise: 6, take: 1.08, block: 0.48, dive: 0.68, quick: 0.35, super: 0.75, hit: [56, 132], jumpServe: 0.55, serve: 1.08, place: 0.55 },
+    hell: { power: 1.12, aim: 14, gain: 1.6, react: 0.04, speed: 1.14, attack: 1, dig: 0.9, shank: 0, noise: 2, take: 1.2, block: 0.75, dive: 0.95, quick: 0.55, super: 1, hit: [50, 95], judge: 1, jumpServe: 0.9, serve: 1.22, place: 0.9, tip: 0.1 },
 };
 Object.keys(VB_FOES).forEach((k) => { VB_FOES[k] = { ...VB_LEVELS[k], ...VB_FOES[k] }; });
 
@@ -687,7 +688,7 @@ function vbArm(s, p) {
 
 function vbGain(s, side, amount) {
     const before = s.energy[side];
-    s.energy[side] = Math.min(100, before + amount);
+    s.energy[side] = Math.min(100, before + amount * (vbSkill(s, side).gain || 1));
     if (before < 100 && s.energy[side] >= 100) {
         const p = vbTeam(s, side).find((q) => q.ctrl !== 'cpu') || vbTeam(s, side)[0];
         if (p) vbPop(s, '大招集滿！', p.x, p.y - 90, '#fb923c', 1.05);
@@ -791,7 +792,8 @@ function vbSpikeTarget(s, side) {
     const foes = vbTeam(s, 1 - side);
     let best = VB.NET_X + dir * 200;
     let bestGap = -1;
-    for (let i = 0; i < 6; i += 1) {
+    const looks = vbSkill(s, side).aim || 6;
+    for (let i = 0; i < looks; i += 1) {
         const x = VB.NET_X + dir * vbRand(110, 410);
         const gap = Math.min(...foes.map((f) => Math.abs(f.x - x)), 999);
         if (gap > bestGap) { bestGap = gap; best = x; }
@@ -1074,7 +1076,7 @@ function vbAttack(s, p, { superOn, quickTarget, n }) {
     const land = VB.FLOOR - VB.BALL_R;
     const clear = VB.NET_TOP - VB.BALL_R - 6;
     const netEdge = VB.NET_X + dir * (VB.NET_HALF + VB.BALL_R + 2);
-    let hs = speed; // horizontal speed
+    let hs = speed * (human ? 1 : vbSkill(s, side).power || 1); // horizontal speed
     let vy = 0;
     for (let k = 0; k < 5; k += 1) {
         const t = Math.max(0.05, Math.abs(tx - b.x) / hs);
@@ -1539,7 +1541,9 @@ function vbAI(s, p, dt) {
     if (ai.mode === 'spike') {
         const left = ai.spikeT - s.t;
         if (p.onGround && left < 0.36 && left > 0.12 && Math.abs(dx) < 60) out.jump = true;
-        if (!p.onGround && Math.hypot(b.x - p.x, b.y - p.y) < ai.hitAt) {
+        // one swing per jump: a second press in the air would turn the spike into a 時間差 tip
+        if (!p.onGround && ai.swungAt !== p.jumpT && Math.hypot(b.x - p.x, b.y - p.y) < ai.hitAt) {
+            ai.swungAt = p.jumpT;
             out.hit = true;
             if (full && Math.random() < lv.super) out.jump = true; // 扣+跳 = 大招
             else if (Math.random() < lv.tip) p.tip = true; // 時間差
