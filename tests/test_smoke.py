@@ -880,6 +880,7 @@ class SmokeTest(unittest.TestCase):
         self.assertEqual((mine["score"], mine["rank"], mine["detail"]["stars"]), (900, 1, 2))
         self.assertEqual(levels["normal"]["me"]["score"], 500)
         self.assertIsNone(levels["easy"]["me"])
+        self.assertEqual(post(host, {"mode": "coop", "level": "hell", "score": 70}).json["levels"]["hell"]["me"]["score"], 70)
         self.assertEqual(post(host, {"mode": "bowling", "level": "easy", "score": 1}).status_code, 400)
         self.assertEqual(post(host, {"mode": "versus", "level": "easy", "score": True}).status_code, 400)
         self.assertEqual(host.get("/api/game/leaderboard?mode=versus").json["levels"]["hard"]["entries"], [])

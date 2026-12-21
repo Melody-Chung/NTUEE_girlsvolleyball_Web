@@ -6,7 +6,7 @@ second while playing). Rooms live in memory - the site runs as one gunicorn proc
 away when the host stops syncing.
 
 The leaderboard keeps solo games (one person against the computer): 合作挑戰 by score, 對戰電腦 by
-精彩分 of a match, a top 5 for each level (簡單 / 普通 / 困難). Scores come from the player's browser,
+精彩分 of a match, a top 5 for each level (簡單 / 普通 / 困難 / 地獄). Scores come from the player's browser,
 so they are capped, not proven."""
 from __future__ import annotations
 
@@ -32,7 +32,7 @@ MAX_STATE_BYTES = 24_000
 INPUT_KEYS = {"l", "r", "j", "h", "b", "u", "jc", "hc", "bc", "uc"}  # move, jump, 扣, 下手, 上手 + press counters
 
 SCORE_MODES = {"coop", "versus"}
-SCORE_LEVELS = {"easy", "normal", "hard"}
+SCORE_LEVELS = ("easy", "normal", "hard", "hell")
 SCORE_CAP = 50_000
 BOARD_SIZE = 5  # per level
 
@@ -247,7 +247,7 @@ def _board(mode: str, me: str) -> dict:
         if not held or row["score"] > held["score"]:
             best[key] = row
     levels = {}
-    for level in ("easy", "normal", "hard"):
+    for level in SCORE_LEVELS:
         rows = sorted((r for (lv, _), r in best.items() if lv == level), key=lambda r: (-r["score"], r["created_at"] or ""))
         entries = [{"rank": i + 1, "username": r["username"], "score": r["score"], "level": level,
                     "detail": json.loads(r["detail"] or "{}"), "at": (r["created_at"] or "")[:10]}

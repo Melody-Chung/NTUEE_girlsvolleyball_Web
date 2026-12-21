@@ -29,6 +29,22 @@ const VB_LEVELS = {
     normal: { label: '普通', react: 0.15, noise: 12, speed: 0.92, attack: 0.78, dig: 0.5, shank: 0.06, block: 0.35, dive: 0.45, quick: 0.2, super: 0.6, hit: [60, 150], assist: 0.8, take: 1, judge: 0.8, jumpServe: 0.3, tip: 0.05 },
     hard: { label: '困難', react: 0.1, noise: 7, speed: 1, attack: 0.88, dig: 0.45, shank: 0.04, block: 0.45, dive: 0.6, quick: 0.3, super: 0.75, hit: [56, 135], assist: 0.55, take: 1, judge: 0.9, jumpServe: 0.45, tip: 0.06 },
 };
+VB_LEVELS.hell = { ...VB_LEVELS.hard, label: '地獄', assist: 0.35 };
+// What the computers on the other side do better than your own computer teammates (接發: digging and
+// serving first). serve: jump serve speed; place: how often a serve goes for the gap between receivers.
+const VB_FOES = {
+    easy: { dig: 0.42, shank: 0.07, noise: 17, take: 0.92, dive: 0.3, jumpServe: 0.1, serve: 1, place: 0.2 },
+    normal: { dig: 0.62, shank: 0.03, noise: 9, take: 1.05, dive: 0.55, jumpServe: 0.45, serve: 1.05, place: 0.45 },
+    hard: { react: 0.09, speed: 1.02, attack: 0.9, dig: 0.64, shank: 0.02, noise: 6, take: 1.08, block: 0.48, dive: 0.68, quick: 0.35, super: 0.8, hit: [54, 126], jumpServe: 0.55, serve: 1.08, place: 0.55 },
+    hell: { react: 0.04, speed: 1.14, attack: 1, dig: 0.9, shank: 0, noise: 2, take: 1.2, block: 0.75, dive: 0.95, quick: 0.55, super: 1, hit: [50, 95], judge: 1, jumpServe: 0.9, serve: 1.22, place: 0.9, tip: 0.1 },
+};
+Object.keys(VB_FOES).forEach((k) => { VB_FOES[k] = { ...VB_LEVELS[k], ...VB_FOES[k] }; });
+
+// How well the computers on ``side`` play: stronger when people are only on the other side.
+function vbSkill(s, side) {
+    const people = (team) => s.players.some((p) => p.side === team && p.ctrl !== 'cpu');
+    return !s.coop && !people(side) && people(1 - side) ? VB_FOES[s.level] : VB_LEVELS[s.level];
+}
 const VB_ORDER_KINDS = {
     any: { label: '任意', icon: '🏐', base: 60, color: '#22c55e' },
     spike: { label: '扣殺', icon: '⚡', base: 100, color: '#f59e0b' },
@@ -333,8 +349,8 @@ function vbRenderBoard(board) {
             </div>`;
     };
     box.innerHTML = `
-        <div class="vbx-board__cols">${['easy', 'normal', 'hard'].map(column).join('')}</div>
-        <p class="vbx-note">${board.mode === 'coop' ? '一個人玩合作挑戰的分數，選的電腦強度就是分到哪一欄。' : '對戰電腦：比賽中的精彩分，贏球再加 100／250／500（簡單／普通／困難）。'}</p>`;
+        <div class="vbx-board__cols">${Object.keys(VB_LEVELS).map(column).join('')}</div>
+        <p class="vbx-note">${board.mode === 'coop' ? '一個人玩合作挑戰的分數，選的電腦強度就是分到哪一欄。' : '對戰電腦：比賽中的精彩分，贏球再加 100／250／500／1000（簡單／普通／困難／地獄）。'}</p>`;
 }
 
 // A solo game ended: send it to the leaderboard.
@@ -347,7 +363,7 @@ async function vbSubmitScore(s) {
         body = { mode: 'coop', level: s.level, score: s.coop.score, stars: s.coop.stars, orders: s.coop.done };
     } else {
         const won = s.score[me.side] > s.score[1 - me.side];
-        const bonus = won ? { easy: 100, normal: 250, hard: 500 }[s.level] : 0;
+        const bonus = won ? { easy: 100, normal: 250, hard: 500, hell: 1000 }[s.level] : 0;
         body = { mode: 'versus', level: s.level, score: (me.style || 0) + bonus, won, points: `${s.score[me.side]}-${s.score[1 - me.side]}` };
     }
     try {
@@ -507,7 +523,7 @@ function vbStep(s, dt) {
             if (s.phaseT > 1.1) vbMachineServe(s);
         } else if (server.ctrl === 'cpu' || server.auto) {
             // the computer: a float serve, or (normal / hard) sometimes a jump serve hit at the top
-            if (!s.cpuServe) s.cpuServe = Math.random() < VB_LEVELS[s.level].jumpServe ? 'jump' : 'float';
+            if (!s.cpuServe) s.cpuServe = Math.random() < vbSkill(s, server.side).jumpServe ? 'jump' : 'float';
             if (s.cpuServe === 'jump' && s.phaseT > 0.9 && server.onGround && !s.serveJump) { vbJump(s, server); s.serveJump = true; }
             if (s.cpuServe === 'float' && s.phaseT > 1.0) vbServe(s, server, false);
             if (s.cpuServe === 'jump' && s.serveJump && server.vy > -60) vbServe(s, server, true);
@@ -558,7 +574,7 @@ function vbStepPlayers(s, dt, frozen) {
                 if (!p.auto) vbSecret(s, 'roll', p);
             }
         } else {
-            const speed = VB.SPEED * (p.ctrl === 'cpu' ? VB_LEVELS[s.level].speed : 1);
+            const speed = VB.SPEED * (p.ctrl === 'cpu' ? vbSkill(s, p.side).speed : 1);
             p.vx = p.aim * speed;
             if (p.recv > 0 && p.onGround && s.t - p.recvT0 < 0.18) p.vx *= 0.6; // set your feet to pass
             const held = p.recvKind === 'over' ? c.overHeld : c.recvHeld;
@@ -806,7 +822,7 @@ function vbTouch(s, p) {
     }
     // everything else is a 接 / 舉: people have to press 接 in time, or it just bounces off them
     const human = !p.auto;
-    const lv = VB_LEVELS[s.level];
+    const lv = human ? VB_LEVELS[s.level] : vbSkill(s, side);
     const timing = s.t - p.recvT0;
     const fx = VB_FX[incoming] || VB_FX[''];
     let pressed = !human || p.recv > 0 || p.dive > 0;
@@ -851,7 +867,7 @@ function vbTouch(s, p) {
     } else if (n === 1) {
         kind = 'bump';
         const ideal = VB.NET_X - dir * vbRand(118, 145);
-        const tx = ideal + dir * rel * (human ? (neat ? 2 : 3.4) : 0.6) + (sloppy ? vbRand(-60, 60) * (neat ? 0.35 : 1) : 0) + (human ? 0 : vbRand(-1, 1) * VB_LEVELS[s.level].noise * 1.5);
+        const tx = ideal + dir * rel * (human ? (neat ? 2 : 3.4) : 0.6) + (sloppy ? vbRand(-60, 60) * (neat ? 0.35 : 1) : 0) + (human ? 0 : vbRand(-1, 1) * lv.noise * 1.5);
         const apex = sloppy && !neat ? vbRand(170, 230) : vbRand(95, 130);
         const v = vbLob(b.x, b.y, vbClamp(tx, 30, VB.W - 30), apex, VB.CONTACT_Y);
         b.vx = v.vx; b.vy = v.vy;
@@ -1198,15 +1214,30 @@ function vbNextRally(s) {
     vbPlaceForServe(s);
 }
 
+// The spot in the receivers' court that is furthest from any of them.
+function vbServeGap(s, side) {
+    const them = vbTeam(s, 1 - side);
+    let best = null;
+    let far = -1;
+    for (let d = 170; d <= 415; d += 35) {
+        const x = VB.NET_X + vbDir(side) * d;
+        const room = Math.min(...them.map((p) => Math.abs(p.x - x)));
+        if (room > far) { far = room; best = x; }
+    }
+    return best + vbRand(-15, 15);
+}
+
 function vbServe(s, server, jump) {
     const dir = vbDir(server.side);
     const b = s.ball;
+    const lv = server.auto ? vbSkill(s, server.side) : null;
+    const gap = lv && Math.random() < (lv.place || 0) ? vbServeGap(s, server.side) : null; // the computer aims
     s.fx = '';
     if (jump && !server.onGround) {
         const thunder = !server.auto && s.energy[server.side] >= 50;
         if (thunder) { s.energy[server.side] -= 50; vbSecret(s, 'thunder', server); }
-        const speed = thunder ? vbRand(900, 960) : vbRand(640, 700);
-        const tx = VB.NET_X + dir * vbRand(250, 420);
+        const speed = (thunder ? vbRand(900, 960) : vbRand(640, 700)) * (lv?.serve || 1);
+        const tx = gap ?? VB.NET_X + dir * vbRand(250, 420);
         const t = Math.abs(tx - b.x) / speed;
         let vy = (VB.FLOOR - VB.BALL_R - b.y - 0.5 * VB.G * t * t) / t;
         const tn = Math.max(0.05, Math.abs(VB.NET_X + dir * (VB.NET_HALF + VB.BALL_R + 2) - b.x) / speed);
@@ -1219,7 +1250,7 @@ function vbServe(s, server, jump) {
         if (thunder) { s.shake = 0.25; s.flash = s.t; vbEvent(s, 'cutin', { text: '雷霆發球', who: server.name, side: server.side, color: '#fde047' }); }
         vbEvent(s, thunder ? 'super' : 'spike');
     } else {
-        const v = vbOver(b.x, b.y, VB.NET_X + dir * vbRand(150, 390), vbRand(70, 130));
+        const v = vbOver(b.x, b.y, gap ?? VB.NET_X + dir * vbRand(150, 390), vbRand(70, 130));
         b.vx = v.vx;
         b.vy = v.vy;
         vbEvent(s, 'hit');
@@ -1245,7 +1276,7 @@ function vbMachineServe(s) {
     const elapsed = VB_COOP_SECONDS - s.coop.time;
     const hard = vbClamp(elapsed / VB_COOP_SECONDS, 0, 1);
     const tx = vbRand(80, 420);
-    const v = Math.random() < 0.2 + hard * 0.35
+    const v = Math.random() < 0.2 + hard * 0.35 + (s.level === 'hell' ? 0.35 : 0)
         ? vbOver(s.ball.x, s.ball.y, tx, vbRand(170, 215))   // flatter, faster
         : vbOver(s.ball.x, s.ball.y, tx, vbRand(60, 140));
     s.ball.vx = v.vx;
@@ -1269,7 +1300,7 @@ function vbSpawnOrder(s) {
     const free = [VB.NET_X + 82, VB.NET_X + 194, VB.NET_X + 306].filter((lane) => c.orders.every((o) => Math.abs(o.x - lane) > 60));
     if (!free.length) return;
     const x = free[Math.floor(Math.random() * free.length)] + vbRand(-4, 4);
-    const ttl = vbRand(19, 25);
+    const ttl = vbRand(19, 25) * (s.level === 'hell' ? 0.7 : 1);
     c.orders.push({ id: ++c.orderId, kind: kinds[Math.floor(Math.random() * kinds.length)], x, w: 104, ttl, max: ttl });
 }
 
@@ -1395,7 +1426,7 @@ function vbPredict(b, levelY, maxT = 3) {
 
 function vbAI(s, p, dt) {
     const out = { l: false, r: false, jump: false, jumpHeld: false, hit: false, recv: false, over: false, auto: true };
-    const lv = VB_LEVELS[s.level];
+    const lv = vbSkill(s, p.side);
     const ai = p.ai;
     const dir = vbDir(p.side);
     const home = vbHome(s, p);

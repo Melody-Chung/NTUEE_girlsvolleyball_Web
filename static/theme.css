@@ -1745,7 +1745,7 @@ button.sidebar-brand { border-bottom: 0; border-radius: 11px; padding: 10px 10px
 .vbx-board__name small { font-size: 0.72rem; font-weight: 600; color: #fcd34d; letter-spacing: 0.05em; }
 .vbx-board__score { font-size: 1.15rem; font-weight: 900; font-variant-numeric: tabular-nums; color: #fde047; text-shadow: 0 0 12px rgba(253, 224, 71, 0.35); }
 .vbx-lv { display: inline-block; margin-right: 4px; padding: 0 6px; border-radius: 5px; font-size: 0.66rem; color: #0b1126; letter-spacing: 0; }
-.vbx-lv--easy { background: #86efac; } .vbx-lv--normal { background: #93c5fd; } .vbx-lv--hard { background: #fca5a5; }
+.vbx-lv--easy { background: #86efac; } .vbx-lv--normal { background: #93c5fd; } .vbx-lv--hard { background: #fca5a5; } .vbx-lv--hell { background: linear-gradient(135deg, #7f1d1d, #dc2626); color: #fff; }
 .vbx-empty { margin: 0; padding: 22px 14px; text-align: center; border-radius: 14px; border: 1px dashed rgba(255, 255, 255, 0.15); color: var(--vbx-muted); font-size: 0.88rem; }
 .vbx-moves { grid-template-columns: 1fr 1fr; }
 @media (max-width: 560px) { .vbx-moves { grid-template-columns: 1fr; } }
@@ -1769,7 +1769,8 @@ button.sidebar-brand { border-bottom: 0; border-radius: 11px; padding: 10px 10px
 .vb-touch .vb-touch__super { background: linear-gradient(135deg, rgba(240, 90, 40, 0.75), rgba(245, 158, 11, 0.75)); font-size: 0.85rem; }
 .vb-touch .vb-touch__over { background: rgba(14, 165, 233, 0.5); }
 @media (max-width: 560px) { .vb-touch__group { gap: 6px; } .vb-touch button { width: 52px; height: 52px; font-size: 0.85rem; } }
-.vbx-board__cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.vbx-board__cols { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+@media (max-width: 1200px) { .vbx-board__cols { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 10px; } }
 @media (max-width: 620px) { .vbx-board__cols { grid-template-columns: 1fr; } }
 .vbx-panel--wide { grid-column: 1 / -1; }
 .vbx-panel--wide .vbx-moves { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); }
