@@ -11,6 +11,7 @@ so they are capped, not proven."""
 from __future__ import annotations
 
 import json
+import re
 import secrets
 import threading
 import time
@@ -211,6 +212,11 @@ def submit_score():
         return jsonify({"error": "太多次了，等一下再來。"}), 429
     score = max(0, min(SCORE_CAP, int(score)))
     detail = {"won": bool(data.get("won"))}
+    if mode == "versus":
+        margin = _margin(data.get("points"))
+        if margin is None:
+            return jsonify({"error": "比數格式不對。"}), 400
+        detail["won"] = margin > 0
     for key in ("points", "orders", "stars"):
         value = data.get(key)
         if isinstance(value, (int, float)) and not isinstance(value, bool):
@@ -235,8 +241,23 @@ def leaderboard():
     return jsonify(_board(mode, current_username()))
 
 
+def _margin(points) -> int | None:
+    """"11-9" (mine-theirs) -> 2; None when it isn't a match score."""
+    found = re.fullmatch(r"([0-9]{1,2})-([0-9]{1,2})", points) if isinstance(points, str) else None
+    return int(found[1]) - int(found[2]) if found else None
+
+
+def _order(mode: str, row: dict) -> tuple:
+    """Sort key, best first: 合作挑戰 by score; 對戰 by the match score (a win, then the margin), then the total."""
+    if mode == "coop":
+        return (-row["score"], row["created_at"] or "")
+    margin = _margin(json.loads(row["detail"] or "{}").get("points"))
+    margin = -100 if margin is None else margin  # any win has a positive margin, so wins come first
+    return (-margin, -row["score"], row["created_at"] or "")
+
+
 def _board(mode: str, me: str) -> dict:
-    """For each level, everyone's best game, highest first (top 5); ``me`` = the viewer's best and rank."""
+    """For each level, everyone's best game, best first (top 5); ``me`` = the viewer's best and rank."""
     team = {u["username"] for u in _team_users()}
     best: dict[tuple[str, str], dict] = {}
     for row in db.select("game_scores", "*", [("eq", "mode", mode)]):
@@ -244,11 +265,11 @@ def _board(mode: str, me: str) -> dict:
             continue
         key = (row["level"], row["username"])
         held = best.get(key)
-        if not held or row["score"] > held["score"]:
+        if not held or _order(mode, row) < _order(mode, held):
             best[key] = row
     levels = {}
     for level in SCORE_LEVELS:
-        rows = sorted((r for (lv, _), r in best.items() if lv == level), key=lambda r: (-r["score"], r["created_at"] or ""))
+        rows = sorted((r for (lv, _), r in best.items() if lv == level), key=lambda r: _order(mode, r))
         entries = [{"rank": i + 1, "username": r["username"], "score": r["score"], "level": level,
                     "detail": json.loads(r["detail"] or "{}"), "at": (r["created_at"] or "")[:10]}
                    for i, r in enumerate(rows)]

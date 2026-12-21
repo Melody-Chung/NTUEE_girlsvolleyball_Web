@@ -884,6 +884,17 @@ class SmokeTest(unittest.TestCase):
         self.assertEqual(post(host, {"mode": "bowling", "level": "easy", "score": 1}).status_code, 400)
         self.assertEqual(post(host, {"mode": "versus", "level": "easy", "score": True}).status_code, 400)
         self.assertEqual(host.get("/api/game/leaderboard?mode=versus").json["levels"]["hard"]["entries"], [])
+        # 對戰: the match score decides, the total only breaks ties
+        versus = lambda c, points, score: post(c, {"mode": "versus", "level": "hard", "points": points, "score": score})  # noqa: E731
+        self.assertEqual(versus(host, "lots", 5).status_code, 400)
+        versus(host, "11-9", 3000)
+        versus(host, "11-4", 700)  # a bigger win beats a bigger total
+        versus(guest, "9-11", 9000)
+        self.assertEqual([(e["username"], e["detail"]["points"], e["detail"]["won"]) for e in
+                          versus(host, "11-9", 2000).json["levels"]["hard"]["entries"]],
+                         [("cap", "11-4", True), ("gamer1", "9-11", False)])
+        top = versus(guest, "11-4", 701).json["levels"]["hard"]["entries"]
+        self.assertEqual([e["username"] for e in top], ["gamer1", "cap"])
 
 if __name__ == "__main__":
     unittest.main()

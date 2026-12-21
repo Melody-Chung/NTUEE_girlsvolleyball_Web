@@ -14,7 +14,7 @@ const VB = {
     BALL_R: 15, P_R: 27, P_LEG: 16, G: 820, G_P: 2300, JUMP: 860, SPEED: 340, STEP: 1 / 120,
     CONTACT_Y: 378, SPIKE_Y: 232,
     COURT_L: 34, COURT_R: 926, // the end lines: a ball landing past them is 出界
-    DIVE_SPEED: 660, DIVE_T: 0.32, DIVE_REST: 0.32, COMBO_GAP: 0.15, RECV_T: 0.5, PERFECT_T: [0.015, 0.13], RECV_PERFECT: [0.01, 0.22],
+    DIVE_SPEED: 660, DIVE_T: 0.32, DIVE_REST: 0.32, COMBO_GAP: 0.15, BOOST_T: 0.32, BOOST_H: 30, RECV_T: 0.5, PERFECT_T: [0.015, 0.13], RECV_PERFECT: [0.01, 0.22],
 };
 VB.GROUND_Y = VB.FLOOR - VB.P_R - VB.P_LEG;
 
@@ -31,11 +31,12 @@ const VB_LEVELS = {
 };
 VB_LEVELS.hell = { ...VB_LEVELS.hard, label: '地獄', assist: 0.35 };
 // What the computers on the other side do better than your own computer teammates (接發: digging and
-// serving first). serve: jump serve speed; place: how often a serve goes for the gap between receivers.
+// serving first). serve: jump serve speed; place: how often a serve goes for the gap between receivers;
+// solo: how often it spikes when it plays alone (attack is for a team).
 const VB_FOES = {
-    easy: { dig: 0.42, shank: 0.07, noise: 17, take: 0.92, dive: 0.3, jumpServe: 0.1, serve: 1, place: 0.2 },
-    normal: { dig: 0.62, shank: 0.03, noise: 9, take: 1.05, dive: 0.55, jumpServe: 0.45, serve: 1.05, place: 0.45 },
-    hard: { react: 0.09, speed: 1.02, attack: 0.9, dig: 0.64, shank: 0.02, noise: 6, take: 1.08, block: 0.48, dive: 0.68, quick: 0.35, super: 0.8, hit: [54, 126], jumpServe: 0.55, serve: 1.08, place: 0.55 },
+    easy: { solo: 0.78, block: 0.2, dig: 0.42, shank: 0.07, noise: 17, take: 0.92, dive: 0.3, jumpServe: 0.1, serve: 1, place: 0.2 },
+    normal: { solo: 0.93, dig: 0.62, shank: 0.03, noise: 9, take: 1.05, dive: 0.55, jumpServe: 0.45, serve: 1.05, place: 0.45 },
+    hard: { react: 0.09, speed: 1.02, attack: 0.9, solo: 0.98, dig: 0.64, shank: 0.02, noise: 6, take: 1.08, block: 0.48, dive: 0.68, quick: 0.35, super: 0.8, hit: [54, 126], jumpServe: 0.55, serve: 1.08, place: 0.55 },
     hell: { react: 0.04, speed: 1.14, attack: 1, dig: 0.9, shank: 0, noise: 2, take: 1.2, block: 0.75, dive: 0.95, quick: 0.55, super: 1, hit: [50, 95], judge: 1, jumpServe: 0.9, serve: 1.22, place: 0.9, tip: 0.1 },
 };
 Object.keys(VB_FOES).forEach((k) => { VB_FOES[k] = { ...VB_LEVELS[k], ...VB_FOES[k] }; });
@@ -185,6 +186,7 @@ function vbRenderLobby() {
         ['上手接球', '球來之前按 <kbd>W</kbd>（可以按住）', '在頭上方用手指托球，傳得最準，舉球一定要用上手；但上手接扣殺很容易被打掉。'],
         ['用頭接？！', '什麼都沒按', '球打到頭一定接不起來；打到身上偶爾能勉強救起（困難模式很少）。'],
         ['扣殺', '<kbd class="wide">Space</kbd> 跳，空中按 <kbd class="wide">Shift</kbd>', '球快碰到手才按是「完美扣殺」；太早按只會輕扣。'],
+        ['跳更高', '跳起來馬上再按一次 <kbd class="wide">Space</kbd>', '比平常多跳高一點，扣球和攔網都更好打。每次起跳只能用一次。'],
         ['瞄準', '扣的時候按住方向', '往前＝打深（小心出界）、往後＝打網前、不按＝找空檔。'],
         ['飛撲', '方向 + <kbd>S</kbd>', '球還很遠時，往球的方向撲過去救球。'],
         ['攔網', '對面要扣時在網前 <kbd class="wide">Space</kbd>', '兩個人一起跳是「雙人攔網」，連大招都擋得住。有時球會打手掉到攔網的人後面，還可以接。對方發球時不能攔（攔發球犯規）。'],
@@ -329,7 +331,8 @@ function vbRenderBoard(board) {
     const medal = (rank) => (rank <= 3 ? ['🥇', '🥈', '🥉'][rank - 1] : `<span class="vbx-rank">${rank}</span>`);
     const extra = (e) => (board.mode === 'coop'
         ? `${'★'.repeat(e.detail?.stars || 0)}${'☆'.repeat(3 - (e.detail?.stars || 0))}`
-        : `${e.detail?.won ? '勝' : '敗'} ${escapeHtml(String(e.detail?.points || ''))}`);
+        : `${e.detail?.won ? '勝' : '敗'}・總分 ${e.score}`);
+    const main = (e) => (board.mode === 'coop' ? e.score : escapeHtml(String(e.detail?.points || '－').replace('-', '：')));
     const me = vbMe();
     const column = (level) => {
         const { entries = [], me: mine = null } = board.levels?.[level] || {};
@@ -342,15 +345,15 @@ function vbRenderBoard(board) {
                             <span class="vbx-board__rank">${medal(e.rank)}</span>
                             ${userAvatar(e.username)}
                             <span class="vbx-board__name">${escapeHtml(vbName(e.username))}<small>${extra(e)}</small></span>
-                            <span class="vbx-board__score">${e.score}</span>
+                            <span class="vbx-board__score">${main(e)}</span>
                         </li>`).join('')}
                 </ol>` : '<p class="vbx-empty">還沒有紀錄</p>'}
-                ${mine && mine.rank > entries.length ? `<p class="vbx-note">你：第 ${mine.rank} 名・${mine.score}</p>` : ''}
+                ${mine && mine.rank > entries.length ? `<p class="vbx-note">你：第 ${mine.rank} 名・${main(mine)}</p>` : ''}
             </div>`;
     };
     box.innerHTML = `
         <div class="vbx-board__cols">${Object.keys(VB_LEVELS).map(column).join('')}</div>
-        <p class="vbx-note">${board.mode === 'coop' ? '一個人玩合作挑戰的分數，選的電腦強度就是分到哪一欄。' : '對戰電腦：比賽中的精彩分，贏球再加 100／250／500／1000（簡單／普通／困難／地獄）。'}</p>`;
+        <p class="vbx-note">${board.mode === 'coop' ? '一個人玩合作挑戰的分數，選的電腦強度就是分到哪一欄。' : '對戰電腦：先比輸贏，再比贏幾分；一樣的話才比總分（比賽中的精彩分加贏球獎勵）。'}</p>`;
 }
 
 // A solo game ended: send it to the leaderboard.
@@ -369,8 +372,10 @@ async function vbSubmitScore(s) {
     try {
         const board = await apiJson('/api/game/scores', { method: 'POST', body });
         const rank = board.me?.rank;
-        const best = board.me?.score === body.score;
-        vb.boardNote = rank ? `${best ? '新的個人紀錄！' : ''}${VB_LEVELS[body.level].label}排行第 ${rank} 名（${body.score} 分）` : '';
+        const best = board.me?.score === body.score && (s.coop || board.me.detail?.points === body.points);
+        const result = s.coop ? `${body.score} 分` : `${body.points.replace('-', '：')}・總分 ${body.score}`;
+        vb.boardNote = !rank ? '' : best ? `個人最佳！${VB_LEVELS[body.level].label}排行第 ${rank} 名（${result}）`
+            : `這場 ${result}・你的最佳排第 ${rank} 名`;
         vb.boardMode = body.mode;
     } catch (error) {
         vb.boardNote = '';
@@ -432,7 +437,7 @@ function vbPlayer(h, index) {
     return {
         id: h.id, side: h.side, ctrl: h.ctrl, user: h.user || '', name: h.name || vbName(h.user), num: index + 1,
         x: 0, y: VB.GROUND_Y, vx: 0, vy: 0, onGround: true, swing: 0, swingT0: -9, cool: 0, face: vbDir(h.side),
-        dive: 0, diveDir: 0, rest: 0, armed: false, lastJT: -9, lastHT: -9, jumpT: -9, aim: 0, lastAim: 0, wig: [],
+        dive: 0, diveDir: 0, rest: 0, armed: false, boosted: false, boostDue: false, lastJT: -9, lastHT: -9, jumpT: -9, aim: 0, lastAim: 0, wig: [],
         recv: 0, recvT0: -9, tip: false, wall: false, auto: h.ctrl === 'cpu', style: 0,
         jcSeen: null, hcSeen: null, bcSeen: null, ucSeen: null, recvKind: 'under', poseKind: '', poseT: -9, passPose: '', walk: 0,
         ai: { t: 0, target: 0, mode: 'idle', key: -1, wantSpike: false, spikeT: 0, err: 0, block: false, quick: false, dive: false, hitAt: 70 },
@@ -552,7 +557,8 @@ function vbStepPlayers(s, dt, frozen) {
         p.aim = (c.r ? 1 : 0) - (c.l ? 1 : 0);
         if (!p.onGround && p.aim && p.aim !== p.lastAim) p.wig.push(s.t); // 左右左 in the air (龍捲扣)
         p.lastAim = p.aim;
-        if (c.jump) p.lastJT = s.t;
+        if (p.boostDue) { p.boostDue = false; vbBoost(s, p); }
+        if (c.jump) { p.lastJT = s.t; vbBoost(s, p); p.boostDue = !!c.jumpTwice && p.onGround; }
         if (p === server) {
             p.vx = 0;
             p.serveCmd = null;
@@ -660,6 +666,15 @@ function vbJump(s, p) {
     p.vy = -VB.JUMP;
     p.onGround = false;
     p.jumpT = s.t;
+    p.boosted = false;
+}
+
+// 跳跳: a second tap right after taking off goes a bit higher (once per jump).
+function vbBoost(s, p) {
+    if (p.onGround || p.boosted || p.auto || s.t <= p.jumpT || s.t - p.jumpT > VB.BOOST_T) return;
+    p.boosted = true;
+    p.vy = -Math.sqrt(p.vy * p.vy + 2 * VB.G_P * VB.BOOST_H);
+    vbPop(s, '', p.x, p.y + VB.P_R + VB.P_LEG, '#ffffff', 1, 'ring');
 }
 
 // 扣+跳 together in the air with a full bar: the next hit is the 大招.
@@ -1401,7 +1416,7 @@ function vbControl(s, p, dt) {
     const bc = keys.bc || 0;
     const uc = keys.uc || 0;
     if (p.jcSeen === null) { p.jcSeen = jc; p.hcSeen = hc; p.bcSeen = bc; p.ucSeen = uc; }
-    const out = { l: !!keys.l, r: !!keys.r, jump: jc > p.jcSeen, jumpHeld: !!keys.j, hit: hc > p.hcSeen,
+    const out = { l: !!keys.l, r: !!keys.r, jump: jc > p.jcSeen, jumpTwice: jc > p.jcSeen + 1, jumpHeld: !!keys.j, hit: hc > p.hcSeen,
         recv: bc > (p.bcSeen ?? bc), recvHeld: !!keys.b, over: uc > (p.ucSeen ?? uc), overHeld: !!keys.u, auto: false };
     p.ucSeen = uc;
     p.jcSeen = jc;
@@ -1447,8 +1462,8 @@ function vbAI(s, p, dt) {
             const attack = s.lastTeam !== p.side && s.lastKind === 'spike';
             const miss = attack ? Math.random() > Math.min(0.97, lv.dig * fx.dig) : Math.random() < lv.shank;
             ai.err = miss ? (Math.random() < 0.5 ? -1 : 1) * vbRand(55, 95) : vbRand(-lv.noise, lv.noise);
-            ai.wantSpike = Math.random() < lv.attack;
-            ai.block = Math.random() < lv.block;
+            ai.wantSpike = Math.random() < (team.length > 1 ? lv.attack : lv.solo || lv.attack);
+            ai.block = Math.random() < lv.block * (team.length > 1 ? 1 : 0.75); // alone, a block leaves the court empty
             ai.quick = Math.random() < lv.quick;
             ai.dive = Math.random() < lv.dive;
             ai.hitAt = vbRand(lv.hit[0], lv.hit[1]);
@@ -1466,7 +1481,9 @@ function vbAI(s, p, dt) {
             const fromThem = s.lastTeam === 1 - p.side;
             const land = pred ? vbPredict(b, VB.FLOOR - VB.BALL_R) : null;
             const goingOut = land && (land.x < VB.COURT_L - 4 || land.x > VB.COURT_R + 4);
-            if (theirs && front && ai.block && !s.serveBall && s.touches[1 - p.side] >= 1 && s.lastKind !== 'spike') {
+            const theirTouches = s.touches[1 - p.side];
+            const blocker = team.length > 1 ? front && theirTouches >= 1 : theirTouches >= 2; // alone: wait until they set
+            if (theirs && blocker && ai.block && !s.serveBall && s.lastKind !== 'spike') {
                 // they are building an attack: go up at the net to block it
                 ai.mode = 'block';
                 ai.target = VB.NET_X - dir * 40;
