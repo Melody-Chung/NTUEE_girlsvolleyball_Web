@@ -609,16 +609,18 @@ function vbaBall(ctx, s, t) {
     ctx.stroke();
     if (s.phase === 'serve' && !s.coop) {
         const server = s.serverId !== undefined ? (s.players || []).find((p) => p.id === s.serverId) : vbServer(s);
-        if (server && server.ctrl !== 'cpu') vbaHint(ctx, b.x, b.y - 36, vbIsTouch() ? '按「扣」發球・先按「跳」再按是跳發' : server.ctrl === 'kb2' ? '右 Shift 發球・先 Enter 跳起來再按是跳發' : 'Shift 發球・先 Space 跳起來再按是跳發');
+        if (server && server.ctrl !== 'cpu') vbaHint(ctx, b.x, b.y - 68, vbIsTouch() ? '按「扣」發球・先按「跳」再按是跳發' : server.ctrl === 'kb2' ? '右 Shift 發球・先 Enter 跳起來再按是跳發' : 'Shift 發球・先 Space 跳起來再按是跳發');
     }
 }
 
 function vbaHint(ctx, x, y, text) {
-    ctx.font = VBA.font(800, 12);
-    const w = ctx.measureText(text).width + 20;
+    const size = vbIsTouch() ? 18 : 14; // the court is drawn smaller on a phone
+    ctx.font = VBA.font(800, size);
+    const w = ctx.measureText(text).width + size * 1.6;
+    const h = size * 1.8;
     const bx = vbClamp(x - w / 2, 8, VB.W - w - 8);
-    ctx.fillStyle = 'rgba(8,12,28,0.72)';
-    vbaRound(ctx, bx, y - 12, w, 22, 11); ctx.fill();
+    ctx.fillStyle = 'rgba(8,12,28,0.78)';
+    vbaRound(ctx, bx, y - h / 2, w, h, h / 2); ctx.fill();
     ctx.fillStyle = '#fef9c3';
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText(text, bx + w / 2, y);
