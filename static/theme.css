@@ -2748,3 +2748,12 @@ body:not(.role-guest) #posts-compose:empty { display: block; min-height: 66px; b
 }
 @media (min-width: 641px) and (max-width: 1000px) { .content-wrapper { padding: 24px 26px 28px; } }
 @media (max-width: 760px) { .settings-field--action .settings-field__label { display: none; } }
+/* phones held sideways and tablets: the height left over by the browser's own bars */
+@supports (height: 100dvh) { html, body, .app-container, .main-content { height: 100dvh; } }
+/* a phone held sideways: nothing under the camera notch */
+@media (orientation: landscape) and (max-height: 520px) {
+    .content-wrapper { padding-left: max(26px, env(safe-area-inset-left, 0px)); padding-right: max(26px, env(safe-area-inset-right, 0px)); }
+    .top-bar { padding-right: max(14px, env(safe-area-inset-right, 0px)); }
+    .sidebar-toggle-wrapper { left: max(6px, env(safe-area-inset-left, 0px)); }
+}
+@media (orientation: landscape) and (max-height: 520px) and (max-width: 900px) { .top-bar { padding-left: calc(66px + max(6px, env(safe-area-inset-left, 0px))); } }
