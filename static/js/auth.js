@@ -173,7 +173,7 @@ async function handleLogout() {
         console.warn('logout failed', error);
     }
     sessionStorage.removeItem(LAST_SECTION_KEY);
-    location.reload();
+    location.replace(location.pathname); // without the #page: a members' page would ask to sign in right away
 }
 
 function openSetupWizard() {
