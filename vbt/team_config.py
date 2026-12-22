@@ -361,6 +361,40 @@ def validate(payload: dict) -> dict:
     return cfg
 
 
+def find_problem(payload: dict):
+    """What the captain typed that can't be kept: (tab, message), or None. validate() would drop it without a word."""
+    payload = payload or {}
+    hours = []
+    for index, item in enumerate((payload.get("venue") or {}).get("slots") or []):
+        name = ["前半", "後半"][index] if index < 2 else f"第 {index + 1} 段"
+        start = _clean_int((item or {}).get("start_hour"), -1, -1, 99)
+        end = _clean_int((item or {}).get("end_hour"), -1, -1, 99)
+        if not (0 <= start <= 23 and 1 <= end <= 24):
+            return "venue", f"練球時段「{name}」的時間要在 0 到 24 點之間。"
+        if end <= start:
+            return "venue", f"練球時段「{name}」的結束時間要比開始晚。"
+        if any(start < other_end and other_start < end for other_start, other_end in hours):
+            return "venue", f"練球時段「{name}」和別的時段重疊了。"
+        hours.append((start, end))
+    names = []
+    for item in (payload.get("venue") or {}).get("venues") or []:
+        sn, name = _clean_str((item or {}).get("sn"), 6), _clean_str((item or {}).get("name"), 40)
+        if bool(sn) != bool(name) or (sn and not sn.isdigit()):
+            return "venue", f"場地「{name or sn}」要有數字代碼和名稱。"
+        if name and name in names:
+            return "venue", f"有兩個場地都叫「{name}」。"
+        names.append(name)
+    google = payload.get("google") or {}
+    client_id = _clean_str(google.get("client_id"), 200)
+    if client_id and not re.match(r"^[\w.-]+\.apps\.googleusercontent\.com$", client_id):
+        return "google", "Google 的 Client ID 結尾應該是 .apps.googleusercontent.com，請再複製一次。"
+    for item in google.get("youtube_playlists") or []:
+        text = _clean_str((item or {}).get("playlist_id"), 300)
+        if text and not parse_playlist_id(text):
+            return "google", "有一個 YouTube 播放清單的連結不對，網址裡要有 list=。"
+    return None
+
+
 def parse_playlist_id(value) -> str:
     """Accept a bare playlist id or any YouTube URL with ?list=..."""
     text = _clean_str(value, 300)

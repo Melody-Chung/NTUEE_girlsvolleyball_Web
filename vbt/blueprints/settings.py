@@ -10,6 +10,7 @@ from ..services import facebook, jobs, ntu_rent, scheduler
 from ..services import lottery_data as ld
 from ..services.lottery_analysis import bump_version
 from ..team_config import (
+    find_problem,
     get_config,
     get_secret,
     public_config,
@@ -30,6 +31,9 @@ def get_public_config():
 @captain_required
 def settings():
     if request.method == "POST":
+        problem = find_problem(request.json)
+        if problem:
+            return jsonify({"tab": problem[0], "error": problem[1]}), 400
         before = get_config()
         cfg = save_config(request.json or {})
         if before["venue"] != cfg["venue"] or before["lottery"] != cfg["lottery"]:

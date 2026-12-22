@@ -57,6 +57,15 @@ class SmokeTest(unittest.TestCase):
         self.assertEqual(saved["team"]["name"], "測試系隊")
         self.assertRegex(saved["team"]["accent_color"], r"^#[0-9a-fA-F]{6}$")
         self.assertIn("測試系隊", c.get("/").data.decode())
+        # what can't be kept is told, not dropped while saying "saved"
+        for path, value, tab in ((("venue", "slots"), [{"start_hour": 20, "end_hour": 18}], "venue"),
+                                 (("venue", "slots"), [{"start_hour": 18, "end_hour": 21}, {"start_hour": 20, "end_hour": 22}], "venue"),
+                                 (("google", "client_id"), "abc", "google")):
+            wrong = c.get("/api/settings").json["config"]
+            wrong[path[0]][path[1]] = value
+            answer = c.post("/api/settings", json=wrong, headers=self.csrf())
+            self.assertEqual((answer.status_code, answer.json["tab"]), (400, tab))
+        self.assertEqual(c.get("/api/settings").json["config"], saved)
 
         # second user must wait for approval and cannot see captain APIs
         c.post("/api/logout", headers=self.csrf())

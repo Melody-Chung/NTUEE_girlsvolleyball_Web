@@ -871,7 +871,9 @@ async function saveSettings(button, { quiet = false } = {}) {
             // courts, slots and accounts are read once when the page opens: start again with the new ones
             if (JSON.stringify([APP_CONFIG.venue, APP_CONFIG.lottery]) !== before) setTimeout(() => location.reload(), 700);
         } catch (error) {
+            if (error.payload?.tab && error.payload.tab !== settingsState.tab) switchSettingsTab(error.payload.tab); // show where it is
             showToast(error.message || '儲存失敗', 'error');
+            if (button) return; // already told; the other callers stop here
             throw error;
         }
     };
