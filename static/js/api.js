@@ -30,7 +30,9 @@ window.fetch = async function appFetch(input, init = {}) {
     if (sameOrigin && response.status === 400 && !init.__retried) {
         const payload = await response.clone().json().catch(() => ({}));
         if (payload.code === 'csrf') {
+            const wasSignedIn = Boolean(AppSession.user);
             await refreshSession();
+            if (wasSignedIn && !AppSession.user) askToSignInAgain();
             return appFetch(input, { ...init, __retried: true });
         }
     }
@@ -38,20 +40,36 @@ window.fetch = async function appFetch(input, init = {}) {
         // Signed out on the server (expired, or the password was changed elsewhere): ask to sign in again
         // on the same page, so nothing half-written is lost. A wrong password is a 401 too, without the code.
         const payload = await response.clone().json().catch(() => ({}));
-        if (payload.code === 'auth_required' && AppSession.user) {
-            AppSession.user = null;
-            AppSession.expired = true;
-            openLogin();
-            const note = document.getElementById('login-error');
-            note.innerText = '登入過期了，請再登入一次。';
-            note.style.display = 'block';
-        }
+        if (payload.code === 'auth_required' && AppSession.user) askToSignInAgain();
     }
     return response;
 };
 
+function askToSignInAgain() {
+    AppSession.user = null;
+    AppSession.expired = true;
+    // a form that is open lies above everything else on the page: the login card has to go inside it
+    const form = [...document.querySelectorAll('dialog[open]')].pop();
+    if (form) form.append(document.getElementById('login-overlay'));
+    openLogin();
+    const name = document.getElementById('username');
+    if (!name.value) name.value = AppSession.lastName || '';
+    if (name.value && matchMedia('(hover: hover)').matches) setTimeout(() => document.getElementById('login-password').focus(), 80);
+    const note = document.getElementById('login-error');
+    note.innerText = '登入過期了，請再登入一次。';
+    note.style.display = 'block';
+}
+
+// Back on this tab after a while: find out now, not after something is written.
+document.addEventListener('visibilitychange', async () => {
+    if (document.hidden || !AppSession.user) return;
+    await refreshSession().catch(() => null);
+    if (!AppSession.user) askToSignInAgain();
+});
+
 async function refreshSession() {
     const response = await nativeFetch('/api/me', { credentials: 'same-origin' });
+    if (!response.ok) throw new Error('連不上網站，請檢查網路再試一次'); // a server hiccup is not a sign-out
     const data = await response.json();
     AppSession.csrf = data.csrf_token || '';
     return applySession(data);
@@ -59,6 +77,7 @@ async function refreshSession() {
 
 function applySession(data) {
     AppSession.user = data.user || null;
+    if (AppSession.user) AppSession.lastName = AppSession.user.username;
     AppSession.needsSetup = Boolean(data.needs_setup);
     AppSession.registrationOpen = data.registration_open !== false;
     return AppSession;

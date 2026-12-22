@@ -920,7 +920,7 @@ _menu_lock = threading.Lock()
 @bp.route("/api/practice_menu", methods=["GET", "POST"])
 def practice_menu():
     if not current_user():
-        return jsonify({"error": "請先登入。"}), 401
+        return jsonify({"error": "請先登入。", "code": "auth_required"}), 401
     if request.method != "GET" and not is_captain():
         return jsonify({"error": "只有隊長可以進行這個操作。"}), 403
     if request.method == "GET":

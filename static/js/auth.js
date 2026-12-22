@@ -8,8 +8,18 @@ function openLogin() {
     if (matchMedia('(hover: hover)').matches) document.getElementById('username').focus(); // on phones the keyboard would jump up
 }
 
+// Something written in what is on screen and not sent yet.
+function hasUnsentWork() {
+    if (document.querySelector('dialog[open]') || document.querySelector('#mb-save-status[data-status="error"]')) return true;
+    if (settingsState.dirty || document.querySelector('.pf-layout[data-edited]')) return true;
+    return [...document.querySelectorAll('.content-section input:not([type]), .content-section input[type="text"], .content-section textarea')]
+        .some((field) => field.offsetParent && field.value.trim() && field.value !== field.defaultValue);
+}
+
 function closeLogin() {
-    document.getElementById('login-overlay').style.setProperty('display', 'none', 'important');
+    const overlay = document.getElementById('login-overlay');
+    overlay.style.setProperty('display', 'none', 'important');
+    if (overlay.closest('dialog')) document.body.append(overlay);
     if (!currentRole()) uiPendingPage = '';
     if (AppSession.expired && !currentRole()) location.reload(); // carry on as a visitor
 }
@@ -99,11 +109,18 @@ async function handleLogin() {
         const data = await apiJson('/api/login', { method: 'POST', body: { username, password, remember } });
         AppSession.user = data.user;
         AppSession.csrf = data.csrf_token || AppSession.csrf;
+        const resumed = AppSession.expired && AppSession.lastName === data.user.username;
         AppSession.expired = false;
+        AppSession.lastName = data.user.username;
         errorMsg.style.display = 'none';
         document.getElementById('login-password').value = '';
         closeLogin();
         applyLoginUI(data.user.username, data.user.role, { skipReload: true });
+        if (resumed && hasUnsentWork()) { // stay exactly where they were
+            if (document.querySelector('#mb-save-status[data-status="error"]')) savePracticeMenu();
+            showToast('登入好了，剛才寫的都還在。', 'success');
+            return;
+        }
         resetSectionLoadState();
         const target = uiPendingPage || sessionStorage.getItem(LAST_SECTION_KEY) || 'home';
         uiPendingPage = '';
