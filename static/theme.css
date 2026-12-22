@@ -2565,7 +2565,7 @@ html .avatar.circle-orange, html[data-theme-mode="dark"] .avatar.circle-orange {
     .lu-tools__end > .court-btn > span { display: none; }
     .tm-toolbar { justify-content: space-between; }
 }
-.main-content .app-footer, .app-footer { margin-left: 0; margin-right: 0; margin-bottom: 0; padding: 20px 0; }
+.main-content .app-footer, .app-footer { margin-left: 0 !important; margin-right: 0 !important; width: auto !important; margin-bottom: 0; padding: 20px 0; }
 .lu-tools__end > .court-btn { flex: 0 0 auto; }
 @media (max-width: 380px) { .mb-card .icon-btn { width: 26px; } }
 
