@@ -159,6 +159,15 @@ function vbOnSectionChange(sectionId) {
     if (vb.s && vb.role !== 'guest' && !vb.paused && vb.s.phase !== 'over' && !vb.room) vbPause(true);
 }
 
+// Back during a game: the first press pauses, the next one returns to the lobby (ui.js uiLayer).
+function vbBackLayer() {
+    const stage = document.getElementById('game-stage-wrap');
+    if (!stage || stage.hidden) return null;
+    if (vb.role === 'guest') return async () => { if (await uiConfirm('離開這場比賽？', { ok: '離開' })) vbLeaveRoom(); };
+    if (!vb.s) return null;
+    return vb.paused || vb.s.phase === 'over' ? vbBackToLobby : () => vbPause(true);
+}
+
 // Phones and tablets play with the on-screen buttons, so the help names those instead of keys.
 function vbIsTouch() {
     return matchMedia('(pointer: coarse)').matches;

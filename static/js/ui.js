@@ -237,15 +237,41 @@ function uiScroller() {
     return document.querySelector('.content-wrapper');
 }
 
+// Back closes what is on top of the page (a dialog, a photo, an open match, a game) before it changes the page.
+let uiShownPage = '';
+
+function uiLayer() {
+    const dialog = [...document.querySelectorAll('dialog[open]')].pop();
+    if (dialog) return () => { if (dialog.dispatchEvent(new Event('cancel', { cancelable: true }))) dialog.close(); };
+    const overlay = uiOpenOverlay();
+    if (overlay) return () => uiCloseOverlay(overlay);
+    const app = document.getElementById('main-app');
+    const sidebarOpen = app && !app.classList.contains('sidebar-pinned') && !app.classList.contains('sidebar-toggled');
+    if (sidebarOpen || document.querySelector('details.ui-pop[open], #avatarMenu.active') || (typeof notifState !== 'undefined' && notifState.open)) return uiClosePopups;
+    if (uiShownPage === 'matches' && matchState.current) return () => leaveMatch();
+    if (uiShownPage === 'game' && typeof vbBackLayer === 'function') return vbBackLayer();
+    return null;
+}
+
+function uiPageUrl(pageId) {
+    return pageId === 'home' ? location.pathname + location.search : `#${pageId}`;
+}
+
+// The first page has nothing behind it, so Back would leave the site with a dialog still open: give it a step to go back to.
+function uiGuardFirstPage() {
+    if (history.state?.root && uiLayer()) history.pushState({ page: uiShownPage, y: uiScroller()?.scrollTop || 0 }, '', uiPageUrl(uiShownPage));
+}
+
 function uiRecordPage(pageId, { replace = false } = {}) {
-    const url = pageId === 'home' ? location.pathname + location.search : `#${pageId}`;
+    const url = uiPageUrl(pageId);
     const current = history.state?.page;
     if (current && current !== pageId && !replace) history.replaceState({ ...history.state, y: uiScroller()?.scrollTop || 0 }, '');
-    if (replace || !current || current === pageId) history.replaceState({ page: pageId, y: 0 }, '', url);
+    if (replace || !current || current === pageId) history.replaceState({ page: pageId, y: 0, root: current ? history.state.root : true }, '', url);
     else history.pushState({ page: pageId, y: 0 }, '', url);
 }
 
 function uiPageShown(pageId) {
+    uiShownPage = pageId;
     const team = APP_CONFIG.team?.name || '';
     const name = UI_PAGE_NAMES[pageId] || '';
     document.title = name ? `${name} · ${team}` : team;
@@ -259,8 +285,19 @@ function uiPageShown(pageId) {
 
 function uiInitRouter() {
     if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+    document.addEventListener('click', () => setTimeout(uiGuardFirstPage, 400));
     window.addEventListener('popstate', (event) => {
         const page = event.state?.page || uiPageFromHash() || 'home';
+        const closeLayer = event.state ? uiLayer() : null;
+        if (closeLayer) {
+            history.pushState({ page: uiShownPage, y: uiScroller()?.scrollTop || 0 }, '', uiPageUrl(uiShownPage));
+            closeLayer();
+            return;
+        }
+        if (event.state?.root && page === uiShownPage) { // only the guard step was left: this press meant "leave"
+            history.back();
+            return;
+        }
         const y = event.state?.y || 0;
         showSection(page, { fromHistory: true });
         // the page may still be filling in: put the scroll back as soon as there is room for it
