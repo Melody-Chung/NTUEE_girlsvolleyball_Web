@@ -15,14 +15,30 @@
     <script>
         window.APP_BOOTSTRAP = {
             serverToday: {{ server_today | tojson }},
-            config: {{ app_config | tojson }}
+            config: {{ app_config | tojson }},
+            session: {{ session | tojson }},
+            profile: {{ profile | tojson }},
+            sectionAliases: {{ section_aliases | tojson }}
         };
+        // before the first paint: dark mode and the team's colour
+        (() => {
+            const root = document.documentElement;
+            try { root.dataset.themeMode = localStorage.getItem('vbt_theme_mode') === 'dark' ? 'dark' : 'light'; } catch (error) { /* private window */ }
+            const accent = window.APP_BOOTSTRAP.config.team.accent_color || '';
+            if (/^#[0-9a-f]{6}$/i.test(accent)) {
+                root.style.setProperty('--accent-color', accent);
+                root.style.setProperty('--brand', accent);
+            }
+        })();
     </script>
 </head>
-<body>
+<body class="role-{{ session.user.role if session.user else 'guest' }}">
     {% include "partials/auth_modals.html" %}
 
     <div class="app-container sidebar-toggled" id="main-app">
+        <script>
+            if (localStorage.getItem('vbt_sidebar_pinned') === 'true') document.getElementById('main-app').className = 'app-container sidebar-pinned';
+        </script>
         {% include "partials/sidebar.html" %}
 
         <main class="main-content">
@@ -41,6 +57,19 @@
                 {% include "sections/team.html" %}
                 {% include "sections/profile.html" %}
                 {% include "sections/game.html" %}
+                <script>
+                    // open on the page that was asked for (or the last one in this tab), not on 首頁 first
+                    (() => {
+                        const boot = window.APP_BOOTSTRAP;
+                        const asked = decodeURIComponent(location.hash.slice(1)) || sessionStorage.getItem('vbt_last_section') || 'home';
+                        const page = document.getElementById(boot.sectionAliases[asked] || asked);
+                        const role = boot.session.user?.role;
+                        const allowed = { captain: role === 'captain', member: Boolean(role) }[page?.dataset.access] ?? true;
+                        if (!page?.matches('.content-section') || !allowed || page.id === 'home') return;
+                        document.getElementById('home').style.display = 'none';
+                        page.style.display = 'block';
+                    })();
+                </script>
                 {% include "partials/footer.html" %}
             </div>
         </main>

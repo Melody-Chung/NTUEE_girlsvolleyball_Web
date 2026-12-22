@@ -14,10 +14,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     applyTeamBranding();
     initializeCompatibilityFallbacks();
 
-    try {
-        await refreshSession();
-    } catch (error) {
-        console.error('Failed to load session', error);
+    if (window.APP_BOOTSTRAP?.session) {
+        applySession(window.APP_BOOTSTRAP.session);
+    } else {
+        await refreshSession().catch((error) => console.error('Failed to load session', error));
     }
     const role = currentRole();
     refreshUIByRole(role);
@@ -353,8 +353,8 @@ function refreshThemeSensitiveViews() {
     });
 }
 
-// Pages that were merged: old ids still work (bookmarks, banners, saved last section).
-const SECTION_ALIASES = { approval: 'settings', strategy: 'schedule', menu: 'training-menu', 'team-videos': 'team-data', 'team-docs': 'team-data', 'video-analysis': 'videos', 'court-status': 'schedule' };
+// Pages that were merged: old ids still work (the list is in vbt/__init__.py).
+const SECTION_ALIASES = window.APP_BOOTSTRAP?.sectionAliases || {};
 
 const SECTION_ANCHORS = { 'court-status': 'schedule' };
 function resolveSection(sectionId) {

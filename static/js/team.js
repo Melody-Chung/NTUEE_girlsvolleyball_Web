@@ -18,6 +18,10 @@ const teamState = {
     timer: null, lastInput: Date.now(), wasIdle: false, avatarBusy: false,
 };
 
+if (window.APP_BOOTSTRAP?.profile) { // 暱稱 and 頭貼 of the person signed in: no need to wait for the roster
+    teamState.byName[window.APP_BOOTSTRAP.profile.username] = window.APP_BOOTSTRAP.profile;
+}
+
 function teamPositionColor(key) {
     const role = typeof LU_ROLES !== 'undefined' ? LU_ROLES.find((r) => r.key === key) : null;
     return role ? { bg: role.color, ink: role.ink } : { bg: '#8a8f98', ink: '#fff' };

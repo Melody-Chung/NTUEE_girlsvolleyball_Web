@@ -129,8 +129,10 @@ async function loadMemberHome({ keepFeed = false } = {}) {
     const root = document.getElementById('member-home');
     if (!root || !currentRole() || memberHomeState.loading) return;
     memberHomeState.loading = true;
+    renderMemberGreeting();
+    if (typeof renderHomeComposer === 'function' && !document.querySelector('#mh-compose form')) renderHomeComposer();
     try {
-        if (!keepFeed && typeof loadHomeFeed === 'function') loadHomeFeed();
+        const feed = keepFeed ? null : loadHomeFeed();
         const [attendance, menu, upcoming] = await Promise.all([
             apiJson('/api/attendance').catch(() => []),
             apiJson('/api/practice_menu').catch(() => null),
@@ -144,8 +146,7 @@ async function loadMemberHome({ keepFeed = false } = {}) {
         const dates = memberHomeState.upcoming.map((d) => d.date);
         if (!dates.includes(memberHomeState.selectedDate)) memberHomeState.selectedDate = dates[0] || '';
         renderMemberGreeting();
-        if (typeof renderHomeComposer === 'function' && !document.querySelector('#mh-compose form')) renderHomeComposer();
-        await Promise.all([loadPracticePost(), loadUpcomingMatchPosts({ render: false })]);
+        await Promise.all([loadPracticePost(), loadUpcomingMatchPosts({ render: false }), feed]);
         if (typeof renderHomeFeed === 'function') renderHomeFeed();
         if (isCaptainRole()) loadAttendanceRoster();
     } finally {

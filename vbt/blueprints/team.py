@@ -69,6 +69,13 @@ def _profile_payload(user, profile, avatar) -> dict:
     }
 
 
+def own_profile(user) -> dict:
+    """What the page needs to greet and draw the person signed in, before any request."""
+    name = user["username"]
+    profile = db.select_one("member_profiles", "*", [("eq", "username", name)])
+    return _profile_payload(user, profile, _avatars().get(name))
+
+
 @bp.route("/api/team", methods=["GET"])
 @login_required
 def team_list():

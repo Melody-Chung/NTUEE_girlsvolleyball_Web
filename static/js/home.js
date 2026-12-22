@@ -102,6 +102,7 @@ async function loadShowcaseSlider() {
         startSliderTimer();
 
     } catch (error) {
+        if (!container.querySelector('img')) container.style.display = 'none';
         console.error('Error loading showcase slider:', error);
     }
 }

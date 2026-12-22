@@ -53,14 +53,17 @@ def user_payload(user):
             "member_type": user.get("member_type") or "active"}
 
 
-@bp.route("/api/me", methods=["GET"])
-def me():
-    return jsonify({
+def session_payload() -> dict:
+    return {
         "user": user_payload(current_user()),
-        "csrf_token": csrf_token(),
         "needs_setup": not has_any_captain(),
         "registration_open": get_config()["security"]["registration_open"],
-    })
+    }
+
+
+@bp.route("/api/me", methods=["GET"])
+def me():
+    return jsonify({**session_payload(), "csrf_token": csrf_token()})
 
 
 @bp.route("/api/register", methods=["POST"])

@@ -53,8 +53,12 @@ window.fetch = async function appFetch(input, init = {}) {
 async function refreshSession() {
     const response = await nativeFetch('/api/me', { credentials: 'same-origin' });
     const data = await response.json();
-    AppSession.user = data.user || null;
     AppSession.csrf = data.csrf_token || '';
+    return applySession(data);
+}
+
+function applySession(data) {
+    AppSession.user = data.user || null;
     AppSession.needsSetup = Boolean(data.needs_setup);
     AppSession.registrationOpen = data.registration_open !== false;
     return AppSession;

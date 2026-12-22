@@ -426,16 +426,17 @@ async function submitComposer(event) {
 // --- home feed: pinned 練球文 + the latest free post ----------------------------------------
 
 async function loadHomeFeed() {
-    const box = document.getElementById('mh-feed');
-    if (!box || !currentRole()) return;
+    if (!document.getElementById('mh-feed') || !currentRole()) return;
     try {
         const data = await apiJson('/api/posts?category=general&page=1');
         postsState.feed = data.posts.slice(0, HOME_LATEST);
         postsState.feedTotal = data.total;
-        renderHomeFeed();
+        postsState.feedError = '';
     } catch (error) {
-        box.innerHTML = loadFailedHtml(error.message, 'loadHomeFeed()');
+        postsState.feedError = error.message;
     }
+    // while the whole page is loading, loadMemberHome draws once with the 練球文 on top
+    if (!memberHomeState.loading) renderHomeFeed();
 }
 
 function renderHomeFeed() {
@@ -447,7 +448,8 @@ function renderHomeFeed() {
     const matches = typeof mhMatchPosts === 'function' ? mhMatchPosts() : [];
     box.innerHTML = `${pinned ? renderPostCard(pinned, { pinned: true }) : (typeof mhNoPracticeCard === 'function' ? mhNoPracticeCard() : '')}
         ${matches.map((p) => renderPostCard(p)).join('')}
-        ${latest.length ? `<div class="fb-feed__label">最新貼文</div>${latest.map((p) => renderPostCard(p)).join('')}` : '<p class="panel-placeholder">還沒有貼文，寫第一篇吧！</p>'}
+        ${latest.length ? `<div class="fb-feed__label">最新貼文</div>${latest.map((p) => renderPostCard(p)).join('')}`
+        : (postsState.feedError ? loadFailedHtml(postsState.feedError, 'loadHomeFeed()') : '<p class="panel-placeholder">還沒有貼文，寫第一篇吧！</p>')}
         <div class="fb-feed__more"><button type="button" class="court-btn" onclick="showSection('posts')">看全部貼文${postsState.feedTotal > latest.length ? `（還有 ${postsState.feedTotal - latest.length} 篇）` : ''} <i class="fas fa-arrow-right"></i></button></div>`;
     if (pinned) mhAfterRender();
 }

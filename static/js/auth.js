@@ -126,6 +126,7 @@ function applyLoginUI(username, role, options = {}) {
         roleDisplay.classList.toggle('captain', role === 'captain');
     }
     refreshUIByRole(role);
+    if (typeof paintTopbarAvatar === 'function') paintTopbarAvatar();
     if (typeof startNotifications === 'function') startNotifications();
     if (typeof startPresence === 'function') startPresence();
     if (typeof startGameInvites === 'function') startGameInvites();

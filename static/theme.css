@@ -2643,3 +2643,20 @@ html[data-theme-mode="dark"] .mh-people-tl__bar { color: #101722; }
 .sheet-note a:hover { text-decoration: underline; }
 dialog:focus { outline: none; }
 .court-btn[hidden], .link-btn[hidden] { display: none !important; }
+.section-subtitle, .empty-state p, .settings-card__lead { text-wrap: pretty; }
+@media (max-width: 640px) { .lu-tools .court-btn { flex: none; min-width: 38px; justify-content: center; } }
+.fb-comment__text a, .announcement-list a, .tm-dialog__intro a { color: var(--interactive-color); }
+.fb-comment__text, .fb-post__body { overflow-wrap: anywhere; }
+.tm-dialog__head { padding-right: 30px; }
+.tm-dialog__status[data-status="online"] { color: var(--good); }
+#posts > .section-heading { max-width: 760px; margin-left: auto; margin-right: auto; }
+.pc-match { max-width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* room for what is still on its way, so the page doesn't jump when it arrives */
+.mh-greeting { min-height: 2.6rem; }
+.mh-compose:empty { min-height: 66px; box-sizing: border-box; }
+.practice-cal:empty { min-height: 420px; }
+.showcase-slider-container:empty { background: color-mix(in srgb, var(--ink) 5%, transparent); }
+
+.avatar:has(#display-avatar:empty) { background: color-mix(in srgb, var(--ink) 14%, var(--surface)) !important; }
+body:not(.role-guest) #posts-compose:empty { display: block; min-height: 66px; box-sizing: border-box; }

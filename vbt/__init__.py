@@ -4,10 +4,17 @@ from __future__ import annotations
 import os
 from datetime import date, timedelta
 
-from flask import Flask, jsonify, render_template
+from flask import Flask, jsonify, make_response, render_template
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 from . import config, db, security, static_speed
+
+
+# Pages that were merged: old addresses still work (bookmarks, banners, the saved last page).
+SECTION_ALIASES = {
+    "approval": "settings", "strategy": "schedule", "menu": "training-menu", "team-videos": "team-data",
+    "team-docs": "team-data", "video-analysis": "videos", "court-status": "schedule",
+}
 
 
 def asset_version(app) -> int:
@@ -48,12 +55,21 @@ def create_app() -> Flask:
 
         if app.debug:
             version["value"] = asset_version(app)
-        return render_template(
+        # The page starts as the person's own: who is signed in is in it already, so nothing flashes
+        # as "visitor" first. (The CSRF token is not: scripts ask for it when they first need it.)
+        user = security.current_user()
+        response = make_response(render_template(
             "index.html",
             server_today=date.today().isoformat(),
             static_asset_version=version["value"],
             app_config=public_config(),
-        )
+            session=auth.session_payload(),
+            profile=team.own_profile(user) if user else None,
+            section_aliases=SECTION_ALIASES,
+            has_showcase=bool(media.get_showcase_photos()),
+        ))
+        response.headers["Cache-Control"] = "private, no-cache"
+        return response
 
     @app.route("/api/ping", methods=["GET", "HEAD"])
     def ping():

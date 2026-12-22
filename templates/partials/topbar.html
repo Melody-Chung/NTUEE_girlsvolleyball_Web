@@ -8,11 +8,11 @@
     </div>
     <h1 id="app-title" onclick="showSection('home')" role="button" tabindex="0" aria-label="回到首頁" data-team-name>{{ app_config.team.name }}</h1>
     <div class="user-profile">
-        <div id="guest-zone">
+        <div id="guest-zone"{% if session.user %} style="display: none;"{% endif %}>
             <button onclick="openLogin()" class="primary-btn-sm"><i class="fas fa-sign-in-alt"></i> 登入</button>
         </div>
-        <div id="user-zone" style="display: none;">
-            <span id="display-role" class="role-badge"></span>
+        <div id="user-zone" style="display: {{ 'flex' if session.user else 'none' }};">
+            <span id="display-role" class="role-badge{{ ' captain' if session.user and session.user.role == 'captain' }}">{% if session.user %}{{ '隊長' if session.user.role == 'captain' else '隊員' }}{% endif %}</span>
             <div class="notif">
                 <button type="button" id="notif-btn" class="notif__btn" onclick="toggleNotifications(event)" aria-label="通知" title="通知">
                     <i class="far fa-bell"></i><span id="notif-badge" class="notif__badge" hidden>0</span>
@@ -21,7 +21,7 @@
             </div>
             <div class="avatar-dropdown-container">
                 <button type="button" class="avatar circle-orange" onclick="toggleAvatarMenu(event)" aria-label="帳號選單">
-                    <span id="display-avatar">?</span>
+                    <span id="display-avatar"></span>
                 </button>
                 <div class="avatar-dropdown-menu" id="avatarMenu">
                     <div class="dropdown-header"><span id="display-username"></span></div>
