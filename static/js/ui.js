@@ -105,7 +105,11 @@ function uiSheet({ title, lead = '', html, ok = '儲存', extra = null, onSubmit
     dialog.addEventListener('close', () => dialog.remove(), { once: true });
     dialog.showModal();
     onOpen?.(form);
-    form.querySelector('.ui-sheet__body [autofocus]')?.focus();
+    // start in the first field, not on the ✕ (phones: on the dialog, so the keyboard stays down)
+    dialog.tabIndex = -1;
+    const start = form.querySelector('.ui-sheet__body [autofocus]')
+        || (window.matchMedia('(hover: hover)').matches && uiFocusables(form.querySelector('.ui-sheet__body'))[0]) || dialog;
+    start.focus({ preventScroll: true });
     return dialog;
 }
 
@@ -162,7 +166,8 @@ function uiInitOverlays() {
                 returnTo = document.activeElement;
                 delete el.dataset.edited;
                 const list = uiFocusables(el);
-                const first = list.find((node) => /^(INPUT|TEXTAREA|SELECT)$/.test(node.tagName) && !/^(checkbox|range|file)$/.test(node.type)) || list[0];
+                const first = list.find((node) => /^(INPUT|TEXTAREA|SELECT)$/.test(node.tagName) && !/^(checkbox|range|file)$/.test(node.type))
+                    || list.find((node) => node.getAttribute('aria-label') !== '關閉') || list[0];
                 // phones: don't pop the keyboard up before the person has seen the dialog
                 if (first && (window.matchMedia('(hover: hover)').matches || first.tagName === 'BUTTON')) first.focus({ preventScroll: true });
             } else if (returnTo?.isConnected && (document.activeElement === document.body || el.contains(document.activeElement))) {

@@ -212,7 +212,6 @@ function renderMatchEditor(day) {
         </li>`).join('');
     return `
         <div class="pc-matches">
-            <div class="pc-matches__head"><i class="fas fa-trophy"></i> 比賽</div>
             ${list ? `<ul class="pc-match-list">${list}</ul>` : ''}
             <form class="pc-match-form" onsubmit="saveCalendarMatch(event, '${day.date}', ${editing ? editing.id : 0})">
                 <input name="cup" type="text" maxlength="40" required placeholder="盃賽，例如：大電盃" aria-label="盃賽" value="${escapeHtml(editing?.cup || '')}">

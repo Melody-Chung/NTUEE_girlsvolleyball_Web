@@ -2635,3 +2635,10 @@ html[data-theme-mode="dark"] .mh-people-tl__bar { color: #101722; }
     .vb-bar .court-btn { width: 40px; padding: 0 !important; font-size: 0 !important; }
     .vb-bar .court-btn i { font-size: 0.85rem; margin: 0; }
 }
+
+.pf-unsaved { margin-right: auto; align-self: center; color: var(--accent-ink); font-size: 0.86rem; font-weight: 600; }
+.pf-actions { display: flex; justify-content: flex-end; gap: 12px; }
+.pf-unsaved[hidden] { display: none; }
+.sheet-note a, .login-card__lead a { color: var(--interactive-color); font-weight: 600; text-decoration: none; }
+.sheet-note a:hover { text-decoration: underline; }
+dialog:focus { outline: none; }

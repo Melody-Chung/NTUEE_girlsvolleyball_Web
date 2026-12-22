@@ -52,6 +52,7 @@ async function loadSettingsPage(force = false) {
     }
     if (settingsState.loaded && !force) {
         renderSettingsPage();
+        showSettingsContacts();
         return;
     }
     root.innerHTML = '<p class="panel-placeholder">設定載入中...</p>';
@@ -60,9 +61,19 @@ async function loadSettingsPage(force = false) {
         applySettingsPayload(data);
         settingsState.loaded = true;
         renderSettingsPage();
+        showSettingsContacts();
     } catch (error) {
         root.innerHTML = loadFailedHtml(error.message, 'loadSettingsPage(true)');
     }
+}
+
+// 「編輯聯絡資訊」in the footer opens this page at the contacts.
+function showSettingsContacts() {
+    if (!settingsState.showContacts) return;
+    settingsState.showContacts = false;
+    const rows = document.querySelector('#settings-root .contact-rows');
+    rows?.scrollIntoView({ block: 'center' });
+    rows?.querySelector('input')?.focus({ preventScroll: true });
 }
 
 function applySettingsPayload(data) {

@@ -249,5 +249,6 @@ function renderFooter() {
 
 function openEditFooter() {
     settingsState.tab = 'team';
+    settingsState.showContacts = true;
     showSection('settings');
 }

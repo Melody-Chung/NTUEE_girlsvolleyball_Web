@@ -250,6 +250,8 @@ function openMemberDialog(username) {
 async function loadProfilePage() {
     const box = document.getElementById('profile-root');
     if (!box) return;
+    const form = box.querySelector('form');
+    if (form?.dataset.edited && form.dataset.user === getCurrentUsername()) return; // came back to unsaved words
     box.innerHTML = '<p class="panel-placeholder">載入中…</p>';
     try {
         const me = await apiJson('/api/profile');
@@ -259,24 +261,40 @@ async function loadProfilePage() {
     }
 }
 
+function profilePhotoHtml(me) {
+    const avatar = me.avatar_url
+        ? `<img src="${escapeHtml(me.avatar_url)}" alt="我的頭貼">`
+        : `<span>${escapeHtml((me.nickname || me.username).charAt(0).toUpperCase())}</span>`;
+    return `
+        <div class="pf-photo__img${me.avatar_url ? ' has-photo' : ''}" style="--av:${avatarColor(me.username)}">${avatar}</div>
+        <label class="court-btn pf-photo__btn"><i class="fas fa-camera"></i> ${me.avatar_url ? '換頭貼' : '上傳頭貼'}
+            <input type="file" accept="image/*" onchange="uploadAvatar(this)" hidden></label>
+        ${me.avatar_url ? '<button type="button" class="court-btn court-btn--ghost" onclick="removeAvatar()">移除頭貼</button>' : ''}
+        <p class="pf-hint">會自動裁成正方形。只有登入的隊員看得到。</p>
+        <p class="pf-handle">@${escapeHtml(me.username)}</p>
+`;
+}
+
+// Only the photo changes; whatever is being typed in the form stays.
+function paintProfilePhoto(me) {
+    const section = document.querySelector('#profile-root .pf-photo');
+    if (section) section.innerHTML = profilePhotoHtml(me);
+}
+
+function markProfileEdited(event) {
+    if (event.target.type === 'file') return;
+    event.currentTarget.dataset.edited = 'true';
+    event.currentTarget.querySelector('.pf-unsaved').hidden = false;
+}
+
 function renderProfilePage(me) {
     const box = document.getElementById('profile-root');
     if (!box) return;
     teamState.byName[me.username] = { ...(teamState.byName[me.username] || {}), ...me };
-    const avatar = me.avatar_url
-        ? `<img src="${escapeHtml(me.avatar_url)}" alt="我的頭貼">`
-        : `<span>${escapeHtml((me.nickname || me.username).charAt(0).toUpperCase())}</span>`;
     const counter = (id, max, value) => `<small class="pf-count" id="${id}-count">${value.length} / ${max}</small>`;
     box.innerHTML = `
-        <form class="pf-layout" onsubmit="saveProfile(event)" novalidate>
-            <section class="card pf-photo">
-                <div class="pf-photo__img${me.avatar_url ? ' has-photo' : ''}" style="--av:${avatarColor(me.username)}">${avatar}</div>
-                <label class="court-btn pf-photo__btn"><i class="fas fa-camera"></i> ${me.avatar_url ? '換頭貼' : '上傳頭貼'}
-                    <input type="file" accept="image/*" onchange="uploadAvatar(this)" hidden></label>
-                ${me.avatar_url ? '<button type="button" class="court-btn court-btn--ghost" onclick="removeAvatar()">移除頭貼</button>' : ''}
-                <p class="pf-hint">會自動裁成正方形。只有登入的隊員看得到。</p>
-                <p class="pf-handle">@${escapeHtml(me.username)}</p>
-            </section>
+        <form class="pf-layout" data-user="${escapeHtml(me.username)}" onsubmit="saveProfile(event)" oninput="markProfileEdited(event)" novalidate>
+            <section class="card pf-photo">${profilePhotoHtml(me)}</section>
             <section class="card pf-form">
                 <div class="pf-grid">
                     <label class="pf-field"><span>暱稱</span><input name="nickname" maxlength="20" value="${escapeHtml(me.nickname)}" placeholder="大家怎麼叫你"></label>
@@ -309,6 +327,7 @@ function renderProfilePage(me) {
                     <small class="pf-hint">關掉的話，別人看到你一律是離線；你自己還是看得到。</small>
                 </div>
                 <div class="pf-actions">
+                    <span class="pf-unsaved" hidden>有還沒儲存的修改</span>
                     <button type="submit" class="court-btn court-btn--primary">儲存</button>
                 </div>
             </section>
@@ -338,8 +357,11 @@ async function saveProfile(event) {
     await withButtonLoading(button, '儲存中', async () => {
         try {
             const me = await apiJson('/api/profile', { method: 'PUT', body });
+            delete form.dataset.edited;
+            form.querySelector('.pf-unsaved').hidden = true;
             teamProfileChanged(me);
-            showToast('已儲存個人資料');
+            paintProfilePhoto(me);
+            showToast('已儲存個人資料', 'success');
         } catch (error) {
             showToast(error.message, 'error');
         }
@@ -389,8 +411,8 @@ async function uploadAvatar(input) {
         form.append('file', blob, 'avatar.jpg');
         const me = await apiJson('/api/profile/avatar', { method: 'POST', body: form });
         teamProfileChanged(me);
-        renderProfilePage(me);
-        showToast('頭貼已更新');
+        paintProfilePhoto(me);
+        showToast('頭貼已更新', 'success');
     } catch (error) {
         showToast(error.message, 'error');
         label?.classList.remove('is-loading');
@@ -404,7 +426,8 @@ async function removeAvatar() {
     try {
         const me = await apiJson('/api/profile/avatar', { method: 'DELETE' });
         teamProfileChanged(me);
-        renderProfilePage(me);
+        paintProfilePhoto(me);
+        showToast('頭貼已移除', 'success');
     } catch (error) {
         showToast(error.message, 'error');
     }
