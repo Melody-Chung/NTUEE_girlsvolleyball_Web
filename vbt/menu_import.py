@@ -74,8 +74,6 @@ HEADER_ALIASES = {
     },
 }
 
-DEFAULT_COMPLEXITIES = ["\u62c6\u5206", "\u4e32\u63a5"]
-DEFAULT_DIFFICULTIES = ["\u7c21\u55ae", "\u56f0\u96e3"]
 CSV_DECODE_ENCODINGS = ("utf-8-sig", "utf-8", "cp950", "big5")
 
 
@@ -138,9 +136,9 @@ def build_payload(row: dict[str, str], header_map: dict[str, str]) -> dict[str, 
         "focuses": split_values(get_text("focuses")),
         "people_count": parse_people_count(get_text("people_count")),
         "court_modes": split_values(get_text("court_modes")),
-        "complexities": split_values(get_text("complexities")) or list(DEFAULT_COMPLEXITIES),
+        "complexities": split_values(get_text("complexities")),
         "fatigue_levels": split_values(get_text("fatigue_levels")),
-        "difficulty_levels": split_values(get_text("difficulty_levels")) or list(DEFAULT_DIFFICULTIES),
+        "difficulty_levels": split_values(get_text("difficulty_levels")),
     }
     if not payload["name"]:
         raise ValueError("沒有填名稱")

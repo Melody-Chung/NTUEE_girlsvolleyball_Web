@@ -318,7 +318,9 @@ function renderPlanSources() {
         return;
     }
     const q = menuBoardState.query;
-    const rows = sortMenuRows(menuState.matchingRows || []).filter((row) => !q || [row.name, ...(row.focuses || [])].join(' ').toLowerCase().includes(q));
+    const added = menuBoardState.added || new Set(); // added just now: on top, so the person sees it arrived
+    const sorted = sortMenuRows(menuState.matchingRows || []);
+    const rows = [...sorted.filter((row) => added.has(row.id)), ...sorted.filter((row) => !added.has(row.id))].filter((row) => !q || [row.name, ...(row.focuses || [])].join(' ').toLowerCase().includes(q));
     const shown = menuBoardState.showAll ? rows : rows.slice(0, LIBRARY_SHOWN);
     const count = document.getElementById('menu-library-count');
     if (count) count.textContent = rows.length === menuState.rows.length ? `${rows.length} 項` : `${rows.length} / ${menuState.rows.length} 項`;

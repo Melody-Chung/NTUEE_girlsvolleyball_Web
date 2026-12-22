@@ -432,6 +432,7 @@ function editMenuItem(itemId = null) {
             if (!name) throw new Error('先幫這個項目取個名字。');
             if (!checked('court_modes').length) throw new Error('選一下有場還是沒場的時候可以練。');
             const more = form.elements.more.value.split(/[,，、]/).map((text) => text.trim()).filter(Boolean);
+            const before = new Set(menuState.rows.map((item) => item.id));
             await apiJson(row ? `/api/menu_data/${row.id}` : '/api/menu_data', {
                 method: row ? 'PUT' : 'POST',
                 body: {
@@ -441,9 +442,23 @@ function editMenuItem(itemId = null) {
                 },
             });
             await refreshMenuData();
+            if (!row) showNewLibraryItem(before);
             showToast(row ? '已儲存' : `已新增「${name}」`, 'success');
         },
     });
+}
+
+function showNewLibraryItem(before) {
+    const item = menuState.rows.find((entry) => !before.has(entry.id));
+    if (!item) return;
+    menuBoardState.added = (menuBoardState.added || new Set()).add(item.id);
+    if (menuBoardState.query || !(menuState.matchingRows || []).some((entry) => entry.id === item.id)) resetMenuFilters(); // a filter could hide it
+    else renderPlanSources();
+    setTimeout(() => {
+        const el = document.querySelector(`.mb-lib-item[data-library-id="${Number(item.id)}"]`);
+        el?.classList.add('is-new');
+        el?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }, 120);
 }
 
 async function deleteMenuItem(row) {

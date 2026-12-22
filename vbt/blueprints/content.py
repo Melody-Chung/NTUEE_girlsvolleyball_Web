@@ -224,11 +224,12 @@ def sort_items_by_saved_order(items, order, get_id=lambda item: item.get("id")):
 def sort_sections_by_saved_order(sections, order):
     return sort_items_by_saved_order(sections, order, lambda section: section.get("id"))
 
-MENU_COMPLEXITY_DEFAULTS = ["basic", "standard"]
-MENU_DIFFICULTY_DEFAULTS = ["beginner", "advanced"]
-MENU_COMPLEXITY_ORDER = {"basic": 0, "standard": 1}
-MENU_FATIGUE_ORDER = {"low": 0, "medium": 1, "high": 2}
-MENU_DIFFICULTY_ORDER = {"beginner": 0, "intermediate": 1, "advanced": 2}
+MENU_COMPLEXITY_ORDER = {"拆分": 0, "串接": 1}
+MENU_FATIGUE_ORDER = {"輕鬆": 0, "普通": 1, "累": 2, "超累": 3}
+MENU_DIFFICULTY_ORDER = {"簡單": 0, "普通": 1, "困難": 2}
+# Older versions filled these in by themselves when nothing was picked.
+MENU_OLD_WORDS = {"basic": "拆分", "standard": "串接", "beginner": "簡單", "intermediate": "普通", "advanced": "困難",
+                  "low": "輕鬆", "medium": "普通", "high": "累", "half": "沒場", "full": "有場"}
 
 def split_menu_values(value):
     if value is None:
@@ -273,17 +274,19 @@ def serialize_menu_values(values):
 def deserialize_menu_values(value):
     parsed = parse_json_array(value)
     if parsed or str(value or "").strip().startswith("["):  # "[]" is an empty list, not a tag called "[]"
-        return [str(item).strip() for item in parsed if str(item).strip()]
-    return split_menu_values(value)
+        words = [str(item).strip() for item in parsed if str(item).strip()]
+    else:
+        words = split_menu_values(value)
+    return [MENU_OLD_WORDS.get(word, word) for word in words]
 
 
 def menu_court_rank(court_modes):
     values = set(court_modes or [])
-    if "half" in values and "full" not in values:
+    if "有場" in values and "沒場" not in values:
         return 0
-    if "half" in values and "full" in values:
+    if "有場" in values:
         return 1
-    if "full" in values:
+    if "沒場" in values:
         return 2
     return 3
 
@@ -297,7 +300,7 @@ def normalize_menu_row_payload(payload, existing_id=None):
     payload = payload or {}
     name = str(payload.get("name") or "").strip()
     if not name:
-        raise ValueError("name is required")
+        raise ValueError("先幫這個項目取個名字。")
 
     try:
         people_count = int(payload.get("people_count") or 0)
@@ -312,12 +315,10 @@ def normalize_menu_row_payload(payload, existing_id=None):
         "court_modes": split_menu_values(payload.get("court_modes")) if isinstance(payload.get("court_modes"), str) else [str(item).strip() for item in (payload.get("court_modes") or []) if str(item).strip()],
         "complexities": normalize_menu_value_list(
             split_menu_values(payload.get("complexities")) if isinstance(payload.get("complexities"), str) else [str(item).strip() for item in (payload.get("complexities") or []) if str(item).strip()],
-            MENU_COMPLEXITY_DEFAULTS,
         ),
         "fatigue_levels": split_menu_values(payload.get("fatigue_levels")) if isinstance(payload.get("fatigue_levels"), str) else [str(item).strip() for item in (payload.get("fatigue_levels") or []) if str(item).strip()],
         "difficulty_levels": normalize_menu_value_list(
             split_menu_values(payload.get("difficulty_levels")) if isinstance(payload.get("difficulty_levels"), str) else [str(item).strip() for item in (payload.get("difficulty_levels") or []) if str(item).strip()],
-            MENU_DIFFICULTY_DEFAULTS,
         ),
     }
 
@@ -341,17 +342,10 @@ def init_menu_drills_table():
             row_id = row["id"]
             complexities = row.get("complexities")
             difficulty_levels = row.get("difficulty_levels")
-            normalized_complexities = normalize_menu_value_list(deserialize_menu_values(complexities), MENU_COMPLEXITY_DEFAULTS)
-            normalized_difficulties = normalize_menu_value_list(deserialize_menu_values(difficulty_levels), MENU_DIFFICULTY_DEFAULTS)
-            db.update(
-                "menu_drills",
-                {
-                    "complexities": serialize_menu_values(normalized_complexities),
-                    "difficulty_levels": serialize_menu_values(normalized_difficulties),
-                    "updated_at": datetime.now().isoformat(),
-                },
-                [("eq", "id", row_id)],
-            )
+            words = {"complexities": serialize_menu_values(deserialize_menu_values(complexities)),
+                     "difficulty_levels": serialize_menu_values(deserialize_menu_values(difficulty_levels))}
+            if words != {"complexities": complexities, "difficulty_levels": difficulty_levels}:
+                db.update("menu_drills", words, [("eq", "id", row_id)])
 
 
 def fetch_menu_rows_from_db():
@@ -368,9 +362,9 @@ def fetch_menu_rows_from_db():
                 "focuses": deserialize_menu_values(row["focuses"]),
                 "people_count": row["people_count"],
                 "court_modes": deserialize_menu_values(row["court_modes"]),
-                "complexities": normalize_menu_value_list(deserialize_menu_values(row["complexities"]), MENU_COMPLEXITY_DEFAULTS),
+                "complexities": deserialize_menu_values(row["complexities"]),
                 "fatigue_levels": deserialize_menu_values(row["fatigue_levels"]),
-                "difficulty_levels": normalize_menu_value_list(deserialize_menu_values(row["difficulty_levels"]), MENU_DIFFICULTY_DEFAULTS),
+                "difficulty_levels": deserialize_menu_values(row["difficulty_levels"]),
             }
         )
     return sort_menu_rows(rows)
@@ -381,7 +375,7 @@ def handle_announcements():
     if request.method != "GET" and not is_captain():
         return jsonify({"error": "只有隊長可以進行這個操作。"}), 403
     if request.method == 'GET':
-        default_content = "(Edit announcements here)"
+        default_content = ""
         content = db.get_json("announcements", default_content)
         return jsonify({"content": content})
 
