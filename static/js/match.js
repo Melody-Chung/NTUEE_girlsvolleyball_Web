@@ -320,11 +320,15 @@ async function openMatch(id) {
 async function deleteCurrentMatch() {
     const match = matchState.current;
     if (!match || !(await uiConfirm(`刪除 vs ${match.opponent} 這場比賽？所有得分紀錄都會不見。`))) return;
+    clearTimeout(matchState.syncTimer); // nothing left to save
     try {
         await apiJson(`/api/matches/${match.id}`, { method: 'DELETE' });
         localStorage.removeItem(`${MATCH_DRAFT_PREFIX}${match.id}`);
+        matchState.unsynced = false;
+        showToast(`已刪除 vs ${match.opponent}`, 'success');
         await loadMatchList();
     } catch (error) {
+        if (matchState.unsynced) scheduleMatchSync();
         showToast(error.message, 'error');
     }
 }
@@ -576,6 +580,7 @@ function undoMatchEvent() {
     const last = content.events.pop();
     if (!last) return;
     content.set_index = last.set;
+    document.getElementById('toast-host')?.replaceChildren(); // 「第 1 局結束」 may no longer be true
     showToast(`已復原：${MATCH_ACTION_MAP[last.type]?.label || last.type}`, 'info', 1800);
     persistMatch();
     renderMatchLive();
@@ -743,6 +748,10 @@ async function flushMatchSync() {
             matchState.current = { ...error.payload.match };
             matchState.unsynced = false;
             renderMatchLive();
+        } else if (error.status === 404) {
+            if (indicator) indicator.textContent = '這場比賽已經被刪除了';
+            showToast('這場比賽已經被別人刪除，之後記的不會存到隊上', 'error');
+            return false;
         } else if (indicator) {
             indicator.textContent = '離線，先存在這台裝置';
             indicator.classList.add('is-pending');

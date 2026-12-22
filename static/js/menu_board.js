@@ -196,7 +196,7 @@ function renderMenuItem(item, halfKey, index, count) {
     const other = MENU_HALVES.find((h) => h.key === halfKey).other === 'first_half' ? '前半' : '後半';
     return `
         <li class="mb-item" data-half="${halfKey}" data-index="${index}">
-            ${captain ? '<button type="button" class="mb-handle" data-drag-handle aria-label="拖曳排序" title="拖曳排序" data-html2canvas-ignore="true"><i class="fas fa-grip-vertical"></i></button>' : ''}
+            ${captain ? '<button type="button" class="mb-handle" data-drag-handle aria-label="排序：拖曳，或用方向鍵" title="拖曳排序，或用方向鍵" data-html2canvas-ignore="true"><i class="fas fa-grip-vertical"></i></button>' : ''}
             <span class="mb-num">${index + 1}</span>
             <span class="mb-name">${escapeHtml(item.name || '未命名訓練')}</span>
             ${captain ? `<span class="mb-actions" data-html2canvas-ignore="true">
@@ -368,6 +368,24 @@ function initMenuDrag() {
     });
     document.addEventListener('keydown', (event) => {
         if (event.key === 'Escape' && menuDrag.started) finishMenuDrag(false);
+        // the handle also works from the keyboard: ↑ ↓ to reorder, ← → to change half
+        const item = event.target.closest?.('#menu .mb-item [data-drag-handle]')?.closest('.mb-item');
+        const step = { ArrowUp: -1, ArrowDown: 1 }[event.key];
+        if (!item || !(step || ['ArrowLeft', 'ArrowRight'].includes(event.key))) return;
+        event.preventDefault();
+        const half = item.dataset.half;
+        const index = Number(item.dataset.index);
+        let to = [half, index + step];
+        if (step) {
+            if (to[1] < 0 || to[1] >= (menuState.practiceMenu[half] || []).length) return;
+            moveMenuItem(half, index, half, to[1]);
+        } else {
+            const target = event.key === 'ArrowLeft' ? 'first_half' : 'second_half';
+            if (target === half) return;
+            to = [target, (menuState.practiceMenu[target] || []).length];
+            moveMenuItem(half, index, ...to);
+        }
+        document.querySelector(`.mb-item[data-half="${to[0]}"][data-index="${to[1]}"] [data-drag-handle]`)?.focus();
     });
 }
 

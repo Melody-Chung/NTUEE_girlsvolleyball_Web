@@ -173,7 +173,11 @@ function toggleSidebar() {
         syncSidebarPinButton();
         return;
     }
+    const byKeyboard = document.activeElement?.matches(':focus-visible');
     mainApp.classList.toggle('sidebar-toggled');
+    if (byKeyboard && !mainApp.classList.contains('sidebar-toggled')) { // carry on in the menu, not behind it
+        setTimeout(() => document.querySelector('.menu-list li.active, .menu-list li')?.focus(), 60);
+    }
     sessionStorage.setItem(SIDEBAR_TOGGLED_KEY, String(mainApp.classList.contains('sidebar-toggled')));
     syncSidebarPinButton();
     updateShowcaseCropGuide();
@@ -215,6 +219,7 @@ function closeSidebar() {
     closeSidebarFlyouts();
     const mainApp = document.getElementById('main-app');
     if (!mainApp || mainApp.classList.contains('sidebar-toggled')) return;
+    if (document.querySelector('.sidebar')?.contains(document.activeElement)) document.querySelector('[aria-label="開關選單"]')?.focus({ preventScroll: true });
     if (mainApp.classList.contains('sidebar-pinned')) {
         mainApp.classList.remove('sidebar-pinned');
         localStorage.setItem(SIDEBAR_PINNED_KEY, 'false');

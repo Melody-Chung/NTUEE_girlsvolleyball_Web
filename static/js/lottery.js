@@ -893,6 +893,7 @@ function updateLotteryMonthLabels() {
 function updateLotteryEditButton() {
     const editBtn = document.getElementById('lottery-edit-btn');
     if (!editBtn) return;
+    editBtn.hidden = activeLotteryTab === 'saved'; // pick a month first; one month is edited at a time
     const isEditing = lotteryEditState.active && lotteryEditState.monthId === getActiveLotteryMonthId();
     editBtn.innerHTML = isEditing
         ? '<i class="fas fa-times"></i> 取消編輯'
