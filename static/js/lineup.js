@@ -461,8 +461,8 @@ function luAddStep() {
     document.querySelector('.lu-note')?.focus();
 }
 
-function luDeleteStep() {
-    if (luState.data.frames.length < 2 || !confirm(`刪除第 ${luState.step + 1} 步？`)) return;
+async function luDeleteStep() {
+    if (luState.data.frames.length < 2 || !(await uiConfirm(`刪除第 ${luState.step + 1} 步？`))) return;
     luState.data.frames.splice(luState.step, 1);
     luState.step = Math.max(0, luState.step - 1);
     luChanged();
@@ -563,14 +563,14 @@ function luRemovePlayer(id) {
 
 // --- saved lineups -------------------------------------------------------------------
 
-function luConfirmDiscard() {
-    return !luState.dirty || confirm('目前的修改還沒存，確定要換掉嗎？');
+async function luConfirmDiscard() {
+    return !luState.dirty || (await uiConfirm('放棄目前的修改？這個隊形還沒存。', { ok: '放棄修改', cancel: '繼續編輯', danger: true }));
 }
 
-function luOpen(value) {
+async function luOpen(value) {
     const lineup = luState.lineups.find((l) => String(l.id) === String(value));
     if (!lineup) return;
-    if (!luConfirmDiscard()) {
+    if (!(await luConfirmDiscard())) {
         luRender();
         return;
     }
@@ -579,8 +579,8 @@ function luOpen(value) {
     luRender();
 }
 
-function luNew() {
-    if (!luConfirmDiscard()) return;
+async function luNew() {
+    if (!(await luConfirmDiscard())) return;
     Object.assign(luState, { id: null, name: '', data: luDefaultData(), step: 0, selected: null, dirty: false });
     luSaveDraft();
     luRender();
@@ -611,7 +611,7 @@ async function luSave(asNew) {
 
 async function luDelete() {
     const lineup = luState.lineups.find((l) => l.id === luState.id);
-    if (!lineup || !confirm(`刪除「${lineup.name}」？隊上的人都會看不到。`)) return;
+    if (!lineup || !(await uiConfirm(`刪除「${lineup.name}」？隊上的人都會看不到。`))) return;
     try {
         await apiJson(`/api/lineups/${lineup.id}`, { method: 'DELETE' });
         luState.lineups = luState.lineups.filter((l) => l.id !== lineup.id);

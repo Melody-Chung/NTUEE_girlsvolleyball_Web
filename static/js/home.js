@@ -16,73 +16,42 @@ async function loadAnnouncements() {
     }
 }
 
+// One line per item; the words before the first colon are bold; links are clickable.
 function renderAnnouncements(rawText) {
     const container = document.getElementById('announcement-content');
-    if (!rawText || !rawText.trim()) {
-        container.innerHTML = '<p style="color:#999; margin: 0;">目前沒有新公告。</p>';
+    const lines = String(rawText || '').split('\n').map((line) => line.trim()).filter(Boolean);
+    if (!lines.length) {
+        container.innerHTML = '<p class="muted">目前沒有新公告。</p>';
         return;
     }
-    
-    // 把文字依照換行符號切開
-    const lines = rawText.split('\n').filter(line => line.trim() !== '');
-    
-    let html = '<ul class="announcement-list">';
-    lines.forEach(line => { 
-        let formattedLine = line;
-        // 如果有冒號，就把冒號前面的字加粗
-        if (line.includes(':')) {
-            const parts = line.split(/:(.*)/s); 
-            formattedLine = `<strong>${parts[0]}</strong>:${parts[1]}`;
-        } else if (line.includes('：')) {
-            const parts = line.split(/：(.*)/s);
-            formattedLine = `<strong>${parts[0]}</strong>：${parts[1]}`;
-        }
-        html += `<li class="announcement-item">${formattedLine}</li>`;
-    });
-    html += '</ul>';
-    container.innerHTML = html;
+    container.innerHTML = `<ul class="home-news__list">${lines.map((line) => {
+        const match = line.match(/^([^:：]{1,24})([:：])(?!\/\/)\s*(.*)$/s);
+        return `<li>${match ? `<strong>${escapeHtml(match[1])}</strong>${match[2]}${linkify(match[3])}` : linkify(line)}</li>`;
+    }).join('')}</ul>`;
 }
 
 function openEditAnnouncement() {
-    document.getElementById('edit-announcement-overlay').style.setProperty('display', 'flex', 'important');
     document.getElementById('announcement-textarea').value = window.currentAnnouncementsRaw || '';
+    document.getElementById('edit-announcement-overlay').style.setProperty('display', 'flex', 'important');
 }
 
 function closeEditAnnouncement() {
     document.getElementById('edit-announcement-overlay').style.setProperty('display', 'none', 'important');
 }
 
-async function submitAnnouncements(trigger) {
-    const newContent = document.getElementById('announcement-textarea').value;
-    const btn = getActionButton(trigger);
-    const originalText = btn ? btn.innerText : '';
-    if (btn) {
-        btn.innerText = '儲存中...';
-        btn.disabled = true;
-    }
-
-    try {
-        const response = await fetch('/api/announcements', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ content: newContent })
-        });
-
-        if (response.ok) {
+async function submitAnnouncements(event) {
+    event.preventDefault();
+    const content = document.getElementById('announcement-textarea').value;
+    await withButtonLoading(event.target.querySelector('button[type="submit"]'), '儲存中', async () => {
+        try {
+            await apiJson('/api/announcements', { method: 'POST', body: { content } });
             closeEditAnnouncement();
-            loadAnnouncements(); // 儲存成功後，重新讀取並刷新畫面
-        } else {
-            alert('公告儲存失敗。');
+            showToast('公告已更新', 'success');
+            await loadAnnouncements();
+        } catch (error) {
+            showToast(error.message || '公告儲存失敗。', 'error');
         }
-    } catch (error) {
-        console.error('Error:', error);
-        alert('伺服器連線失敗。');
-    } finally {
-        if (btn) {
-            btn.innerText = originalText;
-            btn.disabled = false;
-        }
-    }
+    });
 }
 // ==========================================
 // 10. Showcase Slider Feature (首頁合照輪播)
@@ -124,12 +93,12 @@ async function loadShowcaseSlider() {
         photos.forEach((photo, index) => {
             const imgPath = photo.src;
             const activeClass = index === 0 ? 'active' : '';
-            slidesHtml += `<img src="${imgPath}" class="showcase-slide ${activeClass}" draggable="false" onclick="openLightbox('${imgPath}')">`;
-            dotsHtml += `<div class="dot ${activeClass}" onclick="goToSlide(${index})"></div>`;
+            slidesHtml += `<img src="${escapeHtml(imgPath)}" class="showcase-slide ${activeClass}" alt="隊伍照片 ${index + 1}" draggable="false" onclick="openLightbox(this.src)">`;
+            dotsHtml += `<button type="button" class="dot ${activeClass}" aria-label="第 ${index + 1} 張" onclick="goToSlide(${index})"></button>`;
         });
 
         dotsHtml += '</div>';
-        container.innerHTML = slidesHtml + dotsHtml;
+        container.innerHTML = slidesHtml + (photos.length > 1 ? dotsHtml : '');
         initShowcaseSwipe();
 
         startSliderTimer();
@@ -141,9 +110,8 @@ async function loadShowcaseSlider() {
 
 function startSliderTimer() {
     clearInterval(sliderInterval);
-    sliderInterval = setInterval(() => {
-        nextSlide();
-    }, 4500); // 4500 毫秒 = 4.5 秒換一張
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    sliderInterval = setInterval(() => { if (!document.hidden) nextSlide(); }, 5000);
 }
 
 function nextSlide() {
@@ -162,8 +130,8 @@ function prevSlide() {
 
 function goToSlide(index) {
     const slides = document.querySelectorAll('.showcase-slide');
-    const dots = document.querySelectorAll('.dot');
-    if (!slides.length || !dots.length || !slides[index] || !dots[index]) return;
+    const dots = document.querySelectorAll('.slider-dots .dot');
+    if (!slides[index]) return;
     
     // 移除舊的 active
     slides.forEach(slide => slide.classList.remove('active'));
@@ -171,7 +139,7 @@ function goToSlide(index) {
 
     // 加上新的 active
     slides[index].classList.add('active');
-    dots[index].classList.add('active');
+    dots[index]?.classList.add('active');
     showcaseCurrentIndex = index;
 
     // 重新計時 (避免使用者手動點擊後，馬上又跳下一張)

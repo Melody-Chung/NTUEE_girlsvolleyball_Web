@@ -244,14 +244,18 @@ def upload_photo():
 
 @bp.route("/api/gallery", methods=["GET"])
 def get_gallery():
-    rows = db.select("gallery", columns="filename, uploaded_date, drive_thumb_id", order_by="id", desc=True)
+    rows = db.select("gallery", columns="filename, uploaded_date, uploaded_by, drive_thumb_id", order_by="id", desc=True)
+    me, captain = current_username(), is_captain()
     rows = sort_gallery_rows_by_saved_order(rows)
     photos = []
     for row in rows:
         if not row.get("filename"):
             continue
         src, thumb = photo_urls(GALLERY_BUCKET, row, row.get("uploaded_date") or "")
-        photos.append({"filename": row["filename"], "src": src, "thumb": thumb})
+        photos.append({
+            "filename": row["filename"], "src": src, "thumb": thumb,
+            "can_delete": bool(captain or (me and row.get("uploaded_by") == me)),
+        })
     return jsonify(photos)
 
 

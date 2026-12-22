@@ -159,7 +159,7 @@ function renderMemberGreeting() {
     const type = mhMemberType();
     greeting.innerHTML = `
         <span class="mh-greeting__hi">嗨，${nameTag(getCurrentUsername())}</span>
-        <span class="mh-type-chip mh-type-chip--${type}">${type === 'retired' ? '退休隊員' : '現役隊員'}</span>`;
+        ${type === 'retired' ? '<span class="mh-type-chip mh-type-chip--retired">退休隊員</span>' : ''}`;
 }
 
 // Fetch (or create) the 練球文 of the selected date, then redraw the feed with it pinned on top.
@@ -263,7 +263,7 @@ function mhPracticeContent(post) {
                 <div class="pp-half__head">
                     <span class="pp-half__name">${escapeHtml(slotHalfLabel(slot.key) || slot.label)}</span>
                     <span class="pp-half__time">${escapeHtml(slot.label)}</span>
-                    <span class="pp-half__court">${slot.unknown ? '未知' : (slot.hasCourt ? `場 ${escapeHtml(slot.value)}` : '沒場')}</span>
+                    <span class="pp-half__court">${slot.unknown ? '未知' : (slot.hasCourt ? escapeHtml(slot.value) : '沒場')}</span>
                 </div>
                 ${list}
             </div>`;
@@ -285,16 +285,16 @@ function mhPracticeContent(post) {
                 <span class="pp__hours">${mhFmt(win.start)}–${mhFmt(win.end)}</span>
                 <span class="mh-chip ${anyCourt ? 'mh-chip--good' : 'mh-chip--muted'}">${anyCourt ? '有場' : '目前沒場'}</span>
             </div>
-            ${menuNote}
-            <div class="pp-halves">${columns}</div>
-            ${isCaptainRole() ? '<div class="pp-roster" id="mh-roster"><p class="strategy-note">出席人數載入中…</p></div>' : ''}
-            <div class="pp__leave">
+            <div class="pp__leave${open ? ' is-open' : ''}">
                 <div class="pp__leave-bar">
-                    ${mineHtml}
-                    <button type="button" class="court-btn ${open ? 'court-btn--ghost' : 'court-btn--primary'} pp__leave-toggle" onclick="toggleMhLeave()">${open ? '收起' : (mine.length ? (retired ? '改時間' : '改請假') : (retired ? '我會來' : '請假'))}</button>
+                    ${mineHtml || `<span class="pp__leave-hint">${retired ? '會來的話登記一下，隊長好排人數。' : '會到不用登記，不能來再請假。'}</span>`}
+                    <button type="button" class="court-btn ${open ? '' : (mine.length ? '' : 'court-btn--primary')} pp__leave-toggle" aria-expanded="${open}" onclick="toggleMhLeave()">${open ? '收起' : (mine.length ? '修改' : (retired ? '我會來' : '請假'))}</button>
                 </div>
                 ${open ? mhLeaveForm(day, retired) : ''}
             </div>
+            ${menuNote}
+            <div class="pp-halves">${columns}</div>
+            ${isCaptainRole() ? '<div class="pp-roster" id="mh-roster"><p class="strategy-note">出席人數載入中…</p></div>' : ''}
         </div>`;
 }
 
@@ -461,7 +461,7 @@ async function submitAttendance(event) {
 }
 
 async function cancelAttendance(recordId) {
-    if (!confirm('取消這筆登記？')) return;
+    if (!(await uiConfirm('取消這筆登記？', { ok: '取消登記', cancel: '保留', danger: true }))) return;
     try {
         await apiJson(`/api/attendance/${recordId}`, { method: 'DELETE' });
         await loadMemberHome({ keepFeed: true });
@@ -546,7 +546,7 @@ function renderAttendanceRoster(roster) {
         <details class="pp-roster__more">
             <summary>表格・說明</summary>
             ${mhStepsTable(steps)}
-            <p class="strategy-note">現役隊員沒請假的時間都算在場；退休隊員只算自己登記會來的時間。隊員身分可在「帳號審核」調整。</p>
+            <p class="strategy-note">現役隊員沒請假的時間都算在場；退休隊員只算自己登記會來的時間。隊員身分可以在「設定 → 帳號」調整。</p>
         </details>`;
     mhBindChartHover(roster);
 }

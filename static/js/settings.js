@@ -380,10 +380,10 @@ function addAccount() {
     renderSettingsPage();
 }
 
-function removeAccount(index) {
+async function removeAccount(index) {
     const accounts = settingsState.config.lottery.accounts;
     if (accounts.length <= 1) return showToast('至少要有一個帳號', 'error');
-    if (!confirm(`確定移除帳號 ${accounts[index].label}？`)) return;
+    if (!(await uiConfirm(`確定移除帳號 ${accounts[index].label}？`))) return;
     accounts.splice(index, 1);
     markSettingsDirty();
     renderSettingsPage();
@@ -391,7 +391,7 @@ function removeAccount(index) {
 
 async function setNtuPassword(label) {
     if (settingsState.dirty) return showToast('請先儲存設定再設定密碼', 'error');
-    const password = prompt(`輸入帳號 ${label} 的台大場租密碼（會加密保存）`);
+    const password = await uiPrompt(`帳號 ${label} 的場租密碼`, { body: '會加密保存，只用來登入台大場地系統。', type: 'password', autocomplete: 'new-password' });
     if (!password) return;
     try {
         const data = await apiJson('/api/settings/ntu_password', { method: 'POST', body: { label, password } });
@@ -404,7 +404,7 @@ async function setNtuPassword(label) {
 }
 
 async function clearNtuPassword(label) {
-    if (!confirm(`清除帳號 ${label} 保存的密碼？`)) return;
+    if (!(await uiConfirm(`清除帳號 ${label} 保存的密碼？`))) return;
     try {
         const data = await apiJson('/api/settings/ntu_password', { method: 'POST', body: { label, password: '' } });
         settingsState.secrets = data.secrets;
@@ -415,7 +415,7 @@ async function clearNtuPassword(label) {
 }
 
 async function revealNtuPassword(label) {
-    const confirmPassword = prompt('為了安全，請輸入你自己的網站登入密碼');
+    const confirmPassword = await uiPrompt('確認是你本人', { body: '請輸入你登入這個網站的密碼。', type: 'password', autocomplete: 'current-password', ok: '確認' });
     if (!confirmPassword) return;
     try {
         const data = await apiJson('/api/settings/ntu_password/reveal', {
@@ -437,7 +437,7 @@ async function copyTextSilently(text) {
     try {
         await navigator.clipboard.writeText(text);
     } catch (error) {
-        prompt('請手動複製：', text);
+        await uiPrompt('請手動複製', { value: text, ok: '完成', cancel: '' });
     }
 }
 
@@ -511,7 +511,7 @@ function renderAutomationSettings() {
 async function runSettingsJob(job, button) {
     const monthInput = document.getElementById(job === 'pull' ? 'settings-pull-month' : 'settings-fb-month');
     const monthId = monthInput?.value || getMonthData(1).id;
-    if (job === 'fb_post' && !confirm(`確定要把 ${monthId} 的場地單發到粉絲專頁？`)) return;
+    if (job === 'fb_post' && !(await uiConfirm(`把 ${monthId} 的場地單發到粉絲專頁？所有人都看得到。`, { ok: '發佈' }))) return;
     await withButtonLoading(button, '執行中', async () => {
         try {
             const data = await apiJson('/api/settings/run_job', { method: 'POST', body: { job, month_id: monthId } });
@@ -669,9 +669,9 @@ function removePlaylistRow(index) {
 async function setGoogleSecret(field, promptText) {
     let value = '';
     if (promptText) {
-        value = prompt(promptText);
+        value = await uiPrompt(promptText, { type: 'password', autocomplete: 'off' });
         if (!value) return;
-    } else if (!confirm('確定清除？')) {
+    } else if (!(await uiConfirm('清除這組資料？'))) {
         return;
     }
     try {
@@ -690,9 +690,9 @@ async function connectGoogle() {
 
 async function disconnectGoogle(button) {
     const warning = googleState.status?.photo_storage === 'drive'
-        ? '照片目前存在雲端硬碟：中斷後網站上的照片會無法顯示，直到用同一個 Google 帳號重新連結。確定中斷？'
+        ? '中斷 Google 連結？照片目前存在雲端硬碟，中斷後網站上的照片會無法顯示，直到用同一個 Google 帳號重新連結。'
         : '中斷 Google 連結？已備份到雲端的檔案不會被刪除。';
-    if (!confirm(warning)) return;
+    if (!(await uiConfirm(warning, { ok: '中斷連結', danger: true }))) return;
     await withButtonLoading(button, '處理中', async () => {
         await apiJson('/api/google/disconnect', { method: 'POST', body: {} });
         await loadGoogleStatus(true);
@@ -796,7 +796,7 @@ async function copyAndOpenGroup(url) {
 }
 
 async function setFbToken() {
-    const token = prompt('貼上粉絲專頁的 Page Access Token（會加密保存）');
+    const token = await uiPrompt('粉絲專頁權杖', { body: '貼上 Page Access Token，會加密保存。', type: 'password' });
     if (!token) return;
     try {
         const data = await apiJson('/api/settings/fb_token', { method: 'POST', body: { token } });
@@ -809,7 +809,7 @@ async function setFbToken() {
 }
 
 async function clearFbToken() {
-    if (!confirm('清除粉絲專頁權杖？')) return;
+    if (!(await uiConfirm('清除粉絲專頁權杖？'))) return;
     const data = await apiJson('/api/settings/fb_token', { method: 'POST', body: { token: '' } });
     settingsState.secrets = data.secrets;
     renderSettingsPage();

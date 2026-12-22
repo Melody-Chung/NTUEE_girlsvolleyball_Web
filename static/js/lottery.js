@@ -106,28 +106,28 @@ function getStrategyDistributionKey(tabKey = activeStrategyTab) {
 
 function saveStrategyDistribution() {
     const plan = getStrategyPlanDraft();
-    if (!plan?.candidate_pools?.length) return alert('目前沒有可儲存的策略分布。');
+    if (!plan?.candidate_pools?.length) return showToast('目前沒有可儲存的策略分布。', 'error');
     const summary = getStrategyManualAllocationSummary(plan.candidate_pools);
-    if (summary.isOverBudget) return alert('分配張數超過可用投籤數，請先調整。');
+    if (summary.isOverBudget) return showToast('分配張數超過可用投籤數，請先調整。', 'error');
     try {
         localStorage.setItem(getStrategyDistributionKey(), JSON.stringify(Object.fromEntries(
             plan.candidate_pools.map((pool) => [createStrategyPoolKey(pool), pool.recommended_tickets || 0])
         )));
-        alert('已儲存分布至此瀏覽器，相同月份與篩選條件會自動還原。');
+        showToast('已儲存分布至此瀏覽器，相同月份與篩選條件會自動還原。', 'success');
     } catch (error) {
-        alert('儲存失敗，請確認瀏覽器允許儲存資料。');
+        showToast('儲存失敗，請確認瀏覽器允許儲存資料。', 'error');
     }
 }
 
-function importAccountPlanToLottery() {
+async function importAccountPlanToLottery() {
     const monthId = getSelectedAccountPlanMonth();
     const rows = getStoredAccountPlanRows(monthId);
     const assignments = getAccountAssignmentPlan(monthId, rows);
-    if (assignments.unassigned.length) return alert('帳號分配仍有未分配的籤，請先調整後再帶入。');
+    if (assignments.unassigned.length) return showToast('帳號分配仍有未分配的籤，請先調整後再帶入。', 'error');
     if (!assignments.accounts.some((account) => account.ticketsUsed > 0)) {
-        return alert(`${monthId} 尚無帳號投籤分配，請先完成分配。`);
+        return showToast(`${monthId} 尚無帳號投籤分配，請先完成分配。`, 'error');
     }
-    if (lotteryEditState.active && !confirm('帶入將取代目前尚未儲存的編輯內容，是否繼續？')) return;
+    if (lotteryEditState.active && !(await uiConfirm('用分配結果取代目前的編輯？還沒儲存的內容會不見。', { ok: '取代' }))) return;
     lotterySelectedMonthId = monthId;
     lotteryEditState.active = true;
     lotteryEditState.monthId = monthId;
@@ -137,7 +137,7 @@ function importAccountPlanToLottery() {
     updateLotteryMonthLabels();
     switchLotteryTab('selected');
     refreshLotteryTableByMonth(monthId);
-    alert(`已帶入 ${monthId} 的帳號分配，請確認後按「儲存投籤」。`);
+    showToast(`已帶入 ${monthId} 的帳號分配，請確認後按「儲存投籤」。`, 'success');
 }
 
 function getStrategyPlanDraft(tabKey = activeStrategyTab) {
@@ -313,7 +313,7 @@ function addStrategyDate(mode) {
     const picker = document.getElementById('strategy-date-picker');
     const normalizedDate = normalizeCourtDateValue(picker ? picker.value : '');
     if (!normalizedDate) {
-        alert('請先選擇日期。');
+        showToast('請先選擇日期。', 'error');
         return;
     }
 
@@ -459,7 +459,7 @@ function importStrategyToAccountPlan() {
     const monthId = latestLotteryDashboardData?.strategy?.target_month || getMonthData(1).id;
     const strategyPlan = getStrategyPlanDraft(activeStrategyTab);
     if (!strategyPlan || !Array.isArray(strategyPlan.candidate_pools)) {
-        alert('目前還沒有可帶入的策略分析結果。');
+        showToast('目前還沒有可帶入的策略分析結果。', 'error');
         return;
     }
     setSelectedAccountPlanMonth(monthId);
@@ -502,7 +502,7 @@ function buildAccountAssignmentsFromRows(rows) {
     //  1. Each court is split into "lanes": lane k holds the k-th ticket of every pool of that court,
     //     so a lane never repeats a pool (copies of one pool must go to different accounts).
     //  2. Walking the lanes date by date, each court is cut into account-sized pieces
-    //     (one court, consecutive dates, 上半/下半 of a day together, no repeated pool).
+    //     (one court, consecutive dates, 前半/後半 of a day together, no repeated pool).
     //  3. Pieces are placed largest first: into an empty account while one is left, otherwise into the
     //     account whose free room fits best; only a piece that fits nowhere is split ticket by ticket.
     //  4. Accounts are finally ordered by court and date, so A holds the first court.
@@ -631,13 +631,13 @@ function moveAccountTicket(monthId, sourceName, sourceIndex, targetName, targetI
         source.assignments.splice(destination, 0, ticket);
     } else {
         if (!swap && target.assignments.length >= ACCOUNT_CAPACITY) {
-            alert(`此帳號已滿 ${ACCOUNT_CAPACITY} 張，請拖到其中一張籤上交換。`);
+            showToast(`此帳號已滿 ${ACCOUNT_CAPACITY} 張，請拖到其中一張籤上交換。`, 'error');
             return false;
         }
         const duplicate = (items, item, excluded) => items.some((entry, index) => index !== excluded && createStrategyPoolKey(entry) === createStrategyPoolKey(item));
         if (duplicate(target.assignments, ticket, swap ? targetIndex : -1)
             || (swap && duplicate(source.assignments, other, sourceIndex))) {
-            alert('同一帳號不能重複投同日期、時段及場地。');
+            showToast('同一帳號不能重複投同日期、時段及場地。', 'error');
             return false;
         }
         if (swap) {
@@ -654,7 +654,7 @@ function moveAccountTicket(monthId, sourceName, sourceIndex, targetName, targetI
             accounts: Object.fromEntries(plan.accounts.map((account) => [account.account, account.assignments])),
         }));
     } catch (error) {
-        alert('儲存失敗，請確認瀏覽器允許儲存資料。');
+        showToast('儲存失敗，請確認瀏覽器允許儲存資料。', 'error');
         return false;
     }
     renderIndependentAccountPlanSection();
@@ -1050,13 +1050,13 @@ async function saveLotteryBids() {
             await loadLotteryMonthHistory();
             await loadLotteryDashboard();
             updateLotteryEditButton();
-            alert(`${monthId} 的投籤紀錄已成功儲存。`);
+            showToast(`${monthId} 的投籤紀錄已成功儲存。`, 'success');
         } else {
-            alert('儲存投籤紀錄失敗。');
+            showToast('儲存投籤紀錄失敗。', 'error');
         }
     } catch (error) {
         console.error('Error saving lottery bids', error);
-        alert('儲存投籤紀錄失敗。');
+        showToast('儲存投籤紀錄失敗。', 'error');
     }
 }
 
@@ -1445,7 +1445,7 @@ function renderIndependentAccountPlanSection() {
         </div>
         <div class="strategy-note">獨立投籤草稿 ｜ 目標月份：${escapeHtml(monthId)} ｜ 目前總籤數：<strong>${totalTickets}</strong></div>
         ${renderAccountPlanEditorTable(monthId, visibleRows)}
-        <p class="strategy-note">每個帳號最多 ${ACCOUNT_CAPACITY} 張。同帳號內拖到另一張籤可調整順序，拖到空白處可移到最後。跨帳號拖到空白處可移轉，拖到另一張籤上可交換；也可點選籤再點選目的地（鍵盤 Enter／空白鍵選取，Esc 取消）。調整會自動儲存並同步到伺服器（給「送出投籤小幫手」使用）。修改上方籤數或帶入新的策略後會重新分配。<br>自動分配規則：同一個帳號盡量只投同一個場地，依日期順序排列（同一天的上半／下半會在一起）；同一個時段的多張籤會分到不同帳號。</p>
+        <p class="strategy-note">每個帳號最多 ${ACCOUNT_CAPACITY} 張。同帳號內拖到另一張籤可調整順序，拖到空白處可移到最後。跨帳號拖到空白處可移轉，拖到另一張籤上可交換；也可點選籤再點選目的地（鍵盤 Enter／空白鍵選取，Esc 取消）。調整會自動儲存並同步到伺服器（給「送出投籤小幫手」使用）。修改上方籤數或帶入新的策略後會重新分配。<br>自動分配規則：同一個帳號盡量只投同一個場地，依日期順序排列（同一天的前半／後半會在一起）；同一個時段的多張籤會分到不同帳號。</p>
     `;
 
     html += '<div class="court-dashboard-container"><div class="probability-matrix"><table class="court-table probability-table account-plan-table"><thead><tr><th>帳號</th><th>已用</th><th>投籤位置</th></tr></thead><tbody>';
@@ -1724,7 +1724,7 @@ async function downloadStrategyTableAsPng() {
 
     const captureNode = target.querySelector('.court-dashboard-container') || target;
     if (typeof html2canvas !== 'function') {
-        alert('截圖功能尚未載入完成。');
+        showToast('截圖功能尚未載入完成。', 'error');
         return;
     }
 

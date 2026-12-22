@@ -36,9 +36,9 @@ const context = vm.createContext({
     getMonthData: () => ({ id: '2026-10' }),
     normalizeCourtDateValue: value => value.split(' ')[0],
     normalizeMonthString: value => value,
-    alert: () => {},
 });
 vm.runInContext(apiSource, context);
+context.showToast = () => {}; // no page to show it on
 vm.runInContext(source.slice(source.indexOf('const LOTTERY_WEEKDAY_KEY'),
     source.indexOf("window.addEventListener('load', initLotteryWeekdayFilters)")), context);
 vm.runInContext(`
@@ -110,7 +110,7 @@ vm.runInContext(`
     [0, 1, 2].forEach((i) => { mixed[i].slot2['Court 5'] = 1; mixed[i].slot1['Court 6'] = 1; });
     const packed = buildAccountAssignmentsFromRows(mixed);
     assert.equal(packed.unassigned.length, 0);
-    // Court 5: 9 distinct pools (6 上半 + 3 下半) -> a piece of 9 and a piece of 6. Court 6: 3.
+    // Court 5: 9 distinct pools (6 前半 + 3 後半) -> a piece of 9 and a piece of 6. Court 6: 3.
     // With spare accounts every piece gets its own account, so each account holds a single court.
     const sizes = packed.accounts.map((account) => account.ticketsUsed);
     assert.equal(sizes.join(','), '9,6,3,0,0');
@@ -139,7 +139,7 @@ vm.runInContext(`
         const keys = account.assignments.map((item) => item.date + '|' + item.time + '|' + item.court);
         assert.equal(new Set(keys).size, keys.length, 'no repeated pool in one account');
     });
-    assert.equal(slotHalfLabel('18:00-20:00'), '上半');
-    assert.equal(slotHalfLabel('slot2'), '下半');
+    assert.equal(slotHalfLabel('18:00-20:00'), '前半');
+    assert.equal(slotHalfLabel('slot2'), '後半');
     console.log('PASS: move, swap, same-account reorder, persistence, month isolation, reset, duplicate protection, capacity, court-grouped packing');
 `, context);

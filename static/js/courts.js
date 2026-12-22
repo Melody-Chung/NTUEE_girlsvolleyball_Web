@@ -17,6 +17,7 @@ function getBaseAppDate() {
 
 function getMonthData(offsetMonth = 0) {
     const date = getBaseAppDate();
+    date.setDate(1); // from the 29th-31st, "next month" must not skip a short month
     date.setMonth(date.getMonth() + offsetMonth);
     const yyyy = date.getFullYear();
     const mm = String(date.getMonth() + 1).padStart(2, '0');
@@ -183,11 +184,11 @@ function addCourtIncludedDate(monthId) {
     const picker = document.getElementById(getCourtDatePickerId(monthId));
     const normalizedDate = normalizeCourtDateValue(picker ? picker.value : '');
     if (!normalizedDate) {
-        alert('請先選擇日期。');
+        showToast('請先選擇日期。', 'error');
         return;
     }
     if (!normalizedDate.startsWith(`${monthId}-`)) {
-        alert(`請選擇 ${monthId} 的日期。`);
+        showToast(`請選擇 ${monthId} 的日期。`, 'error');
         return;
     }
     const nextValues = Array.from(new Set([...getCourtIncludedDates(monthId), normalizedDate])).sort();
@@ -206,11 +207,11 @@ function addCourtExcludedDate(monthId) {
     const picker = document.getElementById(getCourtDatePickerId(monthId));
     const normalizedDate = normalizeCourtDateValue(picker ? picker.value : '');
     if (!normalizedDate) {
-        alert('請先選擇日期。');
+        showToast('請先選擇日期。', 'error');
         return;
     }
     if (!normalizedDate.startsWith(`${monthId}-`)) {
-        alert(`請選擇 ${monthId} 的日期。`);
+        showToast(`請選擇 ${monthId} 的日期。`, 'error');
         return;
     }
     const nextValues = Array.from(new Set([...getCourtExcludedDates(monthId), normalizedDate])).sort();
@@ -514,12 +515,12 @@ async function loadCourtStatus() {
 
 async function deleteCourtOnlyMonth(monthId) {
     if (!monthId) return;
-    if (!confirm(`確定要刪除 ${monthId} 的場地狀態資料嗎？投籤紀錄會保留。`)) return;
+    if (!(await uiConfirm(`確定要刪除 ${monthId} 的場地狀態資料嗎？投籤紀錄會保留。`))) return;
     try {
         const response = await fetch(`/api/court_status/${monthId}?scope=court`, { method: 'DELETE' });
         const data = await response.json();
         if (!response.ok) {
-            alert(data.error || '刪除場地狀態資料失敗。');
+            showToast(data.error || '刪除場地狀態資料失敗。', 'error');
             return;
         }
         await loadCourtStatus();
@@ -527,18 +528,18 @@ async function deleteCourtOnlyMonth(monthId) {
         if (typeof loadLotteryMonthHistory === 'function') await loadLotteryMonthHistory();
     } catch (error) {
         console.error('Failed to delete court-only month', error);
-        alert('刪除場地狀態資料失敗。');
+        showToast('刪除場地狀態資料失敗。', 'error');
     }
 }
 
 async function deleteBidOnlyMonth(monthId) {
     if (!monthId) return;
-    if (!confirm(`確定要刪除 ${monthId} 的投籤資料嗎？場地狀態會保留。`)) return;
+    if (!(await uiConfirm(`確定要刪除 ${monthId} 的投籤資料嗎？場地狀態會保留。`))) return;
     try {
         const response = await fetch(`/api/lottery_bids/${monthId}`, { method: 'DELETE' });
         const data = await response.json();
         if (!response.ok) {
-            alert(data.error || '刪除投籤資料失敗。');
+            showToast(data.error || '刪除投籤資料失敗。', 'error');
             return;
         }
         await loadCourtStatus();
@@ -546,7 +547,7 @@ async function deleteBidOnlyMonth(monthId) {
         if (typeof loadLotteryMonthHistory === 'function') await loadLotteryMonthHistory();
     } catch (error) {
         console.error('Failed to delete bid-only month', error);
-        alert('刪除投籤資料失敗。');
+        showToast('刪除投籤資料失敗。', 'error');
     }
 }
 
@@ -756,7 +757,7 @@ async function saveCourtStatus() {
             courtEditState.draftRows = [];
             refreshCourtTableByMonth(monthId);
             updateCourtEditButton();
-            alert(`${monthId} 的場地狀態已成功儲存。`);
+            showToast(`${monthId} 的場地狀態已成功儲存。`, 'success');
         }
     } catch (error) {
         console.error('Error saving court status', error);
@@ -870,7 +871,7 @@ async function downloadCourtTableAsPng(monthId) {
     if (!target) return;
 
     if (typeof html2canvas !== 'function') {
-        alert('下載為 PNG 需要載入 html2canvas。');
+        showToast('下載為 PNG 需要載入 html2canvas。', 'error');
         return;
     }
 
@@ -886,7 +887,7 @@ async function downloadCourtTableAsPng(monthId) {
         link.click();
     } catch (error) {
         console.error('Failed to export court table as PNG', error);
-        alert('匯出 PNG 失敗，請再試一次。');
+        showToast('匯出 PNG 失敗，請再試一次。', 'error');
     }
 }
 
@@ -947,7 +948,7 @@ async function downloadPracticeMenuBoardAsPng() {
     if (!target) return;
 
     if (typeof html2canvas !== 'function') {
-        alert('截圖功能尚未載入完成。');
+        showToast('截圖功能尚未載入完成。', 'error');
         return;
     }
 
@@ -966,7 +967,7 @@ async function downloadPracticeMenuBoardAsPng() {
         link.click();
     } catch (error) {
         console.error('Failed to export practice menu as PNG', error);
-        alert('匯出 PNG 失敗，請再試一次。');
+        showToast('匯出 PNG 失敗，請再試一次。', 'error');
     }
 }
 
@@ -988,11 +989,11 @@ async function executeScraper(buttonEl) {
     const swapOut = swapOutRaw ? swapOutRaw.split(',').map(s => s.trim()) : [];
 
     if (!startDate || !endDate) {
-        alert('\u8acb\u5148\u8a2d\u5b9a\u958b\u59cb\u8207\u7d50\u675f\u65e5\u671f\u3002');
+        showToast('\u8acb\u5148\u8a2d\u5b9a\u958b\u59cb\u8207\u7d50\u675f\u65e5\u671f\u3002', 'error');
         return;
     }
 
-    if (!confirm(`\u78ba\u5b9a\u8981\u57f7\u884c ${startDate} \u5230 ${endDate} \u7684\u722c\u87f2\u55ce\uff1f`)) return;
+    if (!(await uiConfirm(`同步 ${startDate} 到 ${endDate} 的場地？會從台大場地系統抓最新的中籤結果，大約要一分鐘。`, { ok: '開始同步' }))) return;
 
     await withButtonLoading(buttonEl, '\u722c\u53d6\u4e2d', async () => {
         try {
@@ -1013,7 +1014,7 @@ async function executeScraper(buttonEl) {
             await pollScrapeStatus(monthId);
         } catch (error) {
             console.error('Error triggering scraper', error);
-            alert('\u57f7\u884c\u722c\u87f2\u5931\u6557\uff0c\u8acb\u7a0d\u5f8c\u518d\u8a66\u3002');
+            showToast('同步失敗，請稍後再試。', 'error');
         }
     });
 }
@@ -1031,12 +1032,12 @@ async function pollScrapeStatus(targetMonth, maxAttempts = 20) {
             }
 
             if (data.status === 'error') {
-                alert(data.message || '讀取台大場地系統失敗，請稍後再試。');
+                showToast(data.message || '讀取台大場地系統失敗，請稍後再試。', 'error');
                 return;
             }
 
             if (data.status === 'warning') {
-                alert(data.message || '爬蟲未成功更新最新資料，已先顯示舊資料。');
+                showToast(data.message || '沒有抓到新的資料，先顯示之前的結果。', 'error');
                 await loadCourtStatus();
                 return;
             }
@@ -1047,12 +1048,12 @@ async function pollScrapeStatus(targetMonth, maxAttempts = 20) {
             }
         } catch (error) {
             console.error('Error polling scrape status', error);
-            alert('查詢爬蟲狀態失敗，請稍後重新整理頁面。');
+            showToast('查不到同步進度，請稍後重新整理。', 'error');
             return;
         }
     }
 
-    alert('爬蟲等待逾時，目前仍未收到完成通知。請稍後重新整理，或再試一次。');
+    showToast('同步比平常久，請稍後重新整理看看。', 'error');
 }
 
 function fillScrapeDateRange(monthOffset) {

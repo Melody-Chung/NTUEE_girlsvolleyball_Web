@@ -22,7 +22,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     const role = currentRole();
     refreshUIByRole(role);
     if (AppSession.user) applyLoginUI(AppSession.user.username, role, { skipReload: true });
-    showSection(getInitialSection(role));
+    const asked = uiPageFromHash();
+    showSection(asked || getInitialSection(role), { replace: true });
     if (AppSession.needsSetup) openSetupWizard();
     if (role === 'captain') checkLotteryReminder();
 
@@ -382,8 +383,8 @@ function getInitialSection(role) {
     return canAccessSection(savedSection, role) ? savedSection : 'home';
 }
 
-function showSection(sectionId) {
-    const requested = sectionId;
+function showSection(sectionId, options = {}) {
+    let requested = sectionId;
     sectionId = resolveSection(sectionId);
     if (requested === 'strategy' && isCaptainRole()) setTimeout(openStrategyFold, 0);
     if (requested === 'approval' && typeof settingsState !== 'undefined') { // 帳號 now lives in 設定
@@ -391,10 +392,14 @@ function showSection(sectionId) {
         sessionStorage.setItem('vbt_settings_tab', 'members');
     }
     const anchor = SECTION_ANCHORS[requested];
-    if (anchor && requested !== 'strategy') setTimeout(() => document.getElementById(anchor)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 250);
+    if (anchor && requested !== 'strategy' && !options.fromHistory) setTimeout(() => document.getElementById(anchor)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 250);
     if (!canAccessSection(sectionId, currentRole())) {
-        if (!currentRole() && document.getElementById(sectionId)) openLogin();
+        if (!currentRole() && document.getElementById(sectionId)) {
+            uiPendingPage = requested; // go there right after logging in
+            openLogin();
+        }
         sectionId = 'home';
+        requested = 'home';
     }
     if (typeof vbOnSectionChange === 'function') vbOnSectionChange(sectionId);
     const sections = document.querySelectorAll('.content-section');
@@ -402,9 +407,12 @@ function showSection(sectionId) {
         section.style.display = 'none';
     });
 
+    if (!options.fromHistory) uiRecordPage(requested, options);
+    uiPageShown(requested);
     const targetSection = document.getElementById(sectionId);
     if (targetSection) {
         targetSection.style.display = 'block';
+        if (!anchor || options.fromHistory) uiScroller()?.scrollTo(0, 0);
         sessionStorage.setItem(LAST_SECTION_KEY, sectionId);
     } else {
         console.error('Element with ID "' + sectionId + '" not found.');
@@ -414,6 +422,7 @@ function showSection(sectionId) {
     const menuItems = document.querySelectorAll('.menu-list li');
     menuItems.forEach(item => {
         item.classList.remove('active');
+        item.removeAttribute('aria-current');
     });
 
     const activeItem = Array.from(menuItems).find(item => item.dataset.section === sectionId
@@ -422,6 +431,7 @@ function showSection(sectionId) {
 
     if (activeItem) {
         activeItem.classList.add('active');
+        activeItem.setAttribute('aria-current', 'page');
     }
 
     const mainApp = document.getElementById('main-app');

@@ -156,8 +156,8 @@ function moveMenuBack(item, halfKey, index) {
     commitMenuChange();
 }
 
-function clearPracticeMenu() {
-    if (!confirm('清空本週菜單（前半、後半）？')) return;
+async function clearPracticeMenu() {
+    if (!(await uiConfirm('清空本週菜單（前半、後半）？'))) return;
     const backup = JSON.parse(JSON.stringify(menuState.practiceMenu));
     menuState.practiceMenu.first_half = [];
     menuState.practiceMenu.second_half = [];

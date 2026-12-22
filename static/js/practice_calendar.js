@@ -260,7 +260,7 @@ async function saveCalendarMatch(event, date, id) {
 }
 
 async function deleteCalendarMatch(id) {
-    if (!confirm('刪除這場比賽？比賽文和底下的留言也會一起刪除。')) return;
+    if (!(await uiConfirm('刪除這場比賽？比賽文和底下的留言也會一起刪除。'))) return;
     try {
         await apiJson(`/api/cup_matches/${id}`, { method: 'DELETE' });
         showToast('已刪除', 'success');
@@ -288,7 +288,7 @@ async function savePracticeDay(date, practice, start, end) {
 }
 
 async function resetPracticeMonth(month) {
-    if (!confirm('這個月改回每週固定的練球日？你在日曆上的調整會清掉。')) return;
+    if (!(await uiConfirm('改回每週固定的練球日？這個月在日曆上的調整會清掉。', { ok: '改回固定' }))) return;
     try {
         practiceCalState.data[month] = await apiJson(`/api/practice_calendar/${month}/reset`, { method: 'POST' });
         await loadPracticeCalendar(month);

@@ -76,10 +76,16 @@ function renderPostPhotos(post) {
     const more = photos.length - shown.length;
     return `<div class="fb-photos fb-photos--${shown.length}">${shown.map((photo, index) => `
         <figure class="fb-photo">
-            <a href="${escapeHtml(photo.url)}" target="_blank" rel="noopener"><img src="${escapeHtml(photo.thumb_url || photo.url)}" alt="" loading="lazy"></a>
+            <a href="${escapeHtml(photo.url)}" onclick="event.preventDefault(); openPostPhoto(${post.id}, ${index})"><img src="${escapeHtml(photo.thumb_url || photo.url)}" alt="照片 ${index + 1}" loading="lazy"></a>
             ${index === shown.length - 1 && more > 0 ? `<span class="fb-photo__more">+${more}</span>` : ''}
             ${post.can_edit ? `<button type="button" class="fb-photo__remove" title="刪除照片" onclick="deletePostPhoto(${post.id}, ${photo.id})">&times;</button>` : ''}
         </figure>`).join('')}</div>`;
+}
+
+function openPostPhoto(postId, index) {
+    const urls = (postCache.get(postId)?.photos || []).map((photo) => photo.url);
+    closePostDialog(); // the viewer sits below native dialogs
+    if (urls.length) openLightbox(urls[index], urls);
 }
 
 function renderPostVideos(post) {
@@ -523,7 +529,7 @@ async function submitComment(event, postId, parentId = 0) {
 }
 
 async function deleteComment(postId, commentId, isLeave) {
-    if (!confirm(isLeave ? '取消這筆請假？' : '刪除這則留言？')) return;
+    if (!(await (isLeave ? uiConfirm('取消這筆請假？', { ok: '取消請假', cancel: '保留', danger: true }) : uiConfirm('刪除這則留言？')))) return;
     try {
         updatePostEverywhere(await apiJson(`/api/post_comments/${commentId}`, { method: 'DELETE' }));
         if (isLeave && typeof loadMemberHome === 'function') loadMemberHome({ keepFeed: true });
@@ -602,7 +608,7 @@ async function uploadPostPhotos(postId, input) {
 }
 
 async function deletePost(postId) {
-    if (!confirm('刪除這篇貼文？照片和留言也會一起刪除。')) return;
+    if (!(await uiConfirm('刪除這篇貼文？照片和留言也會一起刪除。'))) return;
     try {
         await apiJson(`/api/posts/${postId}`, { method: 'DELETE' });
         const wasPinned = isPinnedPractice({ id: postId });
@@ -615,7 +621,7 @@ async function deletePost(postId) {
 }
 
 async function deletePostPhoto(postId, photoId) {
-    if (!confirm('刪除這張照片？')) return;
+    if (!(await uiConfirm('刪除這張照片？'))) return;
     try {
         const data = await apiJson(`/api/post_photos/${photoId}`, { method: 'DELETE' });
         if (data.post) updatePostEverywhere(data.post);

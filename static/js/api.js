@@ -123,12 +123,12 @@ function slotIndexOf(timeOrKey) {
     return index;
 }
 
-// 上半 / 下半 for two practice slots, 第 N 段 otherwise. Accepts a slot label ("18:00-20:00") or key.
+// 前半 / 後半 for two practice slots, 第 N 段 otherwise. Accepts a slot label ("18:00-20:00") or key.
 function slotHalfLabel(timeOrKey) {
     const slots = configSlots();
     const index = slotIndexOf(timeOrKey);
     if (index < 0) return '';
-    if (slots.length === 2) return index === 0 ? '上半' : '下半';
+    if (slots.length === 2) return index === 0 ? '前半' : '後半';
     return `第${index + 1}段`;
 }
 
@@ -165,7 +165,7 @@ function courtShortLabel(court) {
 }
 
 // ---- toast notifications ---------------------------------------------------
-function showToast(message, type = 'info', timeout = 3200) {
+function showToast(message, type = 'info', timeout = type === 'error' ? 5000 : 3200) {
     let host = document.getElementById('toast-host');
     if (!host) {
         host = document.createElement('div');
@@ -177,7 +177,9 @@ function showToast(message, type = 'info', timeout = 3200) {
     }
     const toast = document.createElement('div');
     toast.className = `toast toast--${type}`;
-    toast.textContent = message;
+    toast.innerHTML = `<i class="fas ${{ success: 'fa-check-circle', error: 'fa-exclamation-circle' }[type] || 'fa-info-circle'}" aria-hidden="true"></i><span></span>`;
+    toast.lastElementChild.textContent = message;
+    while (host.children.length > 2) host.firstElementChild.remove();
     host.appendChild(toast);
     requestAnimationFrame(() => toast.classList.add('is-visible'));
     setTimeout(() => {

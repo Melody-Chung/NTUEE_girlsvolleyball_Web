@@ -1,51 +1,36 @@
 // ==========================================
 // 5. Application Feature Functions (Mocks & Tools)
 // ==========================================
-async function uploadPhotos() {
-    const fileInput = document.getElementById('photo-upload');
-    const uploadBtn = fileInput.nextElementSibling;
-
-    if (!fileInput || !fileInput.files || fileInput.files.length === 0) {
-        alert('請先選擇要上傳的照片。');
-        return;
-    }
-
-    // Prepare files to be sent to the backend
-    const formData = new FormData();
-    Array.from(fileInput.files).forEach(file => {
-        formData.append('file', file);
-    });
-    
-    // Attach uploader name from LocalStorage
-    const uploader = getCurrentUsername() || '訪客';
-    formData.append('uploader', uploader);
-
-    // Update UI to show loading state
-    const originalText = uploadBtn.innerText;
-    uploadBtn.innerText = '上傳中...';
-    uploadBtn.disabled = true;
-
+// Pick photos -> they upload right away (a few per request, with progress on the button).
+async function uploadPhotos(input) {
+    const files = [...(input?.files || [])];
+    if (!files.length) return;
+    const label = document.querySelector('#photo-upload-btn span');
+    const original = label.textContent;
+    input.disabled = true;
+    document.getElementById('photo-upload-btn').classList.add('is-busy');
+    let saved = 0;
+    const rejected = [];
     try {
-        const response = await fetch('/api/upload-photo', {
-            method: 'POST',
-            body: formData // No Headers needed, browser handles FormData boundary automatically
-        });
-        
-        const data = await response.json();
-        
-        if (response.ok) {
-            fileInput.value = ''; 
-            document.getElementById('file-chosen-text').innerText = '尚未選擇檔案';
-            document.getElementById('file-chosen-text').style.color = '#666';
-            loadGallery();
-        } else {                alert(data.message || '系統拒絕存取。請登入台大場地系統後，再試著重新爬取。');
+        for (let i = 0; i < files.length; i += 4) {
+            label.textContent = `上傳中 ${Math.min(i + 4, files.length)}/${files.length}`;
+            const form = new FormData();
+            const batch = files.slice(i, i + 4);
+            batch.forEach((file) => form.append('file', file));
+            const data = await apiJson('/api/upload-photo', { method: 'POST', body: form });
+            rejected.push(...(data.rejected || []));
+            saved += batch.length - (data.rejected || []).length;
         }
+        if (saved) showToast(`已新增 ${saved} 張照片`, 'success');
+        if (rejected.length) showToast(`有 ${rejected.length} 張沒有上傳：${rejected[0]}`, 'error', 7000);
     } catch (error) {
-        console.error('Upload error:', error);
-        alert('上傳時發生伺服器錯誤。');
+        showToast(`${saved ? `已上傳 ${saved} 張，其他的沒有成功：` : ''}${error.message || '上傳失敗，請再試一次。'}`, 'error', 7000);
     } finally {
-        uploadBtn.innerText = originalText;
-        uploadBtn.disabled = false;
+        input.value = '';
+        input.disabled = false;
+        label.textContent = original;
+        document.getElementById('photo-upload-btn').classList.remove('is-busy');
+        loadGallery();
     }
 }
 
@@ -214,7 +199,7 @@ function initGallerySortInteractions() {
 
     gallery.addEventListener('dragstart', (event) => {
         const card = event.target.closest('.photo-card');
-        if (!card || event.target.closest('button')) {
+        if (!card || !isCaptainRole() || event.target.closest('button')) {
             event.preventDefault();
             return;
         }
@@ -242,6 +227,7 @@ function initGallerySortInteractions() {
     });
 
     gallery.addEventListener('pointerdown', (event) => {
+        if (!isCaptainRole()) return;
         if (!window.PointerEvent || event.pointerType === 'mouse' || !event.isPrimary) return;
         if (event.target.closest('button, input, textarea, select, a, label')) return;
         const card = event.target.closest('.photo-card');
@@ -316,58 +302,37 @@ async function loadGallery() {
     if (!gallery) return;
     initGallerySortInteractions();
 
-    const role = currentRole();
-    const canDelete = role === 'member' || role === 'captain';
-    const canSelect = role === 'member' || role === 'captain'; // 隊長跟隊員都可以決定輪播照片
-
+    const captain = isCaptainRole(); // order and the home slider are the captain's
     try {
-        // 同時抓取所有照片，以及「被選中」的照片名單
-        const [galleryRes, selectedRes] = await Promise.all([
-            fetch('/api/gallery'),
-            fetch('/api/showcase_photos')
-        ]);
-        
-        const photos = await galleryRes.json();
-        const selectedPhotos = await selectedRes.json();
-        
-        gallery.innerHTML = ''; 
-        if (photos.length === 0) {
-            gallery.innerHTML = '<p style="color:#999; grid-column: 1 / -1;">目前還沒有照片。來上傳第一張照片吧！</p>';
-            return;
-        }
-
+        const [photos, selectedPhotos] = await Promise.all([apiJson('/api/gallery'), apiJson('/api/showcase_photos').catch(() => [])]);
+        const count = document.getElementById('album-count');
+        if (count) count.textContent = photos.length ? `${photos.length} 張` : '';
+        gallery.innerHTML = photos.length ? '' : galleryEmptyHtml();
         photos.forEach((photo) => {
             const filename = photo.filename;
-            const card = document.createElement('div');
-            card.className = 'photo-card';
-            card.draggable = true;
-            card.dataset.filename = filename;
-            const imgPath = photo.src;
             const isSelected = selectedPhotos.includes(filename);
-            
-            if (isSelected) {
-                card.classList.add('selected');
-            }
-            
-            let actionBtnsHtml = '';
-            if (canDelete) {
-                actionBtnsHtml += `<button class="photo-delete-btn" onclick="deletePhoto('${filename}', this)">刪除</button>`;
-            }
-            // 新增：加入輪播圖的按鈕
-            if (canSelect) {
-                const btnText = isSelected ? '★ 輪播中' : '☆ 選擇';
-                actionBtnsHtml += `<button class="photo-toggle-btn" onclick="toggleShowcasePhoto('${filename}', this)">${btnText}</button>`;
-            }
+            const card = document.createElement('div');
+            card.className = `photo-card${isSelected ? ' selected' : ''}`;
+            card.draggable = captain;
+            card.dataset.filename = filename;
             card.innerHTML = `
-                ${actionBtnsHtml}
-                <img src="${photo.thumb || imgPath}" alt="${filename}" class="gallery-img" loading="lazy" onclick="openLightbox('${imgPath}')">
-            `;
+                <img src="${escapeHtml(photo.thumb || photo.src)}" data-full="${escapeHtml(photo.src)}" alt="" class="gallery-img" loading="lazy" tabindex="0" role="button" aria-label="放大照片"
+                    onclick="openLightbox(this.dataset.full)" onkeydown="if (event.key === 'Enter') openLightbox(this.dataset.full)">
+                <div class="photo-card__tools">
+                    ${captain ? `<button type="button" class="photo-tool photo-tool--star" title="${isSelected ? '從首頁輪播拿掉' : '放到首頁輪播'}" aria-pressed="${isSelected}" onclick="toggleShowcasePhoto('${filename}', this)"><i class="${isSelected ? 'fas' : 'far'} fa-star"></i></button>` : ''}
+                    ${photo.can_delete ? `<button type="button" class="photo-tool" title="刪除照片" onclick="deletePhoto('${filename}', this)"><i class="far fa-trash-alt"></i></button>` : ''}
+                </div>`;
             gallery.appendChild(card);
         });
         updateShowcaseCropGuide();
     } catch (error) {
         console.error('Error loading gallery:', error);
+        gallery.innerHTML = '<p class="muted album__empty">相簿載入失敗，請重新整理。</p>';
     }
+}
+
+function galleryEmptyHtml() {
+    return `<p class="muted album__empty">還沒有照片${currentRole() ? '，按「新增照片」上傳第一張' : ''}。</p>`;
 }
 
 function updateShowcaseCropGuide() {
@@ -532,7 +497,7 @@ async function openShowcaseCropModal(filename, btnElement) {
         });
     };
     loader.onerror = () => {
-        alert('載入裁切圖片失敗。');
+        showToast('載入裁切圖片失敗。', 'error');
         closeShowcaseCropModal();
     };
     loader.src = showcaseCropState.imageSrc;
@@ -576,7 +541,7 @@ async function saveShowcaseCrop() {
             ctx.drawImage(img, imageLeft * ratioX, imageTop * ratioY, displayWidth * ratioX, displayHeight * ratioY);
             const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.92));
             if (!blob) {
-                alert('建立裁切圖片失敗。');
+                showToast('建立裁切圖片失敗。', 'error');
                 return;
             }
 
@@ -585,7 +550,7 @@ async function saveShowcaseCrop() {
             formData.append('crop', blob, `${showcaseCropState.filename.replace(/\.[^.]+$/, '')}_showcase.jpg`);
             const response = await fetch('/api/showcase_photo_crop', { method: 'POST', body: formData });
             if (!response.ok) {
-                alert('儲存輪播裁切圖片失敗。');
+                showToast('儲存輪播裁切圖片失敗。', 'error');
                 return;
             }
 
@@ -605,51 +570,42 @@ async function saveShowcaseCrop() {
             loadShowcaseSlider();
         } catch (error) {
             console.error('Failed to save showcase crop:', error);
-            alert('儲存輪播裁切圖片失敗。');
+            showToast('儲存輪播裁切圖片失敗。', 'error');
         }
     };
     img.onerror = () => {
-        alert('載入裁切圖片資料失敗。');
+        showToast('載入裁切圖片資料失敗。', 'error');
     };
     img.src = showcaseCropState.imageSrc;
 }
 
 // 處理點擊「加入/移除輪播」的邏輯
 async function toggleShowcasePhoto(filename, btnElement) {
-    const card = btnElement.parentElement;
-    const isCurrentlySelected = card.classList.contains('selected');
-
-    const response = await fetch('/api/showcase_photos');
-    let selectedPhotos = await response.json();
-
-    if (isCurrentlySelected) {
-        selectedPhotos = selectedPhotos.filter(p => p !== filename);
-        card.classList.remove('selected');
-        btnElement.innerText = '☆ 選擇';
-
-        await fetch('/api/showcase_photos', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ photos: selectedPhotos })
-        });
-
-        loadShowcaseSlider();
+    if (!btnElement.closest('.photo-card').classList.contains('selected')) {
+        openShowcaseCropModal(filename, btnElement);
         return;
     }
-
-    openShowcaseCropModal(filename, btnElement);
+    try {
+        const selected = await apiJson('/api/showcase_photos');
+        await apiJson('/api/showcase_photos', { method: 'POST', body: { photos: selected.filter((p) => p !== filename) } });
+        showToast('已從首頁輪播拿掉', 'success');
+        await loadGallery();
+        loadShowcaseSlider();
+    } catch (error) {
+        showToast(error.message || '更新失敗。', 'error');
+    }
 }
 
 /**
  * Handle deleting a photo from the gallery
  */
 async function deletePhoto(filename, btnElement) {
-    if (!confirm('確定要刪除這張照片嗎？')) return;
+    if (!(await uiConfirm('刪除這張照片？'))) return;
     
     // Remove from UI immediately for better user experience
-    const card = btnElement.parentElement;
-    const gallery = card ? card.parentElement : null;
-    card.remove();
+    const card = btnElement.closest('.photo-card');
+    const gallery = card?.parentElement;
+    card?.remove();
 
     try {
         const response = await fetch('/api/delete-photo', {
@@ -659,12 +615,12 @@ async function deletePhoto(filename, btnElement) {
         });
 
         if (!response.ok) {
-            alert('從伺服器刪除照片失敗。');
+            showToast('從伺服器刪除照片失敗。', 'error');
             loadGallery(); // Reload from DB to sync UI if deletion failed
             return;
         }
         if (gallery && gallery.children.length === 0) {
-            gallery.innerHTML = '<p style="color:#999; grid-column: 1 / -1;">目前還沒有照片。來上傳第一張照片吧！</p>';
+            gallery.innerHTML = galleryEmptyHtml();
         }
         await loadShowcaseSlider();
     } catch (error) {
@@ -673,33 +629,57 @@ async function deletePhoto(filename, btnElement) {
     }
 }
 
-function updateFileCount(input) {
-    const textSpan = document.getElementById('file-chosen-text');
-    if (input.files && input.files.length > 0) {
-        textSpan.innerText = `已選擇 ${input.files.length} 個檔案`;
-        textSpan.style.color = 'var(--accent-color)';
-        textSpan.style.fontWeight = 'bold';
-    } else {
-        textSpan.innerText = '尚未選擇檔案';
-        textSpan.style.color = '#666';
-        textSpan.style.fontWeight = 'normal';
+// ---- full-screen viewer: ← → keys, swipe, or the arrows go through the same set of photos ----
+const lightboxState = { list: [], index: 0, startX: 0 };
+
+function openLightbox(src, list = null) {
+    if (!list) {
+        const album = [...document.querySelectorAll('.photo-gallery .gallery-img')].map((img) => img.dataset.full);
+        const slides = [...document.querySelectorAll('.showcase-slide')].map((img) => img.src);
+        list = album.includes(src) ? album : (slides.includes(src) ? slides : [src]);
     }
+    lightboxState.list = list;
+    lightboxState.index = Math.max(0, list.indexOf(src));
+    document.getElementById('lightbox-overlay').style.display = 'flex';
+    renderLightbox();
 }
 
-/**
- * Lightbox Functions
- */
-function openLightbox(src) {
-    const lightbox = document.getElementById('lightbox-overlay');
-    const lightboxImg = document.getElementById('lightbox-img');
-    lightboxImg.src = src;
-    lightbox.style.display = 'flex';
+function renderLightbox() {
+    const { list, index } = lightboxState;
+    const image = document.getElementById('lightbox-img');
+    image.classList.add('is-loading');
+    image.onload = () => image.classList.remove('is-loading');
+    image.src = list[index];
+    document.getElementById('lightbox-overlay').classList.toggle('lightbox--single', list.length < 2);
+    document.getElementById('lightbox-count').textContent = list.length > 1 ? `${index + 1} / ${list.length}` : '';
+    if (list[index + 1]) new Image().src = list[index + 1]; // the next one is ready when asked for
+}
+
+function stepLightbox(delta) {
+    const { list } = lightboxState;
+    if (list.length < 2) return;
+    lightboxState.index = (lightboxState.index + delta + list.length) % list.length;
+    renderLightbox();
 }
 
 function closeLightbox() {
-    const lightbox = document.getElementById('lightbox-overlay');
-    lightbox.style.display = 'none';
+    document.getElementById('lightbox-overlay').style.display = 'none';
+    document.getElementById('lightbox-img').removeAttribute('src');
 }
+
+document.addEventListener('keydown', (event) => {
+    if (document.getElementById('lightbox-overlay').style.display !== 'flex') return;
+    if (event.key === 'ArrowLeft') stepLightbox(-1);
+    else if (event.key === 'ArrowRight') stepLightbox(1);
+});
+document.addEventListener('DOMContentLoaded', () => {
+    const box = document.getElementById('lightbox-overlay');
+    box.addEventListener('touchstart', (event) => { lightboxState.startX = event.changedTouches[0].clientX; }, { passive: true });
+    box.addEventListener('touchend', (event) => {
+        const dx = event.changedTouches[0].clientX - lightboxState.startX;
+        if (Math.abs(dx) > 48) stepLightbox(dx < 0 ? 1 : -1);
+    }, { passive: true });
+});
 
 // Ensure gallery loads automatically on page startup
 window.addEventListener('load', updateShowcaseCropGuide);

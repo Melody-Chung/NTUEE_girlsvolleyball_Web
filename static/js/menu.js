@@ -326,8 +326,9 @@ function sortMenuRows(rows) {
 }
 
 function formatPracticeCourtLabel(slotData) {
-    const label = String(slotData?.line1 || '').replace(/\s+/g, '').trim();
-    return label || '沒場';
+    // synced results hold a list per slot (we can win several courts at once)
+    const names = normalizeCourtSlotList(slotData).map((slot) => slot.line1.replace(/\s+/g, '')).filter(Boolean);
+    return [...new Set(names)].join('、') || '沒場';
 }
 
 function getPracticeCourtSummary(dateValue) {
@@ -572,7 +573,7 @@ async function saveMenuItem() {
         });
         const data = await response.json();
         if (!response.ok) {
-            alert(data.error || '儲存菜單失敗。');
+            showToast(data.error || '儲存菜單失敗。', 'error');
             return;
         }
         menuState.editingId = data.item?.id || null;
@@ -580,23 +581,23 @@ async function saveMenuItem() {
         generateMenu();
     } catch (error) {
         console.error('Failed to save menu item', error);
-        alert('儲存菜單失敗。');
+        showToast('儲存菜單失敗。', 'error');
     }
 }
 
 async function deleteMenuItem() {
     const itemId = document.getElementById('menu-edit-id')?.value;
     if (!itemId) {
-        alert('請先選擇要刪除的菜單。');
+        showToast('請先選擇要刪除的菜單。', 'error');
         return;
     }
-    if (!confirm('確定要從菜單資料庫刪除這個菜單嗎？')) return;
+    if (!(await uiConfirm('刪除這個項目？之後排菜單就選不到它。'))) return;
 
     try {
         const response = await fetch(`/api/menu_data/${itemId}`, { method: 'DELETE' });
         const data = await response.json();
         if (!response.ok) {
-            alert(data.error || '刪除菜單失敗。');
+            showToast(data.error || '刪除菜單失敗。', 'error');
             return;
         }
         resetMenuEditor();
@@ -604,7 +605,7 @@ async function deleteMenuItem() {
         generateMenu();
     } catch (error) {
         console.error('Failed to delete menu item', error);
-        alert('刪除菜單失敗。');
+        showToast('刪除菜單失敗。', 'error');
     }
 }
 

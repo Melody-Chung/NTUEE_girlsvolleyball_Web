@@ -9,6 +9,7 @@ function openLogin() {
 
 function closeLogin() {
     document.getElementById('login-overlay').style.setProperty('display', 'none', 'important');
+    if (!currentRole()) uiPendingPage = '';
 }
 
 function toggleAuthMode(mode) {
@@ -34,19 +35,13 @@ function toggleAuthMode(mode) {
     }
 }
 
-function togglePasswordVisibility(inputId, spanElement) {
-    const passwordInput = document.getElementById(inputId);
-    const iconElement = spanElement.querySelector('i');
-    
-    if (passwordInput.type === 'password') {
-        passwordInput.type = 'text';
-        iconElement.classList.remove('fa-eye-slash');
-        iconElement.classList.add('fa-eye');
-    } else {
-        passwordInput.type = 'password';
-        iconElement.classList.remove('fa-eye');
-        iconElement.classList.add('fa-eye-slash');
-    }
+function togglePasswordVisibility(inputId, button) {
+    const input = document.getElementById(inputId);
+    const show = input.type === 'password';
+    input.type = show ? 'text' : 'password';
+    button.querySelector('i').className = `far ${show ? 'fa-eye-slash' : 'fa-eye'}`;
+    button.setAttribute('aria-label', show ? '隱藏密碼' : '顯示密碼');
+    button.title = show ? '隱藏密碼' : '顯示密碼';
 }
 
 async function handleRegister() {
@@ -87,6 +82,8 @@ async function handleLogin() {
         return;
     }
 
+    const button = document.querySelector('#login-form-container button[type="submit"]');
+    button.disabled = true;
     try {
         const data = await apiJson('/api/login', { method: 'POST', body: { username, password, remember } });
         AppSession.user = data.user;
@@ -94,14 +91,19 @@ async function handleLogin() {
         errorMsg.style.display = 'none';
         document.getElementById('login-password').value = '';
         closeLogin();
-        applyLoginUI(data.user.username, data.user.role);
-        showSection(sessionStorage.getItem(LAST_SECTION_KEY) || 'home');
+        applyLoginUI(data.user.username, data.user.role, { skipReload: true });
+        resetSectionLoadState();
+        const target = uiPendingPage || sessionStorage.getItem(LAST_SECTION_KEY) || 'home';
+        uiPendingPage = '';
+        showSection(target);
         if (data.user.role === 'captain') checkLotteryReminder();
         showToast(`歡迎回來，${data.user.username}！`, 'success');
     } catch (error) {
         errorMsg.innerText = error.message || '登入失敗。';
         errorMsg.style.display = 'block';
-        document.getElementById('login-password').value = '';
+        document.getElementById('login-password').select();
+    } finally {
+        button.disabled = false;
     }
 }
 
@@ -211,7 +213,7 @@ async function loadPendingUsers() {
 }
 
 async function approveUser(userId, action) {
-    if (!confirm(`確定要${action === 'approve' ? '通過' : '拒絕'}這位使用者嗎？`)) return;
+    if (action !== 'approve' && !(await uiConfirm('拒絕這個申請？這個帳號會被刪除，對方要重新註冊。', { ok: '拒絕', danger: true }))) return;
     
     try {
         const response = await fetch('/api/approve_user', {
@@ -224,7 +226,7 @@ async function approveUser(userId, action) {
             loadPendingUsers(); 
             loadTeamMembers();
         } else {
-            alert('操作失敗。');
+            showToast('操作失敗。', 'error');
         }
     } catch (error) {
         console.error('Error:', error);
@@ -267,7 +269,7 @@ async function loadTeamMembers() {
                             <option value="member" ${isMember}>隊員</option>
                             <option value="captain" ${isCaptain}>隊長</option>
                         </select>
-                        <button onclick="deleteUser(${Number(user.id)})" class="danger-btn-sm" ${isSelf ? 'disabled title="不能刪除自己"' : ''}>刪除</button>
+                        <button data-name="${escapeHtml(user.username)}" onclick="deleteUser(${Number(user.id)}, this.dataset.name)" class="danger-btn-sm" ${isSelf ? 'disabled title="不能刪除自己"' : ''}>刪除</button>
                     </div>
                 </li>
             `;
@@ -311,8 +313,8 @@ async function changeMemberType(userId, memberType) {
     }
 }
 
-async function deleteUser(userId) {
-    if (!confirm('確定要永久刪除此帳號嗎？')) return;
+async function deleteUser(userId, name = '') {
+    if (!(await uiConfirm(`刪除「${name}」的帳號？刪掉就救不回來。如果只是不打了，把身分改成「退休」就好。`))) return;
     
     try {
         const response = await fetch('/api/delete_user', {
@@ -326,7 +328,7 @@ async function deleteUser(userId) {
             showToast('已刪除帳號。', 'success');
             loadTeamMembers();
         } else {
-            alert(data.error || '刪除使用者失敗。');
+            showToast(data.error || '刪除使用者失敗。', 'error');
         }
     } catch (error) {
         console.error('Error:', error);
@@ -334,7 +336,7 @@ async function deleteUser(userId) {
 }
 
 async function changeUserRole(userId, newRole) {
-    if (!confirm(`確定要把這位使用者的身分改成${newRole === 'captain' ? '隊長' : '隊員'}嗎？`)) {
+    if (!(await uiConfirm(newRole === 'captain' ? '設為隊長？隊長可以改設定、管理帳號和刪除內容。' : '改回隊員？之後就不能改設定和管理帳號。', { ok: newRole === 'captain' ? '設為隊長' : '改回隊員' }))) {
         loadTeamMembers(); 
         return;
     }
@@ -350,7 +352,7 @@ async function changeUserRole(userId, newRole) {
         if (response.ok) {
             showToast(`身分已更新為${newRole === 'captain' ? '隊長' : '隊員'}。`, 'success');
         } else {
-            alert(data.error || '更新身分失敗。');
+            showToast(data.error || '更新身分失敗。', 'error');
         }
         loadTeamMembers();
     } catch (error) {
@@ -377,57 +379,22 @@ function closeChangePassword() {
     document.getElementById('change-password-overlay').style.setProperty('display', 'none', 'important');
 }
 
-async function submitChangePassword(trigger) {
+async function submitChangePassword(event) {
     const oldPassword = document.getElementById('old-password').value;
     const newPassword = document.getElementById('new-password').value;
     const messageEl = document.getElementById('cp-message');
-    
-    // 從 LocalStorage 抓取當前登入的帳號
-    const username = getCurrentUsername();
-
-    if (!oldPassword || !newPassword) {
-        messageEl.style.color = '#ff4757';
-        messageEl.innerText = '請填寫所有欄位。';
-        return;
-    }
-
-    // 按鈕顯示讀取中
-    const btn = getActionButton(trigger);
-    const originalText = btn ? btn.innerText : '';
-    if (btn) {
-        btn.innerText = '更新中...';
-        btn.disabled = true;
-    }
-
-    try {
-        const response = await fetch('/api/change_password', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ old_password: oldPassword, new_password: newPassword })
-        });
-        
-        const data = await response.json();
-
-        if (response.ok) {
+    const fail = (text) => { messageEl.className = 'auth-message is-error'; messageEl.innerText = text; };
+    if (!oldPassword || !newPassword) return fail('請填寫所有欄位。');
+    messageEl.innerText = '';
+    await withButtonLoading(event.target.querySelector('button[type="submit"]'), '更新中', async () => {
+        try {
+            const data = await apiJson('/api/change_password', { method: 'POST', body: { old_password: oldPassword, new_password: newPassword } });
             if (data.csrf_token) AppSession.csrf = data.csrf_token;
-            messageEl.style.color = '#2ecc71';
-            messageEl.innerText = '密碼更新成功！其他裝置已自動登出。';
-            setTimeout(() => {
-                closeChangePassword();
-            }, 1500);
-        } else {
-            messageEl.style.color = '#ff4757';
-            messageEl.innerText = data.error || '密碼更新失敗。';
+            closeChangePassword();
+            showToast('密碼已更新，其他裝置會自動登出。', 'success', 5000);
+        } catch (error) {
+            fail(error.message || '密碼更新失敗。');
         }
-    } catch (error) {
-        console.error('Error:', error);
-        messageEl.style.color = '#ff4757';
-        messageEl.innerText = '伺服器連線失敗。';
-    } finally {
-        if (btn) {
-            btn.innerText = originalText;
-            btn.disabled = false;
-        }
-    }
+    });
 }
 // Enter-to-submit is handled by the <form> elements in partials/auth_modals.html.

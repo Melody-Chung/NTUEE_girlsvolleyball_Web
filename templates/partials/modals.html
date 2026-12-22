@@ -3,24 +3,22 @@
     <div class="post-dialog__bar"><button type="button" class="icon-btn" onclick="closePostDialog()" aria-label="關閉"><i class="fas fa-times"></i></button></div>
     <div class="post-dialog__body fb-feed"></div>
 </dialog>
-<div id="lightbox-overlay" class="lightbox" style="display: none;" onclick="closeLightbox()">
-    <span class="lightbox-close">&times;</span>
-    <img class="lightbox-content" id="lightbox-img">
+<div id="lightbox-overlay" class="lightbox lightbox--viewer" style="display: none;" aria-label="照片" onclick="if (!event.target.closest('button, img')) closeLightbox()">
+    <button type="button" class="lightbox-btn lightbox-btn--close" onclick="closeLightbox()" aria-label="關閉"><i class="fas fa-times"></i></button>
+    <button type="button" class="lightbox-btn lightbox-btn--prev" onclick="stepLightbox(-1)" aria-label="上一張"><i class="fas fa-chevron-left"></i></button>
+    <img class="lightbox-content" id="lightbox-img" alt="">
+    <button type="button" class="lightbox-btn lightbox-btn--next" onclick="stepLightbox(1)" aria-label="下一張"><i class="fas fa-chevron-right"></i></button>
+    <span class="lightbox-count" id="lightbox-count"></span>
 </div>
 <div id="showcase-crop-modal" class="lightbox showcase-crop-modal" style="display: none;">
     <div class="showcase-crop-modal__dialog">
         <div class="showcase-crop-modal__header">
-            <h3>裁切輪播圖片</h3>
-            <button type="button" class="showcase-crop-modal__close" onclick="closeShowcaseCropModal()">&times;</button>
+            <div><h3>調整輪播照片</h3><p class="muted">拖曳照片、拉縮放，框裡看到的就是首頁的樣子。</p></div>
+            <button type="button" class="showcase-crop-modal__close" aria-label="關閉" onclick="closeShowcaseCropModal()"><i class="fas fa-times"></i></button>
         </div>
         <div class="showcase-crop-modal__stage-wrap">
             <div class="showcase-crop-stage" id="showcase-crop-stage">
                 <img id="showcase-crop-image" alt="輪播圖片裁切預覽">
-                <div class="showcase-crop-guide showcase-crop-guide--modal" aria-hidden="true">
-                    <div class="showcase-crop-guide__mask showcase-crop-guide__mask--left"></div>
-                    <div class="showcase-crop-guide__mask showcase-crop-guide__mask--right"></div>
-                    <span class="showcase-crop-guide__full-label">選單收合安全範圍</span>
-                </div>
             </div>
         </div>
         <div class="showcase-crop-modal__controls">
@@ -29,18 +27,9 @@
                 <input type="range" id="showcase-crop-zoom" min="1" max="3" step="0.01" value="1">
             </label>
         </div>
-        <div class="showcase-crop-nudge">
-            <span>微調位置</span>
-            <div class="showcase-crop-nudge__grid">
-                <button type="button" class="showcase-crop-nudge__btn showcase-crop-nudge__btn--up" onclick="nudgeShowcaseCrop(0, -12)">↑</button>
-                <button type="button" class="showcase-crop-nudge__btn showcase-crop-nudge__btn--left" onclick="nudgeShowcaseCrop(-12, 0)">←</button>
-                <button type="button" class="showcase-crop-nudge__btn showcase-crop-nudge__btn--right" onclick="nudgeShowcaseCrop(12, 0)">→</button>
-                <button type="button" class="showcase-crop-nudge__btn showcase-crop-nudge__btn--down" onclick="nudgeShowcaseCrop(0, 12)">↓</button>
-            </div>
-        </div>
         <div class="showcase-crop-modal__actions">
             <button type="button" class="court-btn" onclick="closeShowcaseCropModal()">取消</button>
-            <button type="button" class="court-btn" onclick="saveShowcaseCrop()">儲存裁切</button>
+            <button type="button" class="court-btn court-btn--primary" onclick="saveShowcaseCrop()">放到首頁輪播</button>
         </div>
     </div>
 </div>
@@ -48,7 +37,7 @@
     <div class="video-notes-modal__dialog">
         <div class="video-notes-modal__header">
             <h3 id="video-notes-modal-title">比賽筆記</h3>
-            <button type="button" class="video-notes-modal__close" onclick="closeVideoNotesModal()">&times;</button>
+            <button type="button" class="video-notes-modal__close" aria-label="關閉" onclick="closeVideoNotesModal()"><i class="fas fa-times"></i></button>
         </div>
         <div id="video-notes-list" class="video-notes-list"></div>
         <div class="video-notes-modal__toolbar">
@@ -56,7 +45,7 @@
         </div>
         <div class="video-notes-modal__actions">
             <button type="button" class="court-btn" onclick="closeVideoNotesModal()">取消</button>
-            <button type="button" class="court-btn" onclick="saveVideoNotes()">儲存</button>
+            <button type="button" class="court-btn court-btn--primary" onclick="saveVideoNotes()">儲存</button>
         </div>
     </div>
 </div>
@@ -64,7 +53,7 @@
     <div class="video-notes-modal__dialog">
         <div class="video-notes-modal__header">
             <h3>動作筆記</h3>
-            <button type="button" class="video-notes-modal__close" onclick="closeFrameAnalysisNotesModal()">&times;</button>
+            <button type="button" class="video-notes-modal__close" aria-label="關閉" onclick="closeFrameAnalysisNotesModal()"><i class="fas fa-times"></i></button>
         </div>
         <div class="frame-analysis-notes-form">
             <label class="frame-analysis-notes-field">
@@ -93,19 +82,19 @@
         </div>
         <div class="video-notes-modal__actions">
             <button type="button" class="court-btn" onclick="closeFrameAnalysisNotesModal()">取消</button>
-            <button type="button" class="court-btn" id="video-improvement-save-btn" onclick="saveVideoImprovementGoals()">儲存筆記</button>
+            <button type="button" class="court-btn court-btn--primary" id="video-improvement-save-btn" onclick="saveVideoImprovementGoals()">儲存筆記</button>
         </div>
     </div>
 </div>
 
-<div id="edit-announcement-overlay" class="login-screen" style="display: none;">
-    <div class="login-card" style="max-width: 500px;">
+<div id="edit-announcement-overlay" class="login-screen" style="display: none;" aria-label="編輯公告">
+    <form class="login-card login-card--wide" onsubmit="submitAnnouncements(event)">
         <h3>編輯公告</h3>
-        <p style="font-size: 0.85rem; color: #666; margin-bottom: 15px; text-align: left;">
-            每次換行都會自動產生一個新項目，冒號前面的字會自動變粗體喔！
-        </p>
-        <textarea id="announcement-textarea" rows="8" style="width: 100%; padding: 12px; border: 1.5px solid #eee; border-radius: 8px; margin-bottom: 20px; font-family: inherit; resize: vertical;" placeholder="在這裡輸入公告內容..."></textarea>
-        <button class="primary-btn full-width" onclick="submitAnnouncements(event)">儲存變更</button>
-        <button onclick="closeEditAnnouncement()" class="close-btn">取消</button>
-    </div>
+        <p class="login-card__lead">一行是一則公告，冒號前面的字會變粗體。</p>
+        <textarea id="announcement-textarea" class="ui-dialog__input" rows="8" placeholder="例如&#10;練球：這週四改到 19:00&#10;比賽：大電盃報名到月底" aria-label="公告內容"></textarea>
+        <div class="ui-dialog__actions">
+            <button type="button" onclick="closeEditAnnouncement()" class="court-btn">取消</button>
+            <button type="submit" class="court-btn court-btn--primary">儲存</button>
+        </div>
+    </form>
 </div>

@@ -1,0 +1,230 @@
+// ==========================================
+// Shared interaction layer: in-page confirm / prompt dialogs, overlay behaviour
+// (Escape, click outside, focus), page addresses (#section) with Back / Forward,
+// keyboard access for the menu, and the phone tab bar.
+// ==========================================
+
+// ---- confirm / prompt ------------------------------------------------------
+// uiConfirm('刪除這篇貼文？照片和留言也會一起刪除。') -> Promise<boolean>
+// The first sentence becomes the title, the rest the explanation.
+const UI_DANGER_WORDS = /^(?:確定要?)?(?:永久)?(刪除|移除|清空|清除|捨棄|中斷)/;
+
+function uiSplitMessage(message) {
+    const text = String(message || '').trim();
+    const match = text.match(/^([^？?\n]*[？?])\s*([\s\S]*)$/);
+    return match ? { title: match[1], body: match[2].trim() } : { title: text, body: '' };
+}
+
+function uiDialog({ title, body = '', ok = '確定', cancel = '取消', danger = false, field = null }) {
+    return new Promise((resolve) => {
+        const dialog = document.createElement('dialog');
+        dialog.className = `ui-dialog${field?.multiline ? ' ui-dialog--wide' : ''}`;
+        const fieldHtml = !field ? '' : (field.multiline
+            ? `<textarea class="ui-dialog__input" rows="${field.rows || 10}" placeholder="${escapeHtml(field.placeholder || '')}" aria-label="${escapeHtml(field.label || title)}"></textarea>`
+            : `<input class="ui-dialog__input" type="${field.type || 'text'}" autocomplete="${field.autocomplete || 'off'}" placeholder="${escapeHtml(field.placeholder || '')}" aria-label="${escapeHtml(field.label || title)}">`);
+        dialog.innerHTML = `
+            <form method="dialog" class="ui-dialog__form">
+                <h3 class="ui-dialog__title">${escapeHtml(title)}</h3>
+                ${body ? `<p class="ui-dialog__body">${escapeHtml(body)}</p>` : ''}
+                ${fieldHtml}
+                <div class="ui-dialog__actions">
+                    ${cancel ? `<button type="button" class="court-btn" data-cancel>${escapeHtml(cancel)}</button>` : ''}
+                    <button type="submit" class="court-btn ${danger ? 'ui-dialog__danger' : 'court-btn--primary'}">${escapeHtml(ok)}</button>
+                </div>
+            </form>`;
+        document.body.appendChild(dialog);
+        const input = dialog.querySelector('.ui-dialog__input');
+        if (input) input.value = field.value || '';
+        let result = field ? null : false;
+        dialog.querySelector('form').addEventListener('submit', () => { result = field ? input.value : true; });
+        dialog.querySelector('[data-cancel]')?.addEventListener('click', () => dialog.close());
+        // a click that starts and ends on the backdrop closes it (dragging a text selection out doesn't)
+        let downOnBackdrop = false;
+        dialog.addEventListener('pointerdown', (event) => { downOnBackdrop = event.target === dialog; });
+        dialog.addEventListener('click', (event) => { if (event.target === dialog && downOnBackdrop && !field?.multiline) dialog.close(); });
+        dialog.addEventListener('close', () => { dialog.remove(); resolve(result); }, { once: true });
+        dialog.showModal();
+        if (input) { input.focus(); if (!field.multiline) input.select(); } else dialog.querySelector('button[type="submit"]').focus();
+    });
+}
+
+function uiConfirm(message, options = {}) {
+    const { title, body } = uiSplitMessage(message);
+    const danger = options.danger ?? UI_DANGER_WORDS.test(title);
+    const ok = options.ok || (danger ? title.match(UI_DANGER_WORDS)?.[1] : '') || '確定';
+    return uiDialog({ title, body, ...options, danger, ok });
+}
+
+// Resolves to the text, or null when cancelled.
+function uiPrompt(title, options = {}) {
+    const { value, placeholder, type, multiline, rows, autocomplete, label, ...rest } = options;
+    return uiDialog({ title, ok: '儲存', ...rest, field: { value, placeholder, type, multiline, rows, autocomplete, label } });
+}
+
+// ---- overlays: Escape, click outside, focus --------------------------------
+// The older dialogs are plain <div>s shown with an inline display. Watch them instead of touching
+// every open/close function: focus moves in, Tab stays inside, Escape closes, focus goes back.
+const UI_OVERLAYS = [
+    { id: 'login-overlay', close: () => closeLogin(), outside: true },
+    { id: 'change-password-overlay', close: () => closeChangePassword(), outside: true },
+    { id: 'edit-announcement-overlay', close: () => closeEditAnnouncement(), outside: true },
+    { id: 'lightbox-overlay', close: () => closeLightbox(), outside: false },
+    { id: 'showcase-crop-modal', close: () => closeShowcaseCropModal(), outside: false },
+    { id: 'video-notes-modal', close: () => closeVideoNotesModal(), outside: true },
+    { id: 'frame-analysis-notes-modal', close: () => closeFrameAnalysisNotesModal(), outside: true },
+];
+const UI_FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+function uiVisible(el) {
+    return Boolean(el) && getComputedStyle(el).display !== 'none' && el.getClientRects().length > 0;
+}
+
+function uiFocusables(root) {
+    return [...root.querySelectorAll(UI_FOCUSABLE)].filter(uiVisible);
+}
+
+function uiOpenOverlay() {
+    return UI_OVERLAYS.filter((item) => uiVisible(document.getElementById(item.id))).pop() || null;
+}
+
+// Closing by accident must not lose what was typed.
+async function uiCloseOverlay(item) {
+    const el = document.getElementById(item.id);
+    if (el.dataset.edited === 'true' && !(await uiConfirm('捨棄剛剛的修改？還沒儲存的內容會不見。', { ok: '捨棄', cancel: '繼續編輯' }))) return;
+    item.close();
+}
+
+function uiInitOverlays() {
+    UI_OVERLAYS.forEach((item) => {
+        const el = document.getElementById(item.id);
+        if (!el) return;
+        el.setAttribute('role', 'dialog');
+        el.setAttribute('aria-modal', 'true');
+        let open = false;
+        let returnTo = null;
+        let downOutside = false;
+        new MutationObserver(() => {
+            const now = uiVisible(el);
+            if (now === open) return;
+            open = now;
+            if (open) {
+                returnTo = document.activeElement;
+                delete el.dataset.edited;
+                const list = uiFocusables(el);
+                const first = list.find((node) => /^(INPUT|TEXTAREA|SELECT)$/.test(node.tagName) && !/^(checkbox|range|file)$/.test(node.type)) || list[0];
+                // phones: don't pop the keyboard up before the person has seen the dialog
+                if (first && (window.matchMedia('(hover: hover)').matches || first.tagName === 'BUTTON')) first.focus({ preventScroll: true });
+            } else if (returnTo?.isConnected && (document.activeElement === document.body || el.contains(document.activeElement))) {
+                returnTo.focus({ preventScroll: true });
+            }
+        }).observe(el, { attributes: true, attributeFilter: ['style', 'class'] });
+        el.addEventListener('input', (event) => { if (event.target.tagName === 'TEXTAREA') el.dataset.edited = 'true'; });
+        el.addEventListener('pointerdown', (event) => { downOutside = event.target === el; });
+        el.addEventListener('click', (event) => { if (item.outside && event.target === el && downOutside) uiCloseOverlay(item); });
+    });
+
+    document.addEventListener('keydown', (event) => {
+        if (document.querySelector('dialog[open]')) return; // native dialogs handle themselves
+        const item = uiOpenOverlay();
+        if (event.key === 'Escape') {
+            if (item) { event.preventDefault(); uiCloseOverlay(item); return; }
+            uiClosePopups();
+            return;
+        }
+        if (event.key === 'Tab' && item) {
+            const list = uiFocusables(document.getElementById(item.id));
+            if (!list.length) return;
+            const first = list[0];
+            const last = list[list.length - 1];
+            const inside = list.includes(document.activeElement);
+            if (event.shiftKey && (!inside || document.activeElement === first)) { event.preventDefault(); last.focus(); }
+            else if (!event.shiftKey && (!inside || document.activeElement === last)) { event.preventDefault(); first.focus(); }
+        }
+    });
+    // small pop-up panels (<details class="ui-pop">) close when clicking elsewhere
+    document.addEventListener('click', (event) => {
+        document.querySelectorAll('details.ui-pop[open], details.mb-auto[open]').forEach((el) => { if (!el.contains(event.target)) el.open = false; });
+    });
+}
+
+function uiClosePopups() {
+    document.querySelectorAll('details.ui-pop[open], details.mb-auto[open]').forEach((el) => { el.open = false; el.querySelector('summary')?.focus(); });
+    document.getElementById('avatarMenu')?.classList.remove('active');
+    if (typeof closeNotifications === 'function') closeNotifications();
+    const app = document.getElementById('main-app');
+    if (app && !app.classList.contains('sidebar-pinned')) closeSidebar();
+}
+
+// ---- page addresses ---------------------------------------------------------
+// Every page has its own #address, so Back / Forward, bookmarks and shared links work.
+const UI_PAGE_NAMES = {
+    home: '', schedule: '場地', 'court-status': '場地', strategy: '投籤策略', videos: '動作分析', 'training-menu': '訓練菜單',
+    matches: '比賽', lineup: '排隊形', posts: '貼文', 'team-data': '資料', 'team-videos': '影片', 'team-docs': '文件與連結',
+    settings: '設定', approval: '帳號', team: '隊員', profile: '個人資料', game: '排球派對',
+};
+let uiPendingPage = ''; // asked for before logging in
+
+function uiPageFromHash() {
+    const id = decodeURIComponent(location.hash.slice(1));
+    return Object.prototype.hasOwnProperty.call(UI_PAGE_NAMES, id) ? id : '';
+}
+
+function uiScroller() {
+    return document.querySelector('.content-wrapper');
+}
+
+function uiRecordPage(pageId, { replace = false } = {}) {
+    const url = pageId === 'home' ? location.pathname + location.search : `#${pageId}`;
+    const current = history.state?.page;
+    if (current && current !== pageId && !replace) history.replaceState({ ...history.state, y: uiScroller()?.scrollTop || 0 }, '');
+    if (replace || !current || current === pageId) history.replaceState({ page: pageId, y: 0 }, '', url);
+    else history.pushState({ page: pageId, y: 0 }, '', url);
+}
+
+function uiPageShown(pageId) {
+    const team = APP_CONFIG.team?.name || '';
+    const name = UI_PAGE_NAMES[pageId] || '';
+    document.title = name ? `${name} · ${team}` : team;
+    document.querySelectorAll('.tabbar [data-page]').forEach((el) => {
+        const on = el.dataset.page.split(' ').includes(pageId);
+        el.classList.toggle('is-active', on);
+        if (on) el.setAttribute('aria-current', 'page'); else el.removeAttribute('aria-current');
+    });
+    document.body.dataset.page = resolveSection(pageId);
+}
+
+function uiInitRouter() {
+    if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+    window.addEventListener('popstate', (event) => {
+        const page = event.state?.page || uiPageFromHash() || 'home';
+        const y = event.state?.y || 0;
+        showSection(page, { fromHistory: true });
+        // the page may still be filling in: put the scroll back as soon as there is room for it
+        [0, 120, 400].forEach((ms) => setTimeout(() => { const box = uiScroller(); if (box && y && Math.abs(box.scrollTop - y) > 4) box.scrollTop = y; }, ms));
+    });
+}
+
+// ---- keyboard access for the sidebar ---------------------------------------
+function uiInitMenuKeys() {
+    document.querySelectorAll('.menu-list > li[data-section]').forEach((li) => {
+        li.tabIndex = 0;
+        li.setAttribute('role', 'link');
+        li.addEventListener('keydown', (event) => {
+            if (event.target !== li || (event.key !== 'Enter' && event.key !== ' ')) return;
+            event.preventDefault();
+            li.click();
+        });
+    });
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+    uiInitOverlays();
+    uiInitRouter();
+    uiInitMenuKeys();
+});
+
+// Phone tab bar: tapping the page you are on goes back to its top.
+function uiTab(page) {
+    if (document.body.dataset.page === resolveSection(page)) uiScroller()?.scrollTo({ top: 0, behavior: 'smooth' });
+    else showSection(page);
+}

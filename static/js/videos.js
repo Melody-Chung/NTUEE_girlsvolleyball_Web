@@ -315,7 +315,7 @@ async function loadFrameAnalysisYouTube() {
     const url = urlInput ? urlInput.value.trim() : '';
     const videoId = getYouTubeVideoId(url);
     if (!videoId) {
-        alert('請輸入有效的 YouTube 連結。');
+        showToast('請輸入有效的 YouTube 連結。', 'error');
         return;
     }
 
@@ -536,7 +536,7 @@ async function loadVideoImprovementGoals() {
 async function saveVideoImprovementGoals() {
     const username = getCurrentUsername();
     if (!username) {
-        alert('請先登入。');
+        showToast('請先登入。', 'error');
         return;
     }
 
@@ -793,7 +793,7 @@ async function createTeamResourceSection() {
     const title = input ? input.value.trim() : '';
     const visibility = visibilityInput ? visibilityInput.value : 'captain';
     if (!title) {
-        alert('請輸入分類名稱。');
+        showToast('請輸入分類名稱。', 'error');
         return;
     }
 
@@ -803,7 +803,7 @@ async function createTeamResourceSection() {
         body: JSON.stringify({ title, visibility }),
     });
     if (!response.ok) {
-        alert('建立分類失敗。');
+        showToast('建立分類失敗。', 'error');
         return;
     }
 
@@ -820,8 +820,8 @@ async function addTeamResourceItem() {
     const title = titleInput ? titleInput.value.trim() : '';
     const sectionId = sectionSelect ? sectionSelect.value : '';
 
-    if (!sectionId) return alert('請先選擇資料分類。');
-    if (!url) return alert('請先貼上 Google Docs、Google Sheets、Google Forms 或 Notion 連結。');
+    if (!sectionId) return showToast('請先選擇資料分類。', 'error');
+    if (!url) return showToast('請先貼上 Google Docs、Google Sheets、Google Forms 或 Notion 連結。', 'error');
 
     const response = await fetch('/api/team_resources/items', {
         method: 'POST',
@@ -831,7 +831,7 @@ async function addTeamResourceItem() {
 
     if (!response.ok) {
         const data = await response.json().catch(() => ({}));
-        alert(data.error || '新增資料失敗。');
+        showToast(data.error || '新增資料失敗。', 'error');
         return;
     }
 
@@ -841,10 +841,10 @@ async function addTeamResourceItem() {
 }
 
 async function deleteTeamResourceItem(itemId, sectionId) {
-    if (!confirm('確定要刪除這份球隊資料嗎？')) return;
+    if (!(await uiConfirm('刪除這個連結？原本的文件不會被刪掉。'))) return;
     const response = await fetch(`/api/team_resources/items/${itemId}`, { method: 'DELETE' });
     if (!response.ok) {
-        alert('刪除資料失敗。');
+        showToast('刪除資料失敗。', 'error');
         return;
     }
     await loadTeamResources();
@@ -854,10 +854,10 @@ async function deleteTeamResourceItem(itemId, sectionId) {
 }
 
 async function deleteTeamResourceSection(sectionId) {
-    if (!confirm('確定要刪除這個資料分類嗎？裡面的 Google 文件與 notes 也會一起刪除。')) return;
+    if (!(await uiConfirm('刪除這個分類？裡面的連結和筆記也會一起刪除，原本的文件不受影響。'))) return;
     const response = await fetch(`/api/team_resources/sections/${sectionId}`, { method: 'DELETE' });
     if (!response.ok) {
-        alert('刪除資料分類失敗。');
+        showToast('刪除資料分類失敗。', 'error');
         return;
     }
     if (activeTeamResourceNotesSectionId === sectionId) closeVideoNotesModal();
@@ -866,7 +866,7 @@ async function deleteTeamResourceSection(sectionId) {
 
 async function renameSection(scope, sectionId, currentTitle) {
     if (!isCaptainRole()) return;
-    const nextTitle = window.prompt('請輸入新的 session 名稱', currentTitle || '');
+    const nextTitle = await uiPrompt('重新命名', { value: currentTitle || '', label: '分類名稱' });
     if (nextTitle === null) return;
     const title = nextTitle.trim();
     if (!title || title === String(currentTitle || '').trim()) return;
@@ -882,7 +882,7 @@ async function renameSection(scope, sectionId, currentTitle) {
     });
     if (!response.ok) {
         const data = await response.json().catch(() => ({}));
-        alert(data.error || '更改 session 名稱失敗。');
+        showToast(data.error || '改名失敗。', 'error');
         return;
     }
 
@@ -1080,7 +1080,7 @@ async function createVideoSection() {
     const input = document.getElementById('video-section-title');
     const title = input ? input.value.trim() : '';
     if (!title) {
-        alert('請輸入分類名稱。');
+        showToast('請輸入分類名稱。', 'error');
         return;
     }
 
@@ -1090,7 +1090,7 @@ async function createVideoSection() {
         body: JSON.stringify({ title }),
     });
     if (!response.ok) {
-        alert('建立分類失敗。');
+        showToast('建立分類失敗。', 'error');
         return;
     }
 
@@ -1106,8 +1106,8 @@ async function addVideo() {
     const title = titleInput ? titleInput.value.trim() : '';
     const sectionId = sectionSelect ? sectionSelect.value : '';
 
-    if (!sectionId) return alert('請先選擇一個分類。');
-    if (!url) return alert('請輸入 YouTube 影片或播放清單連結。');
+    if (!sectionId) return showToast('請先選擇一個分類。', 'error');
+    if (!url) return showToast('請輸入 YouTube 影片或播放清單連結。', 'error');
 
     const response = await fetch('/add_video', {
         method: 'POST',
@@ -1117,7 +1117,7 @@ async function addVideo() {
 
     if (!response.ok) {
         const data = await response.json().catch(() => ({}));
-        alert(data.error || '影片資料儲存失敗。');
+        showToast(data.error || '影片資料儲存失敗。', 'error');
         return;
     }
 
@@ -1127,7 +1127,7 @@ async function addVideo() {
 }
 
 async function deleteVideoItem(videoId, sectionId) {
-    if (!confirm('確定要從這個分類刪除這個影片項目嗎？')) return;
+    if (!(await uiConfirm('刪除這部影片？只是從網站移除，YouTube 上的影片還在。'))) return;
     try {
         const response = await fetch('/delete_video', {
             method: 'POST',
@@ -1135,7 +1135,7 @@ async function deleteVideoItem(videoId, sectionId) {
             body: JSON.stringify({ id: videoId }),
         });
         if (!response.ok) {
-            alert('從資料庫刪除影片失敗。');
+            showToast('從資料庫刪除影片失敗。', 'error');
             return;
         }
         await loadVideoSections();
@@ -1148,10 +1148,10 @@ async function deleteVideoItem(videoId, sectionId) {
 }
 
 async function deleteVideoSection(sectionId) {
-    if (!confirm('確定要刪除整個比賽分類嗎？包含底下的影片與筆記。')) return;
+    if (!(await uiConfirm('刪除這個分類？底下的影片連結和筆記也會一起刪除。'))) return;
     const response = await fetch(`/api/video_sections/${sectionId}`, { method: 'DELETE' });
     if (!response.ok) {
-        alert('刪除分類失敗。');
+        showToast('刪除分類失敗。', 'error');
         return;
     }
     if (activeVideoNotesSectionId === sectionId) closeVideoNotesModal();
@@ -1279,7 +1279,7 @@ async function saveVideoNotes() {
         body: JSON.stringify({ notes }),
     });
     if (!response.ok) {
-        alert('儲存筆記失敗。');
+        showToast('儲存筆記失敗。', 'error');
         return;
     }
 

@@ -248,7 +248,7 @@ async function openMatch(id) {
             match.status = draft.status || match.status;
             matchState.unsynced = true;
         } else if (draft) {
-            const keepLocal = confirm('這場比賽在這台裝置有尚未同步的紀錄，但伺服器上也有其他人的更新。\n\n按「確定」用這台裝置的紀錄覆蓋，按「取消」改用伺服器版本。');
+            const keepLocal = (await uiConfirm('要用哪一份紀錄？這台裝置有還沒同步的紀錄，但另一台裝置也更新了這場比賽。沒選的那一份會被換掉。', { ok: '用這台的', cancel: '用另一台的' }));
             if (keepLocal) {
                 match.content = draft.content;
                 matchState.unsynced = true;
@@ -270,7 +270,7 @@ async function openMatch(id) {
 
 async function deleteCurrentMatch() {
     const match = matchState.current;
-    if (!match || !confirm(`確定刪除 vs ${match.opponent} 這場比賽的所有紀錄？`)) return;
+    if (!match || !(await uiConfirm(`刪除 vs ${match.opponent} 這場比賽？所有得分紀錄都會不見。`))) return;
     try {
         await apiJson(`/api/matches/${match.id}`, { method: 'DELETE' });
         localStorage.removeItem(`${MATCH_DRAFT_PREFIX}${match.id}`);
@@ -536,9 +536,9 @@ function finishMatch() {
     renderMatchLive();
 }
 
-function editMatchRoster() {
+async function editMatchRoster() {
     const content = matchState.current.content;
-    const text = prompt('修改名單（一行一位：背號 名字 位置）。\n已有紀錄的球員請保留同樣的背號與名字。', rosterToText(content.roster));
+    const text = await uiPrompt('修改名單', { body: '一行一位：背號 名字 位置。已經有紀錄的球員，背號和名字請不要改。', multiline: true, rows: 12, value: rosterToText(content.roster) });
     if (text === null) return;
     const roster = parseRosterText(text, content.roster);
     const kept = new Set(roster.map((p) => p.id));
@@ -622,7 +622,7 @@ async function flushMatchSync() {
         if (indicator) { indicator.textContent = '已同步'; indicator.classList.remove('is-pending'); }
     } catch (error) {
         if (error.status === 409) {
-            const overwrite = confirm('另一台裝置也更新了這場比賽。\n\n按「確定」用這台的紀錄覆蓋，按「取消」載入另一台的紀錄（這台的新紀錄會遺失）。');
+            const overwrite = (await uiConfirm('要用哪一份紀錄？另一台裝置也更新了這場比賽。沒選的那一份會被換掉。', { ok: '用這台的', cancel: '用另一台的' }));
             if (overwrite) {
                 matchState.forceNext = true;
                 matchState.syncing = false;

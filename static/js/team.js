@@ -392,7 +392,7 @@ async function uploadAvatar(input) {
 }
 
 async function removeAvatar() {
-    if (!confirm('要移除頭貼嗎？')) return;
+    if (!(await uiConfirm('移除頭貼？'))) return;
     try {
         const me = await apiJson('/api/profile/avatar', { method: 'DELETE' });
         teamProfileChanged(me);

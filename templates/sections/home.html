@@ -1,51 +1,30 @@
 <div id="home" class="content-section">
-
-    <div class="showcase-slider-container" id="showcase-slider-container" style="display: none;">
-        </div>
-    <div class="announcement-card card">
-        <div class="announcement-card__header">
-            <div class="announcement-card__copy">
-                <h3>公告</h3>
-                <p>練習提醒、比賽資訊與重要通知。</p>
-            </div>
-            <button class="primary-btn-sm captain-only auth-only announcement-card__edit" onclick="openEditAnnouncement()">編輯</button>
-        </div>
-        <div id="announcement-content" class="announcement-card__body">
-            <p class="announcement-empty">公告載入中...</p>
-        </div>
+    <div class="home-grid">
+        <aside class="home-side">
+            <div class="showcase-slider-container" id="showcase-slider-container" style="display: none;"></div>
+            <section class="card home-news" aria-label="公告">
+                <div class="home-news__head">
+                    <h3><i class="fas fa-bullhorn" aria-hidden="true"></i> 公告</h3>
+                    <button type="button" class="icon-btn icon-btn--plain captain-only auth-only" onclick="openEditAnnouncement()" title="編輯公告" aria-label="編輯公告"><i class="fas fa-pen"></i></button>
+                </div>
+                <div id="announcement-content"><p class="muted">載入中…</p></div>
+            </section>
+            <section id="practice-calendar" class="card practice-cal" aria-label="練球日曆"></section>
+        </aside>
+        <section id="member-home" class="member-home auth-only" aria-label="我的練球">
+            <div id="mh-greeting" class="mh-greeting"></div>
+            <article id="mh-compose" class="card mh-compose"></article>
+            <div id="mh-feed" class="fb-feed"><div class="skeleton skeleton--card"></div><div class="skeleton skeleton--card"></div></div>
+        </section>
     </div>
 
-    <section id="member-home" class="member-home auth-only" aria-label="我的練球">
-        <div id="mh-greeting" class="mh-greeting"></div>
-        <div class="mh-grid">
-            <div class="mh-main" aria-label="練球與貼文">
-                <article id="mh-compose" class="card mh-card mh-compose"></article>
-                <div id="mh-feed" class="fb-feed"><p class="panel-placeholder">載入中…</p></div>
-            </div>
+    <section class="album" aria-label="隊伍相簿">
+        <div class="album__head">
+            <h3 class="album__title">相簿 <small id="album-count"></small></h3>
+            <label class="court-btn auth-only" id="photo-upload-btn"><i class="fas fa-plus"></i><span>新增照片</span>
+                <input type="file" id="photo-upload" accept="image/jpeg,image/png,image/webp,image/gif" multiple hidden onchange="uploadPhotos(this)"></label>
         </div>
+        <p class="album__hint captain-only auth-only">拖曳照片可以調整順序；按 <i class="far fa-star"></i> 放到首頁輪播。</p>
+        <div class="photo-gallery"></div>
     </section>
-
-    <section id="practice-calendar" class="card practice-cal" aria-label="練球日曆"></section>
-
-    <div class="section-header-row">
-        <h3 class="section-title" style="margin-bottom: 0;">隊伍相簿</h3>
-        <div class="upload-area auth-only">
-            <span class="upload-hint">支援 JPG、PNG</span>
-
-            <input type="file" id="photo-upload" accept="image/*" multiple style="display: none;" onchange="updateFileCount(this)">
-
-            <label for="photo-upload" class="secondary-btn-sm">
-                <i class="fas fa-folder-open"></i> 選擇檔案
-            </label>
-
-            <span id="file-chosen-text" class="file-status">尚未選擇檔案</span>
-
-            <button class="primary-btn-sm" onclick="uploadPhotos()">
-                <i class="fas fa-cloud-upload-alt"></i> 上傳
-            </button>
-        </div>
-    </div>
-
-    <div class="photo-gallery">
-    </div>
 </div>
