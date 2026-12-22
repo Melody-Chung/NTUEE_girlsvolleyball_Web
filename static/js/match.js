@@ -138,7 +138,8 @@ async function loadMatchList() {
         return;
     }
     if (matchState.current) return; // a match was opened while the list was loading
-    const list = matchState.list;
+    const live = matchState.list.filter((match) => match.status === 'live');
+    const list = [...live, ...matchState.list.filter((match) => match.status !== 'live')]; // the one being played comes first
     const ended = list.filter((match) => match.status !== 'live');
     const wins = ended.filter((match) => match.sets_won > match.sets_lost).length;
     const losses = ended.filter((match) => match.sets_won < match.sets_lost).length;

@@ -2706,3 +2706,37 @@ body:not(.role-guest) #posts-compose:empty { display: block; min-height: 66px; b
 
 @keyframes new-item { 0%, 60% { outline: 3px solid var(--interactive-color); outline-offset: 1px; } 100% { outline: 3px solid transparent; outline-offset: 1px; } }
 .clip.is-new .clip__shot, .doc.is-new, .mb-lib-item.is-new { animation: new-item 2.4s ease-out; }
+/* scoring a match on a phone: everything for one rally on one screen */
+.action-group { background: none; }
+@media (max-width: 760px), (max-height: 520px) {
+    #matches:has(.match-live) .section-heading, .content-wrapper:has(#matches:not([style*="none"]) .match-live) .app-footer { display: none; }
+    .match-live__top { margin-bottom: 8px; }
+    .scoreboard { padding: 8px; border-radius: 18px; }
+    .scoreboard__points { font-size: 2.7rem; }
+    .scoreboard__mid { gap: 2px; font-size: 0.84rem; }
+    .scoreboard__mid strong { font-size: 1.1rem; }
+    .match-bar { margin: 10px 0; gap: 8px; }
+    .action-btn--big { min-height: 50px; }
+    .team-actions { gap: 8px; margin-bottom: 10px; }
+    .player-grid { grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: 6px; margin-bottom: 0; }
+    .player-btn { min-height: 52px; padding: 4px 2px; }
+    .player-btn__number { font-size: 1.12rem; }
+    .match-hint--step { margin: 10px 0 8px; font-size: 0.92rem; }
+    .action-pad { gap: 6px; }
+    .action-group .action-btn { min-height: 42px; }
+}
+@media (max-height: 520px) and (min-width: 640px) {
+    .match-live:has(.action-pad) { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); grid-template-rows: repeat(5, auto) 1fr; column-gap: 20px; align-items: start; }
+    .match-live:has(.action-pad) #match-view { display: contents; }
+    .match-live:has(.action-pad) > .match-live__top, .match-live:has(.action-pad) > .match-banner { grid-column: 1 / -1; }
+    .match-live .scoreboard, .match-live .match-bar, .match-live .team-actions, .match-live .player-grid { grid-column: 1; }
+    .match-live .match-hint--step { grid-column: 2; grid-row: 2; margin: 0 0 8px; }
+    .match-live .action-pad { grid-column: 2; grid-row: 2 / 7; margin-top: 30px; grid-template-columns: 1fr; gap: 5px; }
+    .match-live .action-pad .action-btn { min-height: 38px; }
+}
+@media (max-width: 760px), (max-height: 520px) { .player-btn ~ .player-btn--edit { display: none; } } /* 編輯名單 is in the ⋯ menu too */
+@media (max-height: 520px) and (min-width: 640px) {
+    .top-bar { height: 46px; min-height: 46px; }
+    .sidebar-toggle-wrapper { height: 46px; }
+    .content-wrapper:has(#matches:not([style*="none"]) .match-live) { padding-top: 8px; }
+}
