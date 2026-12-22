@@ -159,6 +159,18 @@ function vbOnSectionChange(sectionId) {
     if (vb.s && vb.role !== 'guest' && !vb.paused && vb.s.phase !== 'over' && !vb.room) vbPause(true);
 }
 
+// Phones and tablets play with the on-screen buttons, so the help names those instead of keys.
+function vbIsTouch() {
+    return matchMedia('(pointer: coarse)').matches;
+}
+
+function vbTouchWords(html) {
+    const words = { S: '下手', W: '上手', Space: '跳', Shift: '扣' };
+    return html
+        .replace('<kbd class="wide">Shift</kbd>+<kbd class="wide">Space</kbd>', '按 <kbd class="wide">大招</kbd>')
+        .replace(/<kbd[^>]*>(\w+)<\/kbd>/g, (all, key) => `<kbd class="wide">${words[key] || key}</kbd>`);
+}
+
 function vbRenderLobby() {
     const box = document.getElementById('game-root');
     if (!box) return;
@@ -169,10 +181,6 @@ function vbRenderLobby() {
     const dis = guest ? 'disabled' : '';
     const pills = (name, value, options) => `<div class="vbx-pills" role="radiogroup">${options.map(([v, label]) => `
         <button type="button" role="radio" aria-checked="${String(value) === String(v)}" class="vbx-pill${String(value) === String(v) ? ' is-on' : ''}" ${dis} onclick="vbSet('${name}', '${v}')">${label}</button>`).join('')}</div>`;
-    const online = vbOnlineFriends();
-    const invited = new Set(vb.net.invited);
-    const declined = new Set(vb.net.declined);
-    const members = new Set(guest ? (lobby.members || []) : vb.net.members);
     const found = new Set(vbFoundSecrets());
     const mode = lobby.mode === 'coop' ? 'coop' : 'versus';
     const solo = !guest && humans.length === 1;
@@ -182,6 +190,7 @@ function vbRenderLobby() {
             <span class="vbx-mode__title">${title}</span>
             <span class="vbx-mode__text">${text}</span>
         </button>`;
+    const touch = vbIsTouch();
     const moves = [
         ['下手接球', '球來之前按 <kbd>S</kbd>（可以按住）', '蹲低用手臂墊球，接扣殺最穩。按得剛好是「完美接球」；打到手臂前面球往前，後面就往後。'],
         ['上手接球', '球來之前按 <kbd>W</kbd>（可以按住）', '在頭上方用手指托球，傳得最準，舉球一定要用上手；但上手接扣殺很容易被打掉。'],
@@ -194,7 +203,7 @@ function vbRenderLobby() {
         ['快攻', '舉球之前先在網前起跳', '舉球的人會直接把球送到你手上，很難防。'],
         ['跳發', '發球時先 <kbd class="wide">Space</kbd> 再 <kbd class="wide">Shift</kbd>', '比一般發球快很多。'],
         ['大招', '能量滿了在空中 <kbd class="wide">Shift</kbd>+<kbd class="wide">Space</kbd>', '流星扣！隊友在旁邊一起跳就是「合體大招」。'],
-    ];
+    ].map(([name, how, why]) => [name, touch ? vbTouchWords(how) : how, why]);
     box.innerHTML = `
         <div class="vbx">
             <section class="vbx-hero">
@@ -223,10 +232,9 @@ function vbRenderLobby() {
                         <div class="vbx-row"><span><i class="vbx-dot" style="background:${VB_TEAMS[1].color}"></i>${VB_TEAMS[1].name}</span>${pills('size1', lobby.size?.[1], [[1, '1 人'], [2, '2 人'], [3, '3 人']])}</div>
                         <div class="vbx-row"><span>打到幾分</span>${pills('target', lobby.target, [[7, '7'], [11, '11'], [15, '15']])}</div>`}
                     <div class="vbx-row"><span>電腦強度</span>${pills('level', lobby.level, Object.entries(VB_LEVELS).map(([k, v]) => [k, v.label]))}</div>
-                    <div class="vbx-keys">
+                    <div class="vbx-keys">${touch ? '<div class="vbx-keys__touch">開始後會佔滿整個螢幕，按鈕在球場旁邊。手機轉橫的，球場會更大。</div>' : `
                         <div><b>1P</b><kbd>A</kbd><kbd>D</kbd> 移動 <kbd>W</kbd> 上手 <kbd>S</kbd> 下手 <kbd class="wide">Space</kbd> 跳 <kbd class="wide">左 Shift</kbd> 扣</div>
-                        <div><b>2P</b><kbd>←</kbd><kbd>→</kbd> 移動 <kbd>↑</kbd> 上手 <kbd>↓</kbd> 下手 <kbd class="wide">Enter</kbd> 跳 <kbd class="wide">右 Shift</kbd> 扣</div>
-                        <div class="vbx-keys__touch">手機：畫面下方有 上手・下手・扣・跳・大招 按鈕。</div>
+                        <div><b>2P</b><kbd>←</kbd><kbd>→</kbd> 移動 <kbd>↑</kbd> 上手 <kbd>↓</kbd> 下手 <kbd class="wide">Enter</kbd> 跳 <kbd class="wide">右 Shift</kbd> 扣</div>`}
                     </div>
                 </section>
                 <section class="vbx-panel">
@@ -242,14 +250,8 @@ function vbRenderLobby() {
                             </li>`).join('')}
                     </ul>
                     ${guest ? '' : `
-                        ${vb.lobby.local2 ? '' : '<button type="button" class="vbx-ghost" onclick="vbSet(\'local2\', \'1\')"><i class="fas fa-keyboard"></i> 加一個同鍵盤的 2P</button>'}
-                        <div class="vbx-sub">邀請線上的隊友 <small>${online.length ? `${online.length} 人在線上` : '目前沒有人在線上'}</small></div>
-                        ${online.length ? `<ul class="vbx-online">${online.map((m) => `
-                            <li>${userAvatar(m.username)}<span class="vbx-online__name">${escapeHtml(vbName(m.username))}</span>
-                                ${members.has(m.username) ? '<em class="is-ok">已加入</em>'
-                                    : invited.has(m.username) ? '<em>邀請中…</em>'
-                                    : `<button type="button" class="vbx-mini" onclick="vbInvite('${escapeHtml(m.username)}', this)">${declined.has(m.username) ? '再邀一次' : '邀請'}</button>`}
-                            </li>`).join('')}</ul>` : '<p class="vbx-note">隊友上線時會出現在這裡。</p>'}`}
+                        ${vb.lobby.local2 || touch ? '' : '<button type="button" class="vbx-ghost" onclick="vbSet(\'local2\', \'1\')"><i class="fas fa-keyboard"></i> 加一個同鍵盤的 2P</button>'}
+                        <div id="vbx-friends">${vbFriendsHtml()}</div>`}
                     ${vb.role ? `<button type="button" class="vbx-ghost vbx-ghost--danger" onclick="vbLeaveRoom()">${guest ? '離開房間' : '關閉房間'}</button>` : ''}
                     ${vb.role === 'host' ? '<p class="vbx-note">玩的時候這個分頁要開著：遊戲在你的瀏覽器上跑。</p>' : ''}
                 </section>
@@ -382,6 +384,37 @@ async function vbSubmitScore(s) {
         vb.boardNote = '';
     }
 }
+
+// Who can be invited. Redrawn on its own when somebody comes online, so the lobby doesn't jump.
+function vbFriendsHtml() {
+    const online = vbOnlineFriends();
+    const invited = new Set(vb.net.invited);
+    const declined = new Set(vb.net.declined);
+    const members = new Set(vb.net.members);
+    return `
+                        <div class="vbx-sub">邀請線上的隊友 <small>${online.length ? `${online.length} 人在線上` : '目前沒有人在線上'}</small></div>
+                        ${online.length ? `<ul class="vbx-online">${online.map((m) => `
+                            <li>${userAvatar(m.username)}<span class="vbx-online__name">${escapeHtml(vbName(m.username))}</span>
+                                ${members.has(m.username) ? '<em class="is-ok">已加入</em>'
+                                    : invited.has(m.username) ? '<em>邀請中…</em>'
+                                    : `<button type="button" class="vbx-mini" onclick="vbInvite('${escapeHtml(m.username)}', this)">${declined.has(m.username) ? '再邀一次' : '邀請'}</button>`}
+                            </li>`).join('')}</ul>` : '<p class="vbx-note">隊友上線時會出現在這裡。</p>'}`;
+}
+
+function vbPaintFriends() {
+    const box = document.getElementById('vbx-friends');
+    if (!box || !box.offsetParent) return;
+    const html = vbFriendsHtml();
+    if (box.dataset.shown === html) return;
+    box.dataset.shown = html;
+    box.innerHTML = html;
+}
+
+// In the lobby, look for teammates more often than the site's usual once a minute.
+setInterval(() => {
+    if (document.hidden || !document.getElementById('vbx-friends')?.offsetParent) return;
+    sendPresence();
+}, 10000);
 
 function vbOnlineFriends() {
     if (typeof teamState === 'undefined') return [];
@@ -1590,7 +1623,7 @@ function vbRenderStageButtons() {
         ${host ? `<button type="button" class="court-btn court-btn--sm" onclick="${over ? 'vbStart()' : 'vbPause()'}"><i class="fas fa-${over ? 'redo' : (vb.paused ? 'play' : 'pause')}"></i> ${over ? '再來一場' : (vb.paused ? '繼續' : '暫停')}</button>` : ''}
         ${host ? '<button type="button" class="court-btn court-btn--sm court-btn--ghost" onclick="vbBackToLobby()"><i class="fas fa-th-large"></i> 回大廳</button>' : '<button type="button" class="court-btn court-btn--sm court-btn--ghost" onclick="vbLeaveRoom()"><i class="fas fa-sign-out-alt"></i> 離開</button>'}
         <button type="button" class="court-btn court-btn--sm court-btn--ghost" onclick="vbToggleSound()" aria-label="音效"><i class="fas fa-volume-${vb.sound ? 'up' : 'mute'}"></i></button>
-        <button type="button" class="court-btn court-btn--sm court-btn--ghost" onclick="vbFullscreen()" aria-label="全螢幕"><i class="fas fa-expand"></i></button>`;
+        <button type="button" class="court-btn court-btn--sm court-btn--ghost" onclick="vbFullscreen()" aria-label="全螢幕" ${document.fullscreenEnabled ? '' : 'hidden'}><i class="fas fa-expand"></i></button>`;
 }
 
 function vbPause(force) {
@@ -1618,7 +1651,7 @@ function vbFullscreen() {
     const el = document.getElementById('game-stage-wrap');
     if (!el) return;
     if (document.fullscreenElement) document.exitFullscreen();
-    else el.requestFullscreen?.().catch(() => {});
+    else el.requestFullscreen?.().then(() => (vbIsTouch() ? screen.orientation?.lock?.('landscape') : null)).catch(() => {});
 }
 
 function vbResize() {
@@ -1908,10 +1941,16 @@ function vbGuestView(dt) {
     return { ...snap, t: snap.t + age, ball, players };
 }
 
-async function vbJoinRoom(roomId) {
+async function vbJoinRoom(roomId, host = '') {
     try {
         if (vb.role === 'host') await vbLeaveRoom(true);
-        const room = await apiJson(`/api/game/rooms/${roomId}/join`, { method: 'POST' });
+        const room = await apiJson(`/api/game/rooms/${roomId}/join`, { method: 'POST' }).catch(async (error) => {
+            // The host may have reopened the game since this invitation: join the room that's open now.
+            if (error.status !== 404) throw error;
+            const newer = (await apiJson('/api/game/invites')).find((i) => i.host === host);
+            if (!newer) throw error;
+            return apiJson(`/api/game/rooms/${newer.room}/join`, { method: 'POST' });
+        });
         vb.role = 'guest';
         vb.room = room;
         vb.s = null;
@@ -1980,7 +2019,7 @@ function vbShowInvite(invite) {
         <div class="game-invite__text"><strong>${escapeHtml(vbName(invite.host))}</strong> 邀請你一起玩排球派對 🏐</div>
         <div class="game-invite__actions">
             <button type="button" class="court-btn court-btn--sm court-btn--ghost" onclick="vbDeclineInvite('${escapeHtml(invite.room)}')">不要</button>
-            <button type="button" class="court-btn court-btn--sm court-btn--primary" onclick="vbJoinRoom('${escapeHtml(invite.room)}')">加入</button>
+            <button type="button" class="court-btn court-btn--sm court-btn--primary" onclick="vbJoinRoom('${escapeHtml(invite.room)}', '${escapeHtml(invite.host)}')">加入</button>
         </div>`;
     box.hidden = false;
     vbSound('order');

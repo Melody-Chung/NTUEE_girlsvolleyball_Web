@@ -609,7 +609,7 @@ function vbaBall(ctx, s, t) {
     ctx.stroke();
     if (s.phase === 'serve' && !s.coop) {
         const server = s.serverId !== undefined ? (s.players || []).find((p) => p.id === s.serverId) : vbServer(s);
-        if (server && server.ctrl !== 'cpu') vbaHint(ctx, b.x, b.y - 36, server.ctrl === 'kb2' ? '右 Shift 發球・先 Enter 跳起來再按是跳發' : 'Shift 發球・先 Space 跳起來再按是跳發');
+        if (server && server.ctrl !== 'cpu') vbaHint(ctx, b.x, b.y - 36, vbIsTouch() ? '按「扣」發球・先按「跳」再按是跳發' : server.ctrl === 'kb2' ? '右 Shift 發球・先 Enter 跳起來再按是跳發' : 'Shift 發球・先 Space 跳起來再按是跳發');
     }
 }
 
@@ -1168,7 +1168,7 @@ function vbDraw(s, dt, canvas = document.getElementById('game-canvas'), opts = {
     vbaMessage(ctx, s, t);
     vbaCutIn(ctx, t);
     vbaOver(ctx, s, t);
-    if (vb.paused && vb.role !== 'guest') vbaOverlay(ctx, '暫停中', 'Esc 或按「繼續」');
+    if (vb.paused && vb.role !== 'guest') vbaOverlay(ctx, '暫停中', vbIsTouch() ? '按「繼續」' : 'Esc 或按「繼續」');
     if (vb.role === 'guest' && s.paused) vbaOverlay(ctx, '房主暫停了', '');
 }
 

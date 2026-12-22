@@ -127,6 +127,7 @@ function paintPresence() {
     const count = document.getElementById('tm-online-count');
     if (count) count.textContent = teamOnlineText();
     paintTopbarAvatar();
+    if (typeof vbPaintFriends === 'function') vbPaintFriends(); // the game lobby's invite list
 }
 
 function paintTopbarAvatar() {
