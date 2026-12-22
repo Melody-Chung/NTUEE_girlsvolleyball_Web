@@ -1,4 +1,4 @@
-// Notifications: replies to your comments and new comments on posts you follow.
+// Notifications: replies to your comments, new comments on posts you follow, and sign-ups (captains).
 // The bell (top right) polls the unread count; opening an item shows that post in a dialog.
 
 const notifState = { unread: 0, items: [], open: false, timer: 0 };
@@ -61,6 +61,8 @@ function closeNotifications() {
 
 function notificationText(item) {
     const who = `<strong>${nameTag(item.actor)}</strong>`;
+    if (item.kind === 'signup') return `<strong>${escapeHtml(item.actor)}</strong> 申請加入，等你通過`;
+    if (item.kind === 'welcome') return `歡迎加入！${who} 通過了你的申請，先填一下個人資料吧`;
     const where = `<strong>${escapeHtml(item.post_title)}</strong>`;
     return item.kind === 'reply' ? `${who} 回覆了你在 ${where} 的留言` : `${who} 在 ${where} 留言`;
 }
@@ -109,6 +111,11 @@ async function openNotification(id) {
         apiJson('/api/notifications/read', { method: 'POST', body: { ids: [id] } })
             .then((data) => { notifState.unread = data.unread || 0; renderNotificationBadge(); })
             .catch(() => {});
+    }
+    if (item.kind === 'welcome') return showSection('profile');
+    if (item.kind === 'signup') {
+        showSection('settings');
+        return switchSettingsTab('members');
     }
     await openPostDialog(item.post_id, item.comment_id);
 }

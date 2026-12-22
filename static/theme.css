@@ -2682,3 +2682,7 @@ body:not(.role-guest) #posts-compose:empty { display: block; min-height: 66px; b
 .photo-gallery > .empty-state { grid-column: 1 / -1; }
 .app-footer a.footer-contact:hover, .app-footer .footer-contact:hover { color: var(--accent-ink) !important; }
 .mb-lib-item__add button:hover { color: var(--accent-ink); }
+
+.login-card--done { text-align: center; }
+.login-card--done p { margin: 0 0 20px; color: var(--ink-2); line-height: 1.7; }
+.login-card__done-icon { display: grid; place-items: center; width: 56px; height: 56px; margin: 4px auto 14px; border-radius: 50%; background: var(--good-soft); color: var(--good); font-size: 1.4rem; }

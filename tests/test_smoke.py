@@ -610,6 +610,8 @@ class SmokeTest(unittest.TestCase):
             if user["username"].startswith("noti"):
                 c.post("/api/approve_user", json={"user_id": user["id"], "action": "approve"}, headers=csrf())
 
+        from vbt import db
+        db.delete("notifications", [("eq", "kind", "welcome")])  # only the comment notifications matter below
         as_user("noti1")
         post = c.post("/api/posts", json={"category": "other", "body": "週六要不要加練？"}, headers=csrf()).json
         self.assertTrue(post["following"])  # the author follows their own post
@@ -666,6 +668,33 @@ class SmokeTest(unittest.TestCase):
         self.assertEqual(c.get("/api/notifications").json["items"], [])
         c.post("/api/logout", headers=csrf())
         self.assertEqual(c.get("/api/notifications").status_code, 401)
+
+    def test_zz_signup_tells_captains(self):
+        cap, new = self.app.test_client(), self.app.test_client()
+        head = lambda c: {"X-CSRF-Token": c.get("/api/me").json["csrf_token"]}  # noqa: E731
+        login = lambda c, u, p: c.post("/api/login", json={"username": u, "password": p}, headers=head(c))  # noqa: E731
+        signup = lambda: new.post("/api/register", json={"username": "newbie", "password": "Member1234"}, headers=head(new))  # noqa: E731
+        answer = lambda uid, action: cap.post("/api/approve_user", json={"user_id": uid, "action": action}, headers=head(cap))  # noqa: E731
+        asked = lambda: [n for n in cap.get("/api/notifications").json["items"] if n["kind"] == "signup" and n["actor"] == "newbie"]  # noqa: E731
+        waiting = lambda: next(u["id"] for u in cap.get("/api/pending_users").json if u["username"] == "newbie")  # noqa: E731
+        if login(cap, "cap", "Captain123").status_code != 200:
+            cap.post("/api/register", json={"username": "cap", "password": "Captain123"}, headers=head(cap))
+            self.assertEqual(login(cap, "cap", "Captain123").status_code, 200)
+
+        self.assertEqual(signup().status_code, 200)
+        self.assertEqual(signup().status_code, 400)  # the name is taken while they wait
+        self.assertEqual(len(asked()), 1)
+        # turned down: gone from the list, and the same name can ask again
+        self.assertEqual(answer(waiting(), "reject").status_code, 200)
+        self.assertEqual(asked(), [])
+        self.assertEqual(signup().status_code, 200)
+        user_id = waiting()
+        self.assertEqual(answer(user_id, "approve").status_code, 200)
+        self.assertEqual(answer(user_id, "reject").status_code, 404)  # a member is never removed this way
+        self.assertEqual(asked(), [])
+        self.assertEqual(login(new, "newbie", "Member1234").status_code, 200)
+        box = new.get("/api/notifications").json
+        self.assertEqual((box["unread"], box["items"][0]["kind"], box["items"][0]["actor"]), (1, "welcome", "cap"))
 
     def test_zz_lineups(self):
         c = self.app.test_client()

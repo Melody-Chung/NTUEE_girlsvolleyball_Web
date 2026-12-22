@@ -1,4 +1,4 @@
-"""In-site notifications: replies to your comments, and new comments on posts you follow.
+"""In-site notifications: replies to your comments, new comments on posts you follow, and sign-ups.
 
 A post's author follows it unless they turned it off; anyone else can turn it on (post_follows)."""
 from __future__ import annotations
@@ -64,6 +64,23 @@ def on_comment(post: dict, comment: dict, now: str) -> None:
             _trim(row["username"])
 
 
+def on_signup(username: str, now: str) -> None:
+    """Someone asked for an account: tell every captain (post_id 0 = not about a post)."""
+    captains = db.select("users", "username", [("eq", "role", "captain"), ("eq", "status", "approved")])
+    db.insert("notifications", [{"username": c["username"], "kind": "signup", "post_id": 0, "actor": username,
+                                 "created_at": now} for c in captains])
+    for captain in captains:
+        _trim(captain["username"])
+
+
+def on_signup_answered(username: str, approved: bool, captain: str, now: str) -> None:
+    """The request is dealt with: it leaves every captain's list, and the new member gets a welcome."""
+    db.delete("notifications", [("eq", "kind", "signup"), ("eq", "actor", username)])
+    if approved:
+        db.insert("notifications", {"username": username, "kind": "welcome", "post_id": 0, "actor": captain,
+                                    "created_at": now})
+
+
 def _trim(username: str) -> None:
     rows = db.select("notifications", "id", [("eq", "username", username)], order_by="id", desc=True, limit=KEEP + 50)
     if len(rows) > KEEP:
@@ -91,6 +108,9 @@ def recent(username: str, limit: int = 30) -> list[dict]:
                                            [("in", "id", list({r["post_id"] for r in rows}))])} if rows else {}
     out = []
     for row in rows:
+        if not row["post_id"]:
+            out.append({**row, "read": bool(row["read_at"])})
+            continue
         post = posts.get(row["post_id"])
         if not post:
             continue

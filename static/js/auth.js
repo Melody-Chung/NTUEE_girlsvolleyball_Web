@@ -28,6 +28,7 @@ function toggleAuthMode(mode) {
         return;
     }
 
+    document.getElementById('register-done').style.display = 'none';
     if (mode === 'login') {
         loginForm.style.display = 'block';
         registerForm.style.display = 'none';
@@ -59,14 +60,22 @@ async function handleRegister() {
 
     try {
         const data = await apiJson('/api/register', { method: 'POST', body: { username, password } });
-        setMessage(data.message, true);
         document.getElementById('reg-password').value = '';
-        if (data.first_captain) AppSession.needsSetup = false;
+        if (!data.first_captain) { // nothing more to do until a captain says yes, so say that instead of asking to log in
+            document.getElementById('username').value = username;
+            document.getElementById('reg-done-name').textContent = username;
+            document.getElementById('register-form-container').style.display = 'none';
+            document.getElementById('register-done').style.display = 'block';
+            document.querySelector('#register-done button').focus();
+            return;
+        }
+        setMessage(data.message, true);
+        AppSession.needsSetup = false;
         setTimeout(() => {
             toggleAuthMode('login');
             document.getElementById('username').value = username;
             document.getElementById('login-password').focus();
-        }, 1500);
+        }, 1200);
     } catch (error) {
         setMessage(error.message || '註冊失敗。', false);
     }
@@ -100,7 +109,7 @@ async function handleLogin() {
         uiPendingPage = '';
         showSection(target);
         if (data.user.role === 'captain') checkLotteryReminder();
-        showToast(`歡迎回來，${data.user.username}！`, 'success');
+        showToast(`嗨，${data.user.username}！`, 'success');
     } catch (error) {
         errorMsg.innerText = error.message || '登入失敗。';
         errorMsg.style.display = 'block';

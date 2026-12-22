@@ -3221,10 +3221,6 @@ html[data-theme-mode="dark"] .frame-analysis-notes-field span {
     font-weight: 500;
 }
 
-#login-error {
-    color: #ff4757; 
-}
-
 .close-btn {
     margin-top: 10px;
     background: none;

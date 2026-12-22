@@ -21,7 +21,7 @@
 
     <div class="login-card" id="register-form-container" style="display: none;">
         <h3>建立帳號</h3>
-        <p id="reg-setup-hint" class="form-hint" hidden>這是網站的第一個帳號，會自動成為隊長（管理員）。之後可以在「系統設定」設定球隊名稱、場地與投籤帳號。</p>
+        <p id="reg-setup-hint" class="form-hint" hidden>這是網站的第一個帳號，會自動成為隊長（管理員）。之後可以在「設定」填球隊名稱、場地和投籤帳號。</p>
         <form onsubmit="event.preventDefault(); handleRegister();" autocomplete="on">
             <input type="text" id="reg-username" placeholder="你的姓名（登入帳號）" autocomplete="username" required maxlength="40">
             <div class="password-wrapper">
@@ -37,6 +37,13 @@
             <a href="#" onclick="toggleAuthMode('login'); return false;">返回登入</a>
         </div>
         <button type="button" onclick="closeLogin()" class="close-btn">取消</button>
+    </div>
+
+    <div class="login-card login-card--done" id="register-done" style="display: none;" role="status">
+        <span class="login-card__done-icon"><i class="fas fa-check" aria-hidden="true"></i></span>
+        <h3>申請送出了</h3>
+        <p>隊長會收到通知。通過後，就能用「<b id="reg-done-name"></b>」和剛剛設的密碼登入。</p>
+        <button type="button" class="primary-btn full-width" onclick="closeLogin()">好</button>
     </div>
 </div>
 

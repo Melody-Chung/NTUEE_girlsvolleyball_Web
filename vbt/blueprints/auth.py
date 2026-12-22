@@ -20,6 +20,7 @@ from ..security import (
     record_failure,
     validate_new_password,
 )
+from ..services import notify
 from ..team_config import get_config
 
 bp = Blueprint("auth", __name__)
@@ -81,8 +82,11 @@ def register():
     problem = validate_new_password(password)
     if problem:
         return jsonify({"error": problem}), 400
-    if db.select_one("users", "id", [("eq", "username", username)]):
+    taken = db.select_one("users", "id, status", [("eq", "username", username)])
+    if taken and taken["status"] != "rejected":
         return jsonify({"error": "這個名稱已經有人使用。"}), 400
+    if taken:  # turned down before: they may ask again
+        db.delete("users", [("eq", "id", taken["id"])])
     db.insert("users", {
         "username": username,
         "password": _hash(password),
@@ -92,6 +96,8 @@ def register():
         "created_at": datetime.now().isoformat(timespec="seconds"),
     })
     db.audit(username, "register", "first captain" if first_captain else "")
+    if not first_captain:
+        notify.on_signup(username, datetime.now().isoformat(timespec="seconds"))
     if first_captain:
         return jsonify({"status": "success", "first_captain": True, "message": "已建立管理員（隊長）帳號，請登入。"})
     return jsonify({"status": "success", "message": "註冊成功，等待隊長審核。"})
@@ -114,7 +120,7 @@ def login():
         db.audit(username, "login_failed", "", request.remote_addr or "")
         return jsonify({"error": GENERIC_LOGIN_ERROR}), 401
     if user["status"] == "pending":
-        return jsonify({"error": "帳號尚在等待隊長審核。"}), 403
+        return jsonify({"error": "隊長還沒通過你的申請，通過後就能登入。"}), 403
     if user["status"] != "approved":
         return jsonify({"error": "帳號申請未通過。"}), 403
 
@@ -171,8 +177,16 @@ def approve_user():
     user_id, action = data.get("user_id"), data.get("action")
     if not user_id or action not in {"approve", "reject"}:
         return jsonify({"error": "資料格式不對，重新整理再試一次。"}), 400
-    db.update("users", {"status": "approved" if action == "approve" else "rejected"}, [("eq", "id", user_id)])
-    audit(f"user_{action}", str(user_id))
+    user = db.select_one("users", "id, username", [("eq", "id", user_id), ("eq", "status", "pending")])
+    if not user:
+        return jsonify({"error": "這個申請已經處理過了。"}), 404
+    if action == "approve":
+        db.update("users", {"status": "approved"}, [("eq", "id", user["id"])])
+    else:
+        db.delete("users", [("eq", "id", user["id"])])  # they can sign up again
+    notify.on_signup_answered(user["username"], action == "approve", current_user()["username"],
+                              datetime.now().isoformat(timespec="seconds"))
+    audit(f"user_{action}", user["username"])
     return jsonify({"status": "success"})
 
 
