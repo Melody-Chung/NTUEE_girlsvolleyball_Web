@@ -532,6 +532,21 @@ def add_video_api():
     return jsonify({"status": "success", "kind": youtube_resource["kind"]})
 
 
+@bp.route("/api/videos/<int:video_id>", methods=["PUT"])
+@login_required
+def edit_video(video_id):
+    data = request.json or {}
+    youtube_resource = parse_youtube_resource(str(data.get("url") or "").strip())
+    section = db.select_one("video_sections", "id", [("eq", "id", data.get("section_id"))])
+    if not youtube_resource or not section:
+        return jsonify({"error": "請貼 YouTube 影片或播放清單的連結，並選一個分類。"}), 400
+    updated = db.update("videos", {"url": youtube_resource["url"], "title": str(data.get("title") or "").strip()[:120],
+                                   "section_id": section["id"]}, [("eq", "id", video_id)])
+    if not updated:
+        return jsonify({"error": "找不到這部影片，可能已經刪除了。"}), 404
+    return jsonify({"status": "success"})
+
+
 @bp.route("/delete_video", methods=["POST"])
 @login_required
 def delete_video():
@@ -728,6 +743,28 @@ def add_team_resource_item():
 
     save_team_resources_payload(payload)
     return jsonify({"status": "success", "item": created_item})
+
+
+@bp.route("/api/team_resources/items/<item_id>", methods=["PUT"])
+@captain_required
+def edit_team_resource_item(item_id):
+    data = request.json or {}
+    url = str(data.get("url") or "").strip()
+    if not is_allowed_team_resource_url(url):
+        return jsonify({"error": "請貼 https:// 開頭的連結。"}), 400
+    payload = get_team_resources_payload()
+    sections = payload.get("sections", [])
+    home = next((s for s in sections if any(i.get("id") == item_id for i in s.get("resources") or [])), None)
+    target = next((s for s in sections if s.get("id") == data.get("section_id")), None)
+    if not home or not target:
+        return jsonify({"error": "找不到這個連結或分類，可能已經刪除了。"}), 404
+    item = next(i for i in home["resources"] if i.get("id") == item_id)
+    item.update(url=url, title=str(data.get("title") or "").strip()[:120])
+    if target is not home:
+        home["resources"] = [i for i in home["resources"] if i.get("id") != item_id]
+        target["resources"] = [item, *(target.get("resources") or [])]
+    save_team_resources_payload(payload)
+    return jsonify({"status": "success", "item": item})
 
 
 @bp.route("/api/team_resources/items/<item_id>", methods=["DELETE"])

@@ -671,6 +671,34 @@ class SmokeTest(unittest.TestCase):
         c.post("/api/logout", headers=csrf())
         self.assertEqual(c.get("/api/notifications").status_code, 401)
 
+    def test_zz_edit_videos_and_links(self):
+        c = self.app.test_client()
+        head = lambda: {"X-CSRF-Token": c.get("/api/me").json["csrf_token"]}  # noqa: E731
+        login = lambda: c.post("/api/login", json={"username": "cap", "password": "Captain123"}, headers=head())  # noqa: E731
+        if login().status_code != 200:
+            c.post("/api/register", json={"username": "cap", "password": "Captain123"}, headers=head())
+            self.assertEqual(login().status_code, 200)
+        for title in ("甲盃", "乙盃"):
+            c.post("/api/video_sections", json={"title": title}, headers=head())
+            c.post("/api/team_resources/sections", json={"title": title, "visibility": "all"}, headers=head())
+        shelves = lambda url: {s["title"]: s for s in c.get(url).json}  # noqa: E731
+        first, second = (shelves("/api/video_sections")[t]["id"] for t in ("甲盃", "乙盃"))
+        c.post("/add_video", json={"url": "https://youtu.be/dQw4w9WgXcQ", "title": "打措", "section_id": first}, headers=head())
+        video = shelves("/api/video_sections")["甲盃"]["videos"][0]
+        edit = lambda **k: c.put(f"/api/videos/{video['id']}", json={"url": video["url"], "title": "打對", "section_id": second, **k}, headers=head()).status_code  # noqa: E731
+        self.assertEqual((edit(url="https://example.com/x"), edit(section_id=999999), edit()), (400, 400, 200))
+        self.assertEqual(shelves("/api/video_sections")["甲盃"]["videos"], [])
+        self.assertEqual(shelves("/api/video_sections")["乙盃"]["videos"][0]["title"], "打對")
+
+        first, second = (shelves("/api/team_resources")[t]["id"] for t in ("甲盃", "乙盃"))
+        item = c.post("/api/team_resources/items", json={"url": "https://a.example.com/x", "title": "舊", "section_id": first}, headers=head()).json["item"]
+        change = lambda **k: c.put(f"/api/team_resources/items/{item['id']}", json={"url": "https://a.example.com/y", "title": "新", "section_id": second, **k}, headers=head()).status_code  # noqa: E731
+        self.assertEqual((change(url="javascript:alert(1)"), change(section_id="nope"), change()), (400, 404, 200))
+        self.assertEqual(shelves("/api/team_resources")["甲盃"]["resources"], [])
+        moved = shelves("/api/team_resources")["乙盃"]["resources"][0]
+        self.assertEqual((moved["title"], moved["url"]), ("新", "https://a.example.com/y"))
+        self.assertEqual(self.app.test_client().put(f"/api/videos/{video['id']}", json={}).status_code, 400)  # no CSRF token
+
     def test_zz_signup_tells_captains(self):
         cap, new = self.app.test_client(), self.app.test_client()
         head = lambda c: {"X-CSRF-Token": c.get("/api/me").json["csrf_token"]}  # noqa: E731

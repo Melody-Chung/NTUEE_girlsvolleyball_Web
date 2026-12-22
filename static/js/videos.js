@@ -337,7 +337,7 @@ function renderVideoCard(video, section, index) {
     const captain = isCaptainRole();
     const drag = captain ? `draggable="true" ondragstart="handleVideoCardDragStart(event, ${video.id}, ${section.id})" ondragend="handleVideoCardDragEnd()" ondragover="handleVideoCardDragOver(event, ${video.id}, ${section.id})" ondrop="handleVideoCardDrop(event, ${video.id}, ${section.id})" ondragleave="handleVideoCardDragLeave(event)"` : '';
     return `
-        <li class="clip" ${drag}>
+        <li class="clip" data-item-id="${escapeHtml(video.id)}" ${drag}>
             <a class="clip__shot" href="${escapeHtml(video.url)}" target="_blank" rel="noopener noreferrer" draggable="false" aria-label="${escapeHtml(title)}（在 YouTube 開啟）">
                 <i class="fas fa-${playlist ? 'list' : 'play'}"></i>
                 ${videoId ? `<img src="https://img.youtube.com/vi/${encodeURIComponent(videoId)}/mqdefault.jpg" alt="" loading="lazy" draggable="false" onerror="this.remove()">` : ''}
@@ -346,6 +346,7 @@ function renderVideoCard(video, section, index) {
             <div class="clip__info"><strong>${escapeHtml(title)}</strong>
                 ${shelfMenu([
                     videoId && ['fas fa-film', '逐幀分析', `analyseVideo(${video.id})`],
+                    ['fas fa-pen', '編輯', `editShelfItem('video', '${video.id}')`],
                     captain && index > 0 && ['fas fa-arrow-left', '往前移', `moveVideo(${section.id}, ${video.id}, -1)`],
                     captain && index < section.videos.length - 1 && ['fas fa-arrow-right', '往後移', `moveVideo(${section.id}, ${video.id}, 1)`],
                     ['far fa-trash-alt', '刪除影片', `deleteVideoItem(${video.id})`, true],
@@ -356,12 +357,12 @@ function renderVideoCard(video, section, index) {
 function renderDocCard(item) {
     const kind = getTeamResourceKind(item.url);
     return `
-        <li class="doc">
+        <li class="doc" data-item-id="${escapeHtml(item.id)}">
             <a href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer">
                 <i class="${kind.icon} doc__icon doc__icon--${kind.key}"></i>
                 <span><strong>${escapeHtml(item.title?.trim() || kind.label)}</strong><small>${escapeHtml(kind.label)}</small></span>
             </a>
-            ${isCaptainRole() ? shelfMenu([['far fa-trash-alt', '刪除連結', `deleteTeamResourceItem('${item.id}')`, true]]) : ''}
+            ${isCaptainRole() ? shelfMenu([['fas fa-pen', '編輯', `editShelfItem('team_resource', '${item.id}')`], ['far fa-trash-alt', '刪除連結', `deleteTeamResourceItem('${item.id}')`, true]]) : ''}
         </li>`;
 }
 
@@ -477,6 +478,25 @@ async function resolveShelf(scope, form) {
     return added.id;
 }
 
+function shelfItemIds(scope) {
+    return new Set(SHELF[scope].sections().flatMap((section) => (section[SHELF[scope].items] || []).map((item) => String(item.id))));
+}
+
+// What was just added may be further down or behind 「顯示全部」: open that shelf, go there and flash it.
+function showNewShelfItem(scope, before) {
+    const { root, sections, items } = SHELF[scope];
+    let added = null;
+    const shelf = sections().find((section) => (added = (section[items] || []).find((item) => !before.has(String(item.id)))));
+    if (!shelf) return;
+    shelfOpen.add(`${scope}:${shelf.id}`);
+    renderShelves(scope);
+    setTimeout(() => {
+        const el = document.getElementById(root).querySelector(`[data-item-id="${CSS.escape(String(added.id))}"]`);
+        el?.classList.add('is-new');
+        el?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }, 120); // after the dialog has closed and given the focus back
+}
+
 function openAddVideo(sectionId = '') {
     uiSheet({
         title: '加影片',
@@ -489,8 +509,10 @@ function openAddVideo(sectionId = '') {
             const url = form.elements.url.value.trim();
             if (!parseYouTubeResource(url).kind) throw new Error('請貼 YouTube 影片或播放清單的連結。');
             const section_id = Number(await resolveShelf('video', form));
+            const before = shelfItemIds('video');
             await apiJson('/add_video', { method: 'POST', body: { url, title: form.elements.title.value.trim(), section_id } });
             await loadVideoSections();
+            showNewShelfItem('video', before);
             showToast('影片已加入', 'success');
         },
     });
@@ -509,14 +531,44 @@ function openAddDoc(sectionId = '') {
             if (url && !/^[a-z]+:/i.test(url)) url = `https://${url}`;
             if (!/^https:\/\/[^\s/]+\.[^\s/]+/i.test(url)) throw new Error('請貼 https:// 開頭的連結。');
             const section_id = await resolveShelf('team_resource', form);
+            const before = shelfItemIds('team_resource');
             await apiJson('/api/team_resources/items', { method: 'POST', body: { url, title: form.elements.title.value.trim(), section_id } });
             await loadTeamResources();
+            showNewShelfItem('team_resource', before);
             showToast('連結已加入', 'success');
         },
     });
 }
 
 // ---- change / delete ----
+function editShelfItem(scope, itemId) {
+    const { sections, items } = SHELF[scope];
+    const video = scope === 'video';
+    const section = sections().find((entry) => (entry[items] || []).some((item) => String(item.id) === String(itemId)));
+    const item = section?.[items].find((entry) => String(entry.id) === String(itemId));
+    if (!item) return;
+    uiSheet({
+        title: video ? '編輯影片' : '編輯連結',
+        html: `
+            <label class="sheet-field"><span>標題</span><input name="title" maxlength="120" value="${escapeHtml(item.title || '')}" autofocus></label>
+            <label class="sheet-field"><span>${video ? 'YouTube 影片或播放清單連結' : '連結'}</span><input name="url" type="url" inputmode="url" value="${escapeHtml(item.url)}"></label>
+            ${shelfPicker(scope, section.id)}`,
+        onSubmit: async (form) => {
+            const url = form.elements.url.value.trim();
+            const title = form.elements.title.value.trim();
+            if (video ? !parseYouTubeResource(url).kind : !/^https:\/\/[^\s/]+\.[^\s/]+/i.test(url)) throw new Error(video ? '請貼 YouTube 影片或播放清單的連結。' : '請貼 https:// 開頭的連結。');
+            const section_id = await resolveShelf(scope, form);
+            const moved = String(section_id) !== String(section.id);
+            const before = shelfItemIds(scope);
+            before.delete(String(itemId));
+            await apiJson(video ? `/api/videos/${itemId}` : `/api/team_resources/items/${itemId}`, { method: 'PUT', body: { url, title, section_id } });
+            await SHELF[scope].load();
+            if (moved) showNewShelfItem(scope, before);
+            showToast('已儲存', 'success');
+        },
+    });
+}
+
 async function deleteVideoItem(videoId) {
     if (!(await uiConfirm('刪除這部影片？只是從網站移除，YouTube 上的影片還在。'))) return;
     await shelfChange('video', () => apiJson('/delete_video', { method: 'POST', body: { id: videoId } }), '影片已移除');

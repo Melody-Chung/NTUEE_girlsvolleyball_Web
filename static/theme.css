@@ -2703,3 +2703,6 @@ body:not(.role-guest) #posts-compose:empty { display: block; min-height: 66px; b
     .link-btn { padding-top: 7px; padding-bottom: 7px; }
 }
 @media (max-width: 640px) and (pointer: coarse) { .mb-actions [data-nudge] { display: none; } } /* the handle drags */
+
+@keyframes new-item { 0%, 60% { box-shadow: 0 0 0 3px var(--interactive-color); } 100% { box-shadow: 0 0 0 3px transparent; } }
+.clip.is-new .clip__shot, .doc.is-new { animation: new-item 2.4s ease-out; }

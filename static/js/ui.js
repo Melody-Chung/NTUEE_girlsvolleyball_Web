@@ -110,6 +110,7 @@ function uiSheet({ title, lead = '', html, ok = '儲存', extra = null, onSubmit
     const start = form.querySelector('.ui-sheet__body [autofocus]')
         || (window.matchMedia('(hover: hover)').matches && uiFocusables(form.querySelector('.ui-sheet__body'))[0]) || dialog;
     start.focus({ preventScroll: true });
+    if (/^(text|url|search|tel)$/.test(start.type) && start.value) start.setSelectionRange(start.value.length, start.value.length); // type on from the end
     return dialog;
 }
 
