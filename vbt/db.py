@@ -252,6 +252,7 @@ MIGRATIONS = [
     ("users", "created_at", "TEXT"),
     ("users", "last_login_at", "TEXT"),
     ("users", "member_type", "TEXT NOT NULL DEFAULT 'active'"),
+    ("users", "temp_password", "INTEGER NOT NULL DEFAULT 0"),  # set by a captain's reset until they pick their own
     ("videos", "yt_video_id", "TEXT"),
     ("gallery", "drive_file_id", "TEXT"),
     ("gallery", "drive_thumb_id", "TEXT"),

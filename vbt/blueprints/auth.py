@@ -1,6 +1,7 @@
 """Site accounts: register / login / logout / password / approval / roles."""
 from __future__ import annotations
 
+import secrets
 from datetime import datetime
 
 from flask import Blueprint, jsonify, request
@@ -51,7 +52,7 @@ def user_payload(user):
     if not user:
         return None
     return {"id": user["id"], "username": user["username"], "role": user["role"],
-            "member_type": user.get("member_type") or "active"}
+            "member_type": user.get("member_type") or "active", "temp_password": bool(user.get("temp_password"))}
 
 
 def session_payload() -> dict:
@@ -112,7 +113,8 @@ def login():
     if is_throttled(username):
         return jsonify({"error": "嘗試次數過多，請 15 分鐘後再試。"}), 429
 
-    user = db.select_one("users", "id, username, password, role, status", [("eq", "username", username)])
+    user = db.select_one("users", "id, username, password, role, status, member_type, temp_password",
+                         [("eq", "username", username)])
     if not user or not check_password_hash(user["password"], password):
         if not user:
             check_password_hash(_DUMMY_HASH, password)
@@ -156,11 +158,34 @@ def change_password():
     problem = validate_new_password(new_password)
     if problem:
         return jsonify({"error": problem}), 400
-    db.update("users", {"password": _hash(new_password)}, [("eq", "id", user["id"])])
+    db.update("users", {"password": _hash(new_password), "temp_password": 0}, [("eq", "id", user["id"])])
     # Other devices are signed out (their session stamp no longer matches).
     login_user(user, True, get_config()["security"]["session_days"])
     audit("change_password")
     return jsonify({"message": "密碼已更新。", "csrf_token": csrf_token()})
+
+
+def _temporary_password() -> str:
+    """Easy to read out loud: no 0/o/1/l, always letters and digits."""
+    letters, digits = "abcdefghjkmnpqrstuvwxyz", "23456789"
+    return "".join(secrets.choice(letters) for _ in range(5)) + "".join(secrets.choice(digits) for _ in range(5))
+
+
+@bp.route("/api/reset_password", methods=["POST"])
+@captain_required
+def reset_password():
+    """A member forgot their password: a captain gets a temporary one to pass on (shown once, never stored)."""
+    user_id = (request.json or {}).get("user_id")
+    user = db.select_one("users", "id, username", [("eq", "id", user_id), ("eq", "status", "approved")]) if user_id else None
+    if not user:
+        return jsonify({"error": "找不到這個帳號。"}), 404
+    if user["id"] == current_user()["id"]:
+        return jsonify({"error": "自己的密碼請從右上角頭像 → 更改密碼。"}), 400
+    password = _temporary_password()
+    db.update("users", {"password": _hash(password), "temp_password": 1}, [("eq", "id", user["id"])])
+    clear_failures(user["username"])
+    audit("reset_password", user["username"])
+    return jsonify({"status": "success", "password": password})
 
 
 @bp.route("/api/pending_users", methods=["GET"])

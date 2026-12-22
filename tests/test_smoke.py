@@ -696,6 +696,19 @@ class SmokeTest(unittest.TestCase):
         box = new.get("/api/notifications").json
         self.assertEqual((box["unread"], box["items"][0]["kind"], box["items"][0]["actor"]), (1, "welcome", "cap"))
 
+        # forgot the password: only a captain can reset it, never their own; the old one and old sessions stop working
+        reset = lambda c, uid: c.post("/api/reset_password", json={"user_id": uid}, headers=head(c))  # noqa: E731
+        own = cap.get("/api/me").json["user"]["id"]
+        self.assertEqual(reset(new, own).status_code, 403)
+        self.assertEqual(reset(cap, own).status_code, 400)
+        temporary = reset(cap, user_id).json["password"]
+        self.assertIsNone(new.get("/api/me").json["user"])
+        self.assertEqual(login(new, "newbie", "Member1234").status_code, 401)
+        self.assertTrue(login(new, "newbie", temporary).json["user"]["temp_password"])
+        self.assertEqual(new.post("/api/change_password", json={"old_password": temporary, "new_password": "Fresh12345"},
+                                  headers=head(new)).status_code, 200)
+        self.assertFalse(new.get("/api/me").json["user"]["temp_password"])
+
     def test_zz_lineups(self):
         c = self.app.test_client()
         csrf = lambda: {"X-CSRF-Token": c.get("/api/me").json["csrf_token"]}  # noqa: E731

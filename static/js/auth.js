@@ -109,7 +109,8 @@ async function handleLogin() {
         uiPendingPage = '';
         showSection(target);
         if (data.user.role === 'captain') checkLotteryReminder();
-        showToast(`嗨，${data.user.username}！`, 'success');
+        if (data.user.temp_password) openChangePassword(password);
+        else showToast(`嗨，${data.user.username}！`, 'success');
     } catch (error) {
         errorMsg.innerText = error.message || '登入失敗。';
         errorMsg.style.display = 'block';
@@ -268,7 +269,8 @@ function editMember(userId) {
             <label class="sheet-field"><span>職位（可以不填）</span><input name="title" maxlength="20" list="member-titles" value="${escapeHtml(user.title || '')}" placeholder="例如：總務、器材"></label>
             <datalist id="member-titles">${TEAM_TITLES.map((title) => `<option value="${title}"></option>`).join('')}</datalist>
             ${choice('身分', 'member_type', [['active', '現役'], ['retired', '退休']], type, '退休的人來練球是登記「會來」，不用請假。')}
-            ${choice('權限', 'role', [['member', '一般隊員'], ['captain', '可管理網站']], user.role === 'captain' ? 'captain' : 'member', '可管理網站的人能改設定、管理帳號、編輯場地和公告。')}`,
+            ${choice('權限', 'role', [['member', '一般隊員'], ['captain', '可管理網站']], user.role === 'captain' ? 'captain' : 'member', '可管理網站的人能改設定、管理帳號、編輯場地和公告。')}
+            ${self ? '' : `<p class="sheet-note">忘記密碼了？<button type="button" class="link-btn" onclick="this.closest('dialog').close(); resetMemberPassword(${Number(user.id)})">幫這個帳號重設密碼</button></p>`}`,
         extra: self ? null : { label: '刪除帳號', danger: true, run: () => deleteUser(user) },
         onSubmit: async (form) => {
             const title = form.elements.title.value.trim();
@@ -291,6 +293,24 @@ function editMember(userId) {
     });
 }
 
+// Someone forgot their password: the captain passes on a temporary one, and they pick a new one after logging in.
+async function resetMemberPassword(userId) {
+    const user = memberAdmin.users.find((item) => Number(item.id) === Number(userId));
+    if (!user || !(await uiConfirm(`重設「${displayName(user.username)}」的密碼？原本的密碼會失效，已登入的裝置也會登出。`, { ok: '重設' }))) return;
+    try {
+        const { password } = await apiJson('/api/reset_password', { method: 'POST', body: { user_id: user.id } });
+        uiSheet({
+            title: '臨時密碼',
+            lead: `傳給「${displayName(user.username)}」，登入後會請對方換成自己的密碼。`,
+            html: `<div class="temp-password"><span>${escapeHtml(password)}</span><button type="button" class="court-btn" onclick="copyText('${escapeHtml(password)}')"><i class="far fa-copy"></i> 複製</button></div>
+                <p class="muted sheet-note">關掉後就看不到了；沒記到的話再重設一次就好。</p>`,
+            ok: '',
+        });
+    } catch (error) {
+        showToast(error.message, 'error');
+    }
+}
+
 async function deleteUser(user) {
     if (!(await uiConfirm(`刪除「${displayName(user.username)}」的帳號？刪掉就救不回來。如果只是不打了，把身分改成「退休」就好。`))) return false;
     await apiJson('/api/delete_user', { method: 'POST', body: { user_id: user.id } });
@@ -304,12 +324,18 @@ async function deleteUser(user) {
 // ==========================================
 // 7. Change Password Feature
 // ==========================================
-function openChangePassword() {
+function openChangePassword(temporary = '') {
+    const card = document.getElementById('change-password-overlay');
+    const isTemp = Boolean(AppSession.user?.temp_password);
+    card.querySelector('h3').textContent = isTemp ? '設定自己的密碼' : '更改密碼';
+    document.getElementById('cp-lead').hidden = !isTemp;
+    card.querySelector('.close-btn').textContent = isTemp ? '之後再說' : '取消';
+    document.getElementById('old-password').closest('.password-wrapper').hidden = Boolean(temporary); // just typed it
     document.getElementById('change-password-overlay').style.setProperty('display', 'flex', 'important');
     document.getElementById('cp-message').innerText = '';
-    document.getElementById('old-password').value = '';
+    document.getElementById('old-password').value = temporary;
     document.getElementById('new-password').value = '';
-    if (matchMedia('(hover: hover)').matches) document.getElementById('old-password').focus();
+    if (matchMedia('(hover: hover)').matches) document.getElementById(temporary ? 'new-password' : 'old-password').focus();
     
     // 自動關閉頭像下拉選單
     const menu = document.getElementById('avatarMenu');
@@ -331,6 +357,7 @@ async function submitChangePassword(event) {
         try {
             const data = await apiJson('/api/change_password', { method: 'POST', body: { old_password: oldPassword, new_password: newPassword } });
             if (data.csrf_token) AppSession.csrf = data.csrf_token;
+            if (AppSession.user) AppSession.user.temp_password = false;
             closeChangePassword();
             showToast('密碼已更新，其他裝置會自動登出。', 'success', 5000);
         } catch (error) {
