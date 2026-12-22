@@ -159,14 +159,14 @@ function renderPracticeCalendar() {
         <div class="pc-head">
             <div>
                 <h3 class="pc-title">練球日曆</h3>
-                <p class="pc-sub">${practiceCount ? `這個月練 ${practiceCount} 次` : '這個月還沒排練球'}${data.configured ? '' : '（依每週固定練球日）'}${mismatch && !visitor ? `・<strong>${mismatch} 天場單還沒抽到場</strong>` : ''}</p>
+                <p class="pc-sub">${practiceCount ? `這個月練 ${practiceCount} 次` : '這個月還沒排練球'}${data.configured ? '' : '（依每週固定練球日）'}${mismatch && !visitor ? `・<strong>${mismatch} 天還沒有場</strong>` : ''}</p>
                 ${visitor ? '' : renderSemesterLine(data)}
             </div>
             <div class="pc-tabs" role="tablist" aria-label="月份">${tabs}</div>
         </div>
         <div class="pc-legend">
             <span><i class="pc-key pc-key--practice"></i>練球</span>
-            ${visitor ? '<span><i class="pc-key pc-key--court"></i>已經有場</span>' : `<span><i class="pc-key pc-key--court"></i>場單抽到的場（${names.join('／')}）</span>
+            ${visitor ? '<span><i class="pc-key pc-key--court"></i>已經有場</span>' : `<span><i class="pc-key pc-key--court"></i>有場（${names.join('／')}）</span>
             <span><i class="pc-key pc-key--spare"></i>有場但沒排練球</span>`}
             <span><i class="pc-key pc-key--match"></i>比賽</span>
             <span><i class="pc-key pc-key--friendly"></i>${visitor ? '已約友誼賽' : '友誼賽'}</span>
