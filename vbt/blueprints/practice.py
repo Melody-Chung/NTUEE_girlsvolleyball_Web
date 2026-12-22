@@ -35,7 +35,7 @@ def calendar_month():
     matches = cm.by_date(f"{month}-01", f"{month}-31")
     for day in view["days"]:
         day["week"] = posts_svc.week_label(date.fromisoformat(day["date"]))  # 'W16' / '寒訓' / '暑訓'
-        day["matches"] = [{k: m[k] for k in ("id", "date", "time", "cup", "opponent", "note", "post_id")}
+        day["matches"] = [{k: m[k] for k in ("id", "date", "time", "cup", "opponent", "note", "post_id", "friendly", "end_time")}
                           for m in matches.get(day["date"], [])]
     view["editable"] = month in _editable_months()
     view["semester"] = posts_svc.semester_info(date.fromisoformat(_today()))
@@ -128,7 +128,8 @@ def _match_fields(data) -> tuple[dict | None, str | None]:
         date.fromisoformat(day)
     except ValueError:
         return None, "日期格式錯誤。"
-    cup = str(data.get("cup") or "").strip()[:cm.MAX_CUP]
+    friendly = 1 if data.get("friendly") else 0
+    cup = "友誼賽" if friendly else str(data.get("cup") or "").strip()[:cm.MAX_CUP]
     if not cup:
         return None, "請填盃賽名稱。"
     time = str(data.get("time") or "").strip()
@@ -137,9 +138,28 @@ def _match_fields(data) -> tuple[dict | None, str | None]:
     if time:
         minutes = _parse_time(time)
         time = f"{minutes // 60:02d}:{minutes % 60:02d}"
-    return {"date": day, "time": time, "cup": cup,
+    end_time = ""
+    if friendly:  # a friendly takes part of the evening: from when until when
+        start, end = _parse_time(time) if time else None, _parse_time(str(data.get("end_time") or "").strip())
+        if start is None or end is None:
+            return None, "請選友誼賽幾點到幾點。"
+        if end <= start:
+            return None, "友誼賽的結束時間要比開始晚。"
+        end_time = f"{end // 60:02d}:{end % 60:02d}"
+    return {"date": day, "time": time, "cup": cup, "friendly": friendly, "end_time": end_time,
             "opponent": str(data.get("opponent") or "").strip()[:cm.MAX_OPPONENT],
             "note": str(data.get("note") or "").replace("\r\n", "\n").strip()[:cm.MAX_NOTE]}, None
+
+
+def _friendly_overlap(fields: dict, match_id: int = 0):
+    """409 when another friendly has (part of) this time; maybe the other captain arranged it a minute ago."""
+    if not fields["friendly"] or (request.json or {}).get("again"):
+        return None
+    for other in cm.by_date(fields["date"], fields["date"]).get(fields["date"], []):
+        if other["friendly"] and other["id"] != match_id and other["time"] < fields["end_time"] and fields["time"] < other["end_time"]:
+            who = f"跟{other['opponent']}" if other["opponent"] else ""
+            return jsonify({"error": f"{other['time']}–{other['end_time']} 已經{who}約了友誼賽。", "code": "friendly_taken"}), 409
+    return None
 
 
 @bp.route("/api/cup_matches", methods=["POST"])
@@ -148,6 +168,9 @@ def match_create():
     fields, error = _match_fields(request.json or {})
     if error:
         return jsonify({"error": error}), 400
+    taken = _friendly_overlap(fields)
+    if taken:
+        return taken
     match_id = db.insert("cup_matches", {**fields, "created_by": current_username(), "created_at": cm._now(),
                                          "updated_at": cm._now()})[0]["id"]
     post_id = cm.sync_post(match_id)
@@ -164,6 +187,9 @@ def match_update(match_id):
     fields, error = _match_fields({**existing, **(request.json or {})})
     if error:
         return jsonify({"error": error}), 400
+    taken = _friendly_overlap(fields, match_id)
+    if taken:
+        return taken
     db.update("cup_matches", {**fields, "updated_at": cm._now()}, [("eq", "id", match_id)])
     cm.sync_post(match_id)
     audit("cup_match_update", f"{match_id} {fields['cup']}")

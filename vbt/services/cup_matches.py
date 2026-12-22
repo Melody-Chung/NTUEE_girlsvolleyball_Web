@@ -22,7 +22,8 @@ def _now() -> str:
 def label(match: dict) -> str:
     d = date.fromisoformat(match["date"])
     when = f"{d.month}/{d.day}（{WEEKDAYS[d.weekday()]}）"
-    return f"{when} {match['time']}".strip()
+    end = f"–{match['end_time']}" if match.get("end_time") else ""
+    return f"{when} {match['time']}{end}".strip()
 
 
 def post_title(match: dict) -> str:

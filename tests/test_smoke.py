@@ -230,6 +230,18 @@ class SmokeTest(unittest.TestCase):
         self.assertEqual(c.delete(f"/api/cup_matches/{match['id']}", headers=csrf()).status_code, 200)
         self.assertEqual(c.get(f"/api/posts/{match['post_id']}").status_code, 404)  # post (and comments) gone
         c.delete(f"/api/cup_matches/{far_match['id']}", headers=csrf())
+        # a friendly takes part of the evening: only an overlapping one is stopped, and "again" lets it through
+        friendly = {"date": later, "friendly": True, "time": "19:00", "end_time": "20:30", "opponent": "化工系"}
+        self.assertEqual(c.post("/api/cup_matches", json={**friendly, "end_time": "18:30"}, headers=csrf()).status_code, 400)
+        first = c.post("/api/cup_matches", json=friendly, headers=csrf())
+        self.assertEqual((first.status_code, first.json["cup"], first.json["end_time"]), (201, "友誼賽", "20:30"))
+        clash = c.post("/api/cup_matches", json={**friendly, "time": "20:00", "end_time": "21:00"}, headers=csrf())
+        self.assertEqual((clash.status_code, clash.json["code"]), (409, "friendly_taken"))
+        after = c.post("/api/cup_matches", json={**friendly, "time": "20:30", "end_time": "22:00"}, headers=csrf())
+        self.assertEqual(after.status_code, 201)
+        self.assertEqual(c.put(f"/api/cup_matches/{first.json['id']}", json={"end_time": "21:00"}, headers=csrf()).status_code, 409)
+        for made in (first, after):
+            c.delete(f"/api/cup_matches/{made.json['id']}", headers=csrf())
 
         # first week of the semester (weeks run Sunday..Saturday; 16 weeks, then 寒訓 / 暑訓)
         info = c.put("/api/practice_calendar/semester_start", json={"date": "2025-09-10"}, headers=csrf()).json

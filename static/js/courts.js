@@ -562,7 +562,10 @@ async function loadCourtMonthRows(monthId, options = {}) {
 
 async function fetchAndDisplayCourt(monthId, elementId) {
     try {
-        await loadCourtMonthRows(monthId, { force: true });
+        await Promise.all([
+            loadCourtMonthRows(monthId, { force: true }),
+            fetchPracticeMonth(monthId).catch(() => null), // the courts still show without it
+        ]);
         renderCourtTable(monthId, elementId);
     } catch (error) {
         console.error(`Failed to load court status for ${monthId}`, error);
@@ -579,14 +582,52 @@ function rowHasCourt(row) {
     return configSlotKeys().some((key) => courtSlots(row[key]).length > 0);
 }
 
+// The day in the practice calendar when we practise on it, with or without a court.
+function practiceOnDate(date) {
+    const day = practiceCalState.data[date.slice(0, 7)]?.days.find((d) => d.date === date);
+    return day?.practice ? day : null;
+}
+
+function friendliesOnDate(date) {
+    return (practiceCalState.data[date.slice(0, 7)]?.days.find((d) => d.date === date)?.matches || []).filter((m) => m.friendly);
+}
+
+function showPastCourtDays(button) {
+    button.closest('.court-list').classList.add('show-past');
+    button.remove();
+}
+
+function practiceCoversSlot(day, slot) {
+    return Boolean(day) && day.start_min < slot.end_hour * 60 && day.end_min > slot.start_hour * 60;
+}
+
+// What is still to come: practices, those without a court, and courts on days nobody planned a practice.
+function courtSummaryHtml(month, rows, today) {
+    const days = rows.map((row) => {
+        const date = normalizeCourtDateValue(row.date);
+        return { date, practice: practiceOnDate(date), court: rowHasCourt(row) };
+    });
+    const practices = days.filter((d) => d.practice);
+    const next = days.filter((d) => d.date >= today);
+    const nextPractices = next.filter((d) => d.practice);
+    const waiting = nextPractices.filter((d) => !d.court).length;
+    const spare = next.filter((d) => d.court && !d.practice).length;
+    const parts = [];
+    if (nextPractices.length) parts.push(`${nextPractices.length < practices.length ? '接下來還要練' : `${month} 月練球`} <b>${nextPractices.length}</b> 天${waiting ? `，其中 <b>${waiting}</b> 天還沒有場` : '，都有場'}`);
+    else if (practices.length) parts.push(`${month} 月練了 <b>${practices.length}</b> 天`);
+    if (spare) parts.push(`另外 <b>${spare}</b> 天有場但沒排練球`);
+    return parts.join('；');
+}
+
 // "光電所女排 ( 抽籤 )" -> the team, with how it was booked in lighter text
 function renderCourtTeam(text) {
     const match = /^(.*?)\s*[(（]\s*([^()（）]+?)\s*[)）]\s*$/.exec(text);
     return match && match[1] ? `${escapeHtml(match[1])}<i>${escapeHtml(match[2])}</i>` : escapeHtml(text);
 }
 
-function renderCourtSlotCell(slotData, showTeam) {
+function renderCourtSlotCell(slotData, showTeam, wanted = false) {
     const slots = courtSlots(slotData);
+    if (!slots.length && wanted) return '<div class="court-day__slot court-day__slot--wanted" role="cell"><span>還沒有場</span></div>';
     if (!slots.length) return '<div class="court-day__slot court-day__slot--none" role="cell"><span aria-label="沒場">—</span></div>';
     return `<div class="court-day__slot" role="cell">${slots.map((slot) => `
         <span class="court-chip${slot.color === 'blue' ? ' court-chip--blue' : ''}"><b>${escapeHtml(slot.line1 || '場地')}</b>${showTeam && slot.line2 ? `<small class="slot-line2">${renderCourtTeam(slot.line2)}</small>` : ''}</span>`).join('')}</div>`;
@@ -601,36 +642,41 @@ function renderCourtTable(monthId, containerId) {
     const allRows = getCourtDraftRows(monthId, false);
     const included = getCourtIncludedDates(monthId);
     const rows = getCourtDraftRows(monthId, true).filter((row) => isEditing || !courtOnlyBooked()
-        || rowHasCourt(row) || included.includes(normalizeCourtDateValue(row.date)));
+        || rowHasCourt(row) || practiceOnDate(normalizeCourtDateValue(row.date)) || friendliesOnDate(normalizeCourtDateValue(row.date)).length || included.includes(normalizeCourtDateValue(row.date)));
     renderCourtFilterState();
+    const showPast = container.querySelector('.show-past') !== null;
 
     const booked = allRows.filter(rowHasCourt);
     const now = getBaseAppDate();
     const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-    const left = booked.filter((row) => normalizeCourtDateValue(row.date) >= today).length;
-    const summary = booked.length ? `${month} 月有 <b>${booked.length}</b> 天有場${left < booked.length ? `，接下來還有 <b>${left}</b> 天` : ''}` : '';
+    const summary = courtSummaryHtml(month, allRows, today);
+    const anyPractice = allRows.some((row) => practiceOnDate(normalizeCourtDateValue(row.date)));
 
     if (!isEditing && !rows.length) {
-        container.innerHTML = booked.length
-            ? `<div class="empty-state"><i class="fas fa-filter"></i><strong>篩選後沒有符合的日子</strong><p>${month} 月有 ${booked.length} 天有場，但都被篩選條件藏起來了。</p><button type="button" class="court-btn" onclick="resetCourtFilters()">清除篩選</button></div>`
-            : `<div class="empty-state"><i class="far fa-calendar"></i><strong>${month} 月還沒有場地</strong><p>抽籤結果公布、同步之後就會出現在這裡。</p>${isCaptainRole() ? '<button type="button" class="court-btn" onclick="toggleCourtSync(true)"><i class="fas fa-sync-alt"></i> 同步場地</button>' : ''}</div>`;
+        container.innerHTML = booked.length || anyPractice
+            ? `<div class="empty-state"><i class="fas fa-filter"></i><strong>篩選後沒有符合的日子</strong><p>${month} 月有練球或有場的日子，但都被篩選條件藏起來了。</p><button type="button" class="court-btn" onclick="resetCourtFilters()">清除篩選</button></div>`
+            : `<div class="empty-state"><i class="far fa-calendar"></i><strong>${month} 月還沒有練球和場地</strong><p>抽籤結果公布、同步之後就會出現在這裡。</p>${isCaptainRole() ? '<button type="button" class="court-btn" onclick="toggleCourtSync(true)"><i class="fas fa-sync-alt"></i> 同步場地</button>' : ''}</div>`;
         return;
     }
 
+    const past = rows.filter((row) => normalizeCourtDateValue(row.date) < today).length;
+    const foldPast = !isEditing && !showPast && past > 0 && past < rows.length; // what is coming goes first
     container.innerHTML = `
         ${isEditing ? `<div class="court-editbar"><span><b>編輯 ${month} 月場地</b>改完記得儲存</span>
             <button type="button" class="court-btn" onclick="toggleEditMode(false)">取消</button>
             <button type="button" class="court-btn court-btn--primary" onclick="saveCourtStatus(this)">儲存</button></div>`
         : `<p class="court-summary">${summary}</p>`}
-        <div class="court-list${isEditing ? ' is-editing' : ''}" data-court-month="${monthId}" role="table" aria-label="${month} 月場地" style="--slots:${configSlotKeys().length}">
+        <div class="court-list${isEditing ? ' is-editing' : ''}${foldPast ? '' : ' show-past'}" data-court-month="${monthId}" role="table" aria-label="${month} 月場地" style="--slots:${configSlotKeys().length}">
             <div class="court-export-title">${month} 月場地</div>
             <div class="court-day court-day--head" role="row"><span role="columnheader">日期</span>${configSlots().map((slot) => `<span role="columnheader">${escapeHtml(slot.label.replace(/\s*-\s*/, '–'))}</span>`).join('')}</div>
+            ${foldPast ? `<button type="button" class="court-past" onclick="showPastCourtDays(this)"><i class="fas fa-chevron-down" aria-hidden="true"></i> 看這個月過去的 ${past} 天</button>` : ''}
             ${rows.map((row) => {
                 const date = normalizeCourtDateValue(row.date);
                 const d = new Date(`${date}T00:00:00`);
-                return `<div class="court-day${date < today ? ' is-past' : ''}${date === today ? ' is-today' : ''}" role="row">
-                    <div class="court-day__date" role="rowheader"><b>${d.getMonth() + 1}/${d.getDate()}</b><small>${date === today ? '今天' : `週${COURT_WEEKDAY_NAMES[d.getDay()]}`}</small></div>
-                    ${configSlotKeys().map((key) => (isEditing ? renderCourtSlotEditor(row[key], row.date, key) : renderCourtSlotCell(row[key], isAuth))).join('')}
+                const practice = practiceOnDate(date);
+                return `<div class="court-day${practice ? ' is-practice' : ''}${date < today ? ' is-past' : ''}${date === today ? ' is-today' : ''}" role="row">
+                    <div class="court-day__date" role="rowheader"><b>${d.getMonth() + 1}/${d.getDate()}</b><small>${date === today ? '今天' : `週${COURT_WEEKDAY_NAMES[d.getDay()]}`}</small>${practice ? `<span class="court-day__practice">練球 ${pcShort(practice.start_min)}–${pcShort(practice.end_min)}</span>` : ''}${friendliesOnDate(date).map((m) => `<span class="court-day__friendly" title="${escapeHtml(`友誼賽 ${matchTimeText(m)}${isAuth && m.opponent ? ` vs ${m.opponent}` : ''}`)}">友誼賽 ${escapeHtml(matchTimeShort(m))}</span>`).join('')}</div>
+                    ${configSlots().map((slot) => (isEditing ? renderCourtSlotEditor(row[slot.key], row.date, slot.key) : renderCourtSlotCell(row[slot.key], isAuth, date >= today && practiceCoversSlot(practice, slot)))).join('')}
                 </div>`;
             }).join('')}
         </div>`;

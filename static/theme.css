@@ -2800,3 +2800,63 @@ body:not(.role-guest) #posts-compose:empty { display: block; min-height: 66px; b
 @media (orientation: landscape) and (max-height: 520px) {
     #home > .showcase-slider-container { margin-inline: calc(-1 * max(26px, env(safe-area-inset-left, 0px))) calc(-1 * max(26px, env(safe-area-inset-right, 0px))); }
 }
+
+/* 場地: practice days, with or without a court */
+.court-day__practice { justify-self: start; margin-top: 4px; padding: 2px 7px; border-radius: 7px; font-size: 0.74rem; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; color: color-mix(in srgb, var(--accent-color) 78%, var(--ink)); background: color-mix(in srgb, var(--accent-color) 12%, var(--surface)); }
+.court-day { grid-template-columns: 104px repeat(var(--slots, 2), minmax(0, 1fr)); }
+.court-day__slot--wanted span { padding: 6px 12px; border: 1px dashed var(--line-strong); border-radius: 12px; font-size: 0.86rem; color: var(--text-muted); }
+@media (max-width: 640px) {
+    .court-day { grid-template-columns: 5rem repeat(var(--slots, 2), minmax(0, 1fr)); }
+    .court-day__slot--wanted span { padding: 5px 9px; font-size: 0.8rem; }
+}
+
+/* home for people outside the team: when we practise and how to reach us comes first */
+.visit { display: none; }
+body.role-guest .visit:not([hidden]) { display: block; }
+.home-side > .visit { padding: 22px 24px 24px; }
+.visit__title { margin: 0; font-size: 1.45rem; font-weight: 800; color: var(--ink); }
+.visit__lead { margin: 8px 0 0; line-height: 1.7; color: var(--ink-2); }
+.visit__lead b { color: var(--ink); }
+.visit__label { margin: 20px 0 4px; font-size: 0.86rem; font-weight: 600; color: var(--text-muted); }
+.visit__none { margin: 16px 0 0; color: var(--text-muted); }
+.visit-days { list-style: none; margin: 0; padding: 0; }
+.visit-day { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; padding: 11px 0; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; color: var(--ink-2); }
+.visit-day:first-child { border-top: 0; }
+.visit-day b { min-width: 5.4em; font-size: 1.05rem; color: var(--ink); }
+.visit-day__place { margin-left: auto; font-size: 0.9rem; font-weight: 600; color: var(--good); }
+.visit-day__place.is-open { font-weight: 400; color: var(--text-muted); }
+.visit__contacts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+.visit__contacts .court-btn { text-decoration: none; }
+body.role-guest .home-side > .home-news { order: 3; }
+@media (min-width: 1080px) {
+    body.role-guest .home-side { grid-template: "visit cal" auto "news cal" 1fr / minmax(0, 5fr) minmax(0, 6fr); gap: 24px; }
+    body.role-guest .home-side > .visit { grid-area: visit; }
+    body.role-guest .home-side > .practice-cal { grid-area: cal; }
+    body.role-guest .home-side > .home-news { grid-area: news; align-self: start; }
+}
+.visit__title.visit__title { font-size: 1.4rem; }
+.visit__time { white-space: nowrap; }
+.visit-day__taken { flex-basis: 100%; font-size: 0.86rem; font-weight: 600; color: var(--interactive-color); }
+.visit-day__taken i { margin-right: 2px; }
+@media (max-width: 1079.98px) { body.role-guest .home-side > .practice-cal { order: 2; } }
+
+/* friendly matches: blue, next to the purple of the cups */
+.pc-key--friendly { background: var(--interactive-color); }
+.pc-day.is-friendly, .pc-match--friendly, .pc-match-row--friendly { --match: var(--interactive-color); --match-soft: var(--interactive-soft); }
+.pc-match-form input[hidden] { display: none; }
+.court-day__friendly { justify-self: start; margin-top: 3px; padding: 2px 7px; border-radius: 7px; font-size: 0.74rem; font-weight: 700; white-space: nowrap; color: var(--interactive-color); background: var(--interactive-soft); }
+/* the days already gone wait behind a button */
+.court-list:not(.show-past) .court-day.is-past { display: none; }
+.court-past { width: 100%; padding: 10px 4px; border: 0; border-top: 1px solid var(--line); background: none; font: inherit; font-size: 0.88rem; font-weight: 600; text-align: left; color: var(--text-muted); cursor: pointer; }
+.court-past:hover { color: var(--ink); }
+.court-past i { margin-right: 4px; font-size: 0.76rem; }
+.pc-match--friendly { flex-wrap: wrap; row-gap: 0; }
+.pc-match--friendly small { flex-basis: 100%; font-size: 0.94em; font-weight: 600; font-variant-numeric: tabular-nums; }
+.pc-match-span { display: inline-flex; align-items: center; gap: 8px; color: var(--text-muted); }
+.pc-match-span[hidden] { display: none; }
+.pc-match-span select { width: auto; height: var(--control-h); padding: 0 8px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--input-bg); color: var(--ink); font: inherit; }
+.court-list.is-export .court-day.is-past { display: grid; }
+.is-export .court-past { display: none; }
+@media (max-width: 640px) { .court-day__friendly { white-space: normal; } }
+.pc-match--friendly small { white-space: normal; }
+@media (max-width: 640px) { .pc-match--friendly { justify-content: center; text-align: center; } body.role-guest .pc-court { white-space: normal; } }

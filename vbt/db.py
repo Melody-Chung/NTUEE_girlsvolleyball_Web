@@ -262,6 +262,8 @@ MIGRATIONS = [
     ("post_comments", "attendance_id", "INTEGER"),
     ("post_comments", "parent_id", "INTEGER"),
     ("post_comments", "reply_to", "TEXT"),
+    ("cup_matches", "friendly", "INTEGER NOT NULL DEFAULT 0"),
+    ("cup_matches", "end_time", "TEXT NOT NULL DEFAULT ''"),
 ]
 
 _IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")

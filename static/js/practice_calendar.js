@@ -28,6 +28,15 @@ function weekLabelText(label, short = false) {
     return label || '';
 }
 
+// '19:00–20:30' for a friendly, '13:00' for a cup match, '' when not set
+function matchTimeText(m) {
+    return m.time ? `${m.time}${m.end_time ? `–${m.end_time}` : ''}` : '';
+}
+
+function matchTimeShort(m) {
+    return matchTimeText(m).replace(/0?(\d+):00/g, '$1');
+}
+
 function pcSlotNames(count) {
     return count === 2 ? ['前', '後'] : Array.from({ length: count }, (_, i) => String(i + 1));
 }
@@ -37,14 +46,60 @@ async function initPracticeCalendar() {
     practiceCalState.months = [pcMonthId(0), pcMonthId(1)];
     if (!practiceCalState.months.includes(practiceCalState.month)) practiceCalState.month = practiceCalState.months[0];
     await loadPracticeCalendar(practiceCalState.month);
+    if (!currentRole()) await renderVisitorCard();
+}
+
+// ---- for people outside the team: when we practise, where, and how to reach us ----
+
+function visitorPlaceHtml(day, slots) {
+    const got = slots.map((slot) => ({ at: pcFmt(slot.start_min), courts: (day.courts[slot.key] || []).join('、') })).filter((s) => s.courts);
+    if (!got.length) return '<span class="visit-day__place is-open">場地還沒定</span>';
+    const same = got.length === slots.length && got.every((s) => s.courts === got[0].courts);
+    return `<span class="visit-day__place">${same ? `場 ${escapeHtml(got[0].courts)}` : got.map((s) => `${s.at} 場 ${escapeHtml(s.courts)}`).join('・')}</span>`;
+}
+
+function visitorContactsHtml() {
+    const c = APP_CONFIG.contacts || {};
+    const links = [
+        c.ig_link && ['fab fa-instagram', '用 IG 約我們', c.ig_link],
+        c.captain_name && c.captain_link && ['fas fa-user', `隊長 ${c.captain_name}`, c.captain_link],
+        c.vice_name && c.vice_link && ['fas fa-user', `副隊長 ${c.vice_name}`, c.vice_link],
+    ].filter(Boolean);
+    return links.map(([icon, text, link], i) => `<a class="court-btn${i ? '' : ' court-btn--primary'}" href="${escapeHtml(link)}" target="_blank" rel="noopener"><i class="${icon}" aria-hidden="true"></i> ${escapeHtml(text)}</a>`).join('');
+}
+
+async function renderVisitorCard() {
+    const root = document.getElementById('visit-card');
+    if (!root) return;
+    const months = (await Promise.all(practiceCalState.months.map((m) => practiceCalState.data[m] || fetchPracticeMonth(m).catch(() => null)))).filter(Boolean);
+    if (!months.length) { root.hidden = true; return; } // the calendar beside it already says what went wrong
+    const now = new Date();
+    const minute = now.getHours() * 60 + now.getMinutes();
+    const { today, slots, default: usual } = months[0];
+    const next = months.flatMap((m) => m.days).filter((d) => (d.practice || d.matches.some((m) => m.friendly)) && (d.date > today || (d.date === today && minute < d.end_min))).slice(0, 5);
+    const weekdays = [...(APP_CONFIG.lottery?.practice_weekdays || [])].sort((a, b) => a - b).map((d) => PC_WEEKDAYS[(d + 1) % 7]);
+    root.innerHTML = `
+        <h3 class="visit__title">來跟我們打球</h3>
+        <p class="visit__lead">想約友誼賽，或想來一起練球，都歡迎找我們。${weekdays.length ? `平常<b>週${weekdays.join('、')}</b> <b class="visit__time">${pcFmt(usual.start_min)}–${pcFmt(usual.end_min)}</b> 練球。` : ''}${next.some((d) => d.matches.some((m) => m.friendly)) ? '標「已約友誼賽」的時段已經有對手了。' : ''}</p>
+        ${next.length ? `<h4 class="visit__label">接下來的練球</h4>
+        <ul class="visit-days">${next.map((d) => `
+            <li class="visit-day"><b>${shortDateLabel(d.date)}</b><span>${d.practice ? `${pcFmt(d.start_min)}–${pcFmt(d.end_min)}` : '友誼賽'}</span>${visitorPlaceHtml(d, slots)}${d.matches.some((m) => m.friendly) ? `<span class="visit-day__taken"><i class="fas fa-handshake" aria-hidden="true"></i> ${d.matches.filter((m) => m.friendly).map((m) => escapeHtml(matchTimeText(m))).join('、')} 已約友誼賽</span>` : ''}</li>`).join('')}</ul>`
+        : '<p class="visit__none">最近還沒排練球，可以先傳訊息問問。</p>'}
+        <div class="visit__contacts">${visitorContactsHtml()}</div>`;
+}
+
+async function fetchPracticeMonth(month) {
+    practiceCalState.data[month] = await apiJson(`/api/practice_calendar?month=${month}`);
+    return practiceCalState.data[month];
 }
 
 async function loadPracticeCalendar(month) {
     const root = document.getElementById('practice-calendar');
     practiceCalState.month = month;
     try {
-        practiceCalState.data[month] = await apiJson(`/api/practice_calendar?month=${month}`);
+        await fetchPracticeMonth(month);
         renderPracticeCalendar();
+        if (courtStatusCache[month]) refreshCourtTableByMonth(month); // 場地 lists the practice days too
     } catch (error) {
         root.innerHTML = loadFailedHtml(error.message, `loadPracticeCalendar('${month}')`);
     }
@@ -59,6 +114,7 @@ function renderPracticeCalendar() {
     const data = practiceCalState.data[practiceCalState.month];
     if (!root || !data) return;
     const editable = pcCanEdit(data);
+    const visitor = !currentRole(); // no lottery details: just when, and the court once there is one
     const names = pcSlotNames(data.slots.length);
     const first = new Date(`${data.month}-01T00:00:00`);
     const blanks = Array.from({ length: first.getDay() }, () => '<span class="pc-day pc-day--blank" aria-hidden="true"></span>').join('');
@@ -72,21 +128,25 @@ function renderPracticeCalendar() {
             return `<span class="pc-court${got.length ? ' is-won' : ''}">${names[i]}${got.length ? escapeHtml(got.join('、')) : '×'}</span>`;
         }).join('');
         const anyCourt = Object.keys(day.courts).length > 0;
+        const allCourts = [...new Set(Object.values(day.courts).flat())].sort();
+        const courtsHtml = visitor
+            ? (day.practice && anyCourt ? `<span class="pc-court is-won">場${escapeHtml(allCourts.join('、'))}</span>` : '')
+            : (day.practice || anyCourt ? courts : '');
         const matches = day.matches || [];
-        const classes = ['pc-day', matches.length ? 'has-match' : '',
+        const classes = ['pc-day', matches.length ? 'has-match' : '', matches.length && matches.every((m) => m.friendly) ? 'is-friendly' : '',
             day.practice ? 'is-practice' : 'is-off',
             day.date === data.today ? 'is-today' : '',
             day.date < data.today ? 'is-past' : '',
             day.date === practiceCalState.selected ? 'is-selected' : '',
-            !day.practice && anyCourt ? 'has-spare-court' : ''].filter(Boolean).join(' ');
+            !visitor && !day.practice && anyCourt ? 'has-spare-court' : ''].filter(Boolean).join(' ');
         const weekday = PC_WEEKDAYS[new Date(`${day.date}T00:00:00`).getDay()];
-        const matchText = matches.map((m) => `比賽 ${m.time ? `${m.time} ` : ''}${m.cup}${m.opponent ? ` vs ${m.opponent}` : ''}`).join('、');
+        const matchText = matches.map((m) => `${m.friendly ? '' : '比賽 '}${m.time ? `${matchTimeText(m)} ` : ''}${m.cup}${m.opponent ? ` vs ${m.opponent}` : ''}`).join('、');
         const label = `${Number(day.date.slice(5, 7))}/${dayNum}（${weekday}）${day.practice ? `練球 ${pcFmt(day.start_min)}–${pcFmt(day.end_min)}` : '不練'}${matchText ? `・${matchText}` : ''}`;
         const inner = `
             <span class="pc-day__num">${dayNum}</span>
             ${day.practice ? `<span class="pc-day__time">${pcShort(day.start_min)}–${pcShort(day.end_min)}</span>` : ''}
-            ${day.practice || anyCourt ? `<span class="pc-day__courts">${courts}</span>` : ''}
-            ${matches.map((m) => `<span class="pc-match" title="${escapeHtml(`${m.time ? `${m.time} ` : ''}${m.cup}${m.opponent ? ` vs ${m.opponent}` : ''}`)}"><i class="fas fa-trophy"></i>${escapeHtml(m.cup)}</span>`).join('')}`;
+            ${courtsHtml ? `<span class="pc-day__courts">${courtsHtml}</span>` : ''}
+            ${matches.map((m) => `<span class="pc-match${m.friendly ? ' pc-match--friendly' : ''}" title="${escapeHtml(`${m.time ? `${matchTimeText(m)} ` : ''}${m.cup}${m.opponent ? ` vs ${m.opponent}` : ''}`)}"><i class="fas ${m.friendly ? 'fa-handshake' : 'fa-trophy'}"></i>${escapeHtml(m.cup)}${m.friendly ? `<small>${escapeHtml(matchTimeShort(m)).replace('–', '–<wbr>')}</small>` : ''}</span>`).join('')}`;
         return editable
             ? `<button type="button" class="${classes}" aria-label="${escapeHtml(label)}" aria-pressed="${day.date === practiceCalState.selected}" onclick="selectPracticeDay('${day.date}')">${inner}</button>`
             : `<div class="${classes}" title="${escapeHtml(label)}">${inner}</div>`;
@@ -99,17 +159,18 @@ function renderPracticeCalendar() {
         <div class="pc-head">
             <div>
                 <h3 class="pc-title">練球日曆</h3>
-                <p class="pc-sub">${practiceCount ? `這個月練 ${practiceCount} 次` : '這個月還沒排練球'}${data.configured ? '' : '（依每週固定練球日）'}${mismatch ? `・<strong>${mismatch} 天場單還沒抽到場</strong>` : ''}</p>
-                ${renderSemesterLine(data)}
+                <p class="pc-sub">${practiceCount ? `這個月練 ${practiceCount} 次` : '這個月還沒排練球'}${data.configured ? '' : '（依每週固定練球日）'}${mismatch && !visitor ? `・<strong>${mismatch} 天場單還沒抽到場</strong>` : ''}</p>
+                ${visitor ? '' : renderSemesterLine(data)}
             </div>
             <div class="pc-tabs" role="tablist" aria-label="月份">${tabs}</div>
         </div>
         <div class="pc-legend">
             <span><i class="pc-key pc-key--practice"></i>練球</span>
-            <span><i class="pc-key pc-key--court"></i>場單抽到的場（${names.join('／')}）</span>
-            <span><i class="pc-key pc-key--spare"></i>有場但沒排練球</span>
+            ${visitor ? '<span><i class="pc-key pc-key--court"></i>已經有場</span>' : `<span><i class="pc-key pc-key--court"></i>場單抽到的場（${names.join('／')}）</span>
+            <span><i class="pc-key pc-key--spare"></i>有場但沒排練球</span>`}
             <span><i class="pc-key pc-key--match"></i>比賽</span>
-            ${editable ? '<span class="pc-legend__hint"><i class="fas fa-hand-pointer"></i> 點日期排練球、標比賽</span>' : ''}
+            <span><i class="pc-key pc-key--friendly"></i>${visitor ? '已約友誼賽' : '友誼賽'}</span>
+            ${editable ? '<span class="pc-legend__hint"><i class="fas fa-hand-pointer"></i> 點日期排練球、標比賽和友誼賽</span>' : ''}
         </div>
         <div class="pc-grid" role="grid">
             ${PC_WEEKDAYS.map((w) => `<span class="pc-weekday">${w}</span>`).join('')}
@@ -143,7 +204,7 @@ function renderPracticeDayEditor(data) {
             <button type="button" role="radio" aria-checked="${isDefault}" class="pc-seg__btn${isDefault ? ' is-active' : ''}" onclick="savePracticeDay('${day.date}', true, '${pcFmt(def.start_min)}', '${pcFmt(def.end_min)}')">${pcFmt(def.start_min)}–${pcFmt(def.end_min)}</button>
             <button type="button" role="radio" aria-checked="${isCustom}" class="pc-seg__btn${isCustom ? ' is-active' : ''}" onclick="document.getElementById('pc-custom').hidden = false">自訂</button>
         </div>
-        <button type="button" class="pc-seg__btn pc-match-toggle${practiceCalState.matchOpen ? ' is-open' : ''}" aria-expanded="${practiceCalState.matchOpen}" onclick="toggleCalendarMatches()"><i class="fas fa-trophy"></i> 比賽${(day.matches || []).length ? `<span class="pc-match-toggle__count">${day.matches.length}</span>` : ''}<i class="fas fa-chevron-${practiceCalState.matchOpen ? 'up' : 'down'}"></i></button>
+        <button type="button" class="pc-seg__btn pc-match-toggle${practiceCalState.matchOpen ? ' is-open' : ''}" aria-expanded="${practiceCalState.matchOpen}" onclick="toggleCalendarMatches()"><i class="fas fa-trophy"></i> 比賽・友誼賽${(day.matches || []).length ? `<span class="pc-match-toggle__count">${day.matches.length}</span>` : ''}<i class="fas fa-chevron-${practiceCalState.matchOpen ? 'up' : 'down'}"></i></button>
         <form id="pc-custom" class="pc-custom" ${isCustom ? '' : 'hidden'} onsubmit="event.preventDefault(); savePracticeDay('${day.date}', true, this.start.value, this.end.value)">
             <select name="start" aria-label="開始">${pcTimeOptions(day.start_min)}</select>
             <span>到</span>
@@ -203,10 +264,14 @@ async function saveSemesterStart(event) {
 function renderMatchEditor(day) {
     const matches = day.matches || [];
     const editing = matches.find((m) => m.id === practiceCalState.editingMatch) || null;
+    const friendly = editing ? Boolean(editing.friendly) : day.practice; // friendlies are mostly played during practice
+    const minutes = (text) => Number(text.slice(0, 2)) * 60 + Number(text.slice(3));
+    const from = editing?.friendly ? minutes(editing.time) : day.start_min;
+    const to = editing?.friendly ? minutes(editing.end_time) : Math.min(from + 120, 24 * 60);
     const list = matches.map((m) => `
-        <li class="pc-match-row${editing && editing.id === m.id ? ' is-editing' : ''}">
-            <i class="fas fa-trophy"></i>
-            <span class="pc-match-row__text"><strong>${escapeHtml(m.cup)}</strong>${m.time ? ` ${escapeHtml(m.time)}` : ''}${m.opponent ? ` vs ${escapeHtml(m.opponent)}` : ''}</span>
+        <li class="pc-match-row${m.friendly ? ' pc-match-row--friendly' : ''}${editing && editing.id === m.id ? ' is-editing' : ''}">
+            <i class="fas ${m.friendly ? 'fa-handshake' : 'fa-trophy'}"></i>
+            <span class="pc-match-row__text"><strong>${escapeHtml(m.cup)}</strong>${m.time ? ` ${escapeHtml(matchTimeText(m))}` : ''}${m.opponent ? ` vs ${escapeHtml(m.opponent)}` : ''}</span>
             <button type="button" class="link-btn" onclick="editCalendarMatch(${m.id})">編輯</button>
             <button type="button" class="link-btn link-btn--danger" onclick="deleteCalendarMatch(${m.id})">刪除</button>
         </li>`).join('');
@@ -214,27 +279,50 @@ function renderMatchEditor(day) {
         <div class="pc-matches">
             ${list ? `<ul class="pc-match-list">${list}</ul>` : ''}
             <form class="pc-match-form" onsubmit="saveCalendarMatch(event, '${day.date}', ${editing ? editing.id : 0})">
-                <input name="cup" type="text" maxlength="40" required placeholder="盃賽，例如：大電盃" aria-label="盃賽" value="${escapeHtml(editing?.cup || '')}">
-                <input name="time" type="time" aria-label="比賽時間" value="${escapeHtml(editing?.time || '')}">
+                <div class="pc-seg pc-match-kind" role="radiogroup" aria-label="種類">
+                    ${[[true, '友誼賽'], [false, '盃賽']].map(([value, text]) => `<button type="button" role="radio" aria-checked="${friendly === value}" class="pc-seg__btn${friendly === value ? ' is-active' : ''}" onclick="pickMatchKind(this, ${value})">${text}</button>`).join('')}
+                </div>
+                <input name="cup" type="text" maxlength="40" ${friendly ? 'hidden' : 'required'} placeholder="盃賽，例如：大電盃" aria-label="盃賽" value="${escapeHtml(editing && !editing.friendly ? editing.cup : '')}">
+                <input name="time" type="time" ${friendly ? 'hidden' : ''} aria-label="比賽時間" value="${escapeHtml(editing && !editing.friendly ? editing.time : '')}">
+                <span class="pc-match-span" ${friendly ? '' : 'hidden'}>
+                    <select name="from" aria-label="友誼賽開始">${pcTimeOptions(from)}</select><span>到</span><select name="to" aria-label="友誼賽結束">${pcTimeOptions(to)}</select>
+                </span>
                 <input name="opponent" type="text" maxlength="40" placeholder="對手（選填）" aria-label="對手" value="${escapeHtml(editing?.opponent || '')}">
-                <button type="submit" class="court-btn court-btn--primary">${editing ? '儲存' : '新增比賽'}</button>
+                <button type="submit" class="court-btn court-btn--primary">${editing ? '儲存' : '新增'}</button>
                 ${editing ? '<button type="button" class="court-btn court-btn--ghost" onclick="editCalendarMatch(0)">取消</button>' : ''}
             </form>
-            <p class="pc-matches__hint">每場比賽會有一篇比賽文，比賽前 14 天起會出現在首頁練球文下面，大家可以在那裡留言。</p>
+            <p class="pc-matches__hint">訪客會看到哪個時段已經約了友誼賽，不會重複來約。每場都有一篇比賽文，前 14 天起出現在首頁練球文下面，大家可以在那裡留言。</p>
         </div>`;
+}
+
+function pickMatchKind(button, friendly) {
+    button.parentElement.querySelectorAll('button').forEach((b) => {
+        b.classList.toggle('is-active', b === button);
+        b.setAttribute('aria-checked', String(b === button));
+    });
+    const cup = button.closest('form').cup;
+    cup.hidden = friendly;
+    cup.required = !friendly;
+    button.closest('form').time.hidden = friendly;
+    button.closest('form').querySelector('.pc-match-span').hidden = !friendly;
+    (friendly ? button.closest('form').opponent : cup).focus();
+}
+
+function focusMatchForm() {
+    focusField(`.pc-match-form input[name="${document.querySelector('.pc-match-form input[name="cup"]')?.hidden ? 'opponent' : 'cup'}"]`);
 }
 
 function toggleCalendarMatches() {
     practiceCalState.matchOpen = !practiceCalState.matchOpen;
     practiceCalState.editingMatch = 0;
     renderPracticeCalendar();
-    if (practiceCalState.matchOpen) focusField('.pc-match-form input[name="cup"]');
+    if (practiceCalState.matchOpen) focusMatchForm();
 }
 
 function editCalendarMatch(id) {
     practiceCalState.editingMatch = id;
     renderPracticeCalendar();
-    focusField('.pc-match-form input[name="cup"]');
+    focusMatchForm();
 }
 
 async function afterMatchChange() {
@@ -246,11 +334,19 @@ async function afterMatchChange() {
 async function saveCalendarMatch(event, date, id) {
     event.preventDefault();
     const form = event.target;
-    const body = { date, cup: form.cup.value.trim(), time: form.time.value, opponent: form.opponent.value.trim() };
+    const friendly = form.cup.hidden;
+    const body = { date, friendly, cup: form.cup.value.trim(), time: friendly ? form.from.value : form.time.value, end_time: friendly ? form.to.value : '', opponent: form.opponent.value.trim() };
+    const send = (extra) => apiJson(id ? `/api/cup_matches/${id}` : '/api/cup_matches', { method: id ? 'PUT' : 'POST', body: { ...body, ...extra } });
     await withButtonLoading(form.querySelector('button[type="submit"]'), '儲存中', async () => {
         try {
-            await apiJson(id ? `/api/cup_matches/${id}` : '/api/cup_matches', { method: id ? 'PUT' : 'POST', body });
-            showToast(id ? '比賽已更新' : '已標上比賽，也建立了比賽文', 'success');
+            try {
+                await send();
+            } catch (error) {
+                if (error.payload?.code !== 'friendly_taken') throw error;
+                if (!(await uiConfirm(`${error.message}還要再加一場嗎？`, { ok: '再加一場' }))) { await afterMatchChange(); return; }
+                await send({ again: true });
+            }
+            showToast(id ? '已更新' : `已標上${friendly ? '友誼賽' : '比賽'}，也建立了比賽文`, 'success');
             await afterMatchChange();
         } catch (error) {
             showToast(error.message, 'error');

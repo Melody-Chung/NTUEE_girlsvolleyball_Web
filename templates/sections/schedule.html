@@ -1,7 +1,7 @@
 <div id="schedule" class="content-section" style="display:none;">
     <div class="section-heading">
         <h3 class="section-title">場地</h3>
-        <p class="section-subtitle">抽到哪幾天、哪個場，一眼看完。</p>
+        <p class="section-subtitle">哪幾天練球、抽到哪個場，一眼看完。</p>
     </div>
 
     <div class="card">
@@ -14,7 +14,7 @@
                 <details class="ui-pop">
                     <summary class="court-btn"><i class="fas fa-sliders-h"></i> 篩選 <span class="count-badge" id="court-filter-count" hidden></span></summary>
                     <div class="ui-pop__panel">
-                        <label class="switch-row"><span>只看有場的日子</span><input type="checkbox" class="switch" id="court-only-booked" onchange="setCourtOnlyBooked(this.checked)"></label>
+                        <label class="switch-row"><span>只看練球和有場的日子</span><input type="checkbox" class="switch" id="court-only-booked" onchange="setCourtOnlyBooked(this.checked)"></label>
                         <div class="ui-pop__label">星期</div>
                         <div class="day-picks">
                             {% for value, name in [(1,'一'),(2,'二'),(3,'三'),(4,'四'),(5,'五'),(6,'六'),(0,'日')] %}
