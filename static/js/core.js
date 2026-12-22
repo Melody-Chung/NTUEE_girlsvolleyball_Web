@@ -386,6 +386,7 @@ function getInitialSection(role) {
 
 function showSection(sectionId, options = {}) {
     let requested = sectionId;
+    if (typeof closeNotifications === 'function') closeNotifications();
     sectionId = resolveSection(sectionId);
     if (requested === 'strategy' && isCaptainRole()) setTimeout(openStrategyFold, 0);
     if (requested === 'approval' && typeof settingsState !== 'undefined') { // 帳號 now lives in 設定

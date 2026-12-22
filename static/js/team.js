@@ -89,6 +89,13 @@ function presenceDot(name) {
     return `<i class="presence-dot" data-user="${escapeHtml(name)}" data-status="${status}" title="${PRESENCE_LABELS[status]}"></i>`;
 }
 
+// Without a photo everyone still gets their own steady colour.
+const AVATAR_COLORS = ['#c2543b', '#a8651c', '#5c7a35', '#2b7f6d', '#2f7199', '#5860a6', '#875293', '#a84b6a'];
+function avatarColor(name) {
+    const sum = [...String(name || '')].reduce((total, char) => (total * 31 + char.codePointAt(0)) % 9973, 7);
+    return AVATAR_COLORS[sum % AVATAR_COLORS.length];
+}
+
 // The round avatar: 頭貼 if they set one, else their initial; the status dot on its corner.
 function teamAvatar(name, size = 'sm') {
     const member = teamState.byName[name];
@@ -96,7 +103,7 @@ function teamAvatar(name, size = 'sm') {
     const inner = member?.avatar_url
         ? `<img src="${escapeHtml(member.avatar_url)}" alt="" loading="lazy" decoding="async">`
         : escapeHtml(String(label).charAt(0).toUpperCase());
-    return `<span class="member-avatar fb-avatar${size ? ` fb-avatar--${size}` : ''}${member?.avatar_url ? ' has-photo' : ''}" data-user="${escapeHtml(name || '')}" data-size="${size}">${inner}${presenceDot(name)}</span>`;
+    return `<span class="member-avatar fb-avatar${size ? ` fb-avatar--${size}` : ''}${member?.avatar_url ? ' has-photo' : ''}" style="--av:${avatarColor(name)}" data-user="${escapeHtml(name || '')}" data-size="${size}">${inner}${presenceDot(name)}</span>`;
 }
 
 // Avatars drawn before the roster arrived get their 頭貼 and dot now.
@@ -185,12 +192,12 @@ function renderTeamPage() {
     if (!box) return;
     const active = teamState.members.filter((m) => m.member_type !== 'retired');
     const retired = teamState.members.filter((m) => m.member_type === 'retired');
-    const shown = teamSorted({ active, retired, all: teamState.members }[teamState.filter] || active);
-    const seg = [['active', `現役 ${active.length}`], ['retired', `退休 ${retired.length}`], ['all', '全部']].map(([key, label]) => `
+    const shown = teamSorted((retired.length && { retired, all: teamState.members }[teamState.filter]) || active);
+    const seg = [['active', `現役 ${active.length}`], ['retired', `退休 ${retired.length}`], ['all', '全部']].filter(() => retired.length).map(([key, label]) => `
         <button type="button" role="radio" class="pc-seg__btn${teamState.filter === key ? ' is-active' : ''}" aria-checked="${teamState.filter === key}" onclick="setTeamFilter('${key}')">${label}</button>`).join('');
     box.innerHTML = `
         <div class="tm-toolbar">
-            <div class="pc-seg" role="radiogroup" aria-label="篩選隊員">${seg}</div>
+            ${seg ? `<div class="pc-seg" role="radiogroup" aria-label="篩選隊員">${seg}</div>` : ''}
             <span class="tm-online"><i class="presence-dot presence-dot--inline" data-status="online"></i><span id="tm-online-count">${teamOnlineText()}</span></span>
             <button type="button" class="court-btn" onclick="showSection('profile')"><i class="fas fa-user-edit"></i> 編輯我的資料</button>
         </div>
@@ -261,7 +268,7 @@ function renderProfilePage(me) {
     box.innerHTML = `
         <form class="pf-layout" onsubmit="saveProfile(event)" novalidate>
             <section class="card pf-photo">
-                <div class="pf-photo__img${me.avatar_url ? ' has-photo' : ''}">${avatar}</div>
+                <div class="pf-photo__img${me.avatar_url ? ' has-photo' : ''}" style="--av:${avatarColor(me.username)}">${avatar}</div>
                 <label class="court-btn pf-photo__btn"><i class="fas fa-camera"></i> ${me.avatar_url ? '換頭貼' : '上傳頭貼'}
                     <input type="file" accept="image/*" onchange="uploadAvatar(this)" hidden></label>
                 ${me.avatar_url ? '<button type="button" class="court-btn court-btn--ghost" onclick="removeAvatar()">移除頭貼</button>' : ''}
@@ -274,7 +281,7 @@ function renderProfilePage(me) {
                     <label class="pf-field"><span>系級</span><input name="dept_year" maxlength="20" value="${escapeHtml(me.dept_year)}" placeholder="例如 電機三、電資碩一"></label>
                     <div class="pf-field"><span>職位</span>
                         <div class="pf-readonly">${me.title ? `<span class="tm-badge tm-badge--title">${escapeHtml(me.title)}</span>` : '<span class="muted">沒有</span>'}</div>
-                        <small class="pf-hint">由隊長設定${isCaptainRole(currentRole()) ? '：在 設定 → 帳號 的名單裡改（包括你自己）' : ''}。</small>
+                        <small class="pf-hint">${isCaptainRole(currentRole()) ? '到「設定 → 帳號」改。' : '由隊長設定。'}</small>
                     </div>
                     <div class="pf-field"><span>現役 / 退休</span>
                         <div class="pc-seg" role="radiogroup" aria-label="現役或退休">
@@ -300,7 +307,6 @@ function renderProfilePage(me) {
                     <small class="pf-hint">關掉的話，別人看到你一律是離線；你自己還是看得到。</small>
                 </div>
                 <div class="pf-actions">
-                    <button type="button" class="court-btn court-btn--ghost" onclick="showSection('team')">看隊員</button>
                     <button type="submit" class="court-btn court-btn--primary">儲存</button>
                 </div>
             </section>

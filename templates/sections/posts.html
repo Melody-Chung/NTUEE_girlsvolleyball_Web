@@ -1,14 +1,18 @@
 <div id="posts" class="content-section" data-access="member" style="display:none;">
     <div class="section-heading">
         <h3 class="section-title">貼文</h3>
-        <p class="section-subtitle">隊上所有貼文，可以只看練球文、比賽文或一般貼文；往下滑看更早的。</p>
+        <p class="section-subtitle">練球文、比賽文和大家寫的貼文。</p>
     </div>
     <div class="posts-page">
+        <div id="posts-compose" class="card"></div>
+        <div class="posts-tools">
         <div class="posts-filter pc-seg" role="radiogroup" aria-label="篩選貼文" id="posts-filter">
             <button type="button" role="radio" class="pc-seg__btn is-active" aria-checked="true" data-filter="" onclick="setPostsFilter('')">全部</button>
             <button type="button" role="radio" class="pc-seg__btn" aria-checked="false" data-filter="practice" onclick="setPostsFilter('practice')">練球文</button>
             <button type="button" role="radio" class="pc-seg__btn" aria-checked="false" data-filter="match" onclick="setPostsFilter('match')">比賽文</button>
             <button type="button" role="radio" class="pc-seg__btn" aria-checked="false" data-filter="plain" onclick="setPostsFilter('plain')">一般貼文</button>
+        </div>
+        <label class="search-box"><i class="fas fa-search"></i><input type="search" placeholder="找貼文" aria-label="找貼文" oninput="searchPosts(this.value)"></label>
         </div>
         <div id="posts-feed" class="fb-feed"><p class="panel-placeholder">載入中…</p></div>
         <div id="posts-sentinel" class="posts-page__sentinel" aria-hidden="true"></div>

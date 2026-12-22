@@ -151,11 +151,13 @@ def list_posts():
         where.append("(title LIKE ? ESCAPE '\\' OR body LIKE ? ESCAPE '\\')")
         params += [f"%{escaped}%", f"%{escaped}%"]
     page = max(1, min(500, int(request.args.get("page") or 1) if str(request.args.get("page") or "1").isdigit() else 1))
+    # practice and match posts follow their day; everything together follows when it was posted
+    order = "event_date DESC, id DESC" if category in ("practice", "match") else "created_at DESC, id DESC"
     conn = db.connect()
     clause = " AND ".join(where)
     total = conn.execute(f"SELECT COUNT(*) FROM posts WHERE {clause}", params).fetchone()[0]
     rows = [dict(r) for r in conn.execute(
-        f"SELECT * FROM posts WHERE {clause} ORDER BY event_date DESC, id DESC LIMIT ? OFFSET ?",
+        f"SELECT * FROM posts WHERE {clause} ORDER BY {order} LIMIT ? OFFSET ?",
         params + [PAGE_SIZE, (page - 1) * PAGE_SIZE])]
     posts = _attach(rows)
     return jsonify({"posts": posts, "total": total, "page": page, "page_size": PAGE_SIZE})

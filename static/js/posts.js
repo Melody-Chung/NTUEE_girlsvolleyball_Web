@@ -16,6 +16,12 @@ const COMMENTS_SHOWN = 3;
 
 // --- shared helpers ---------------------------------------------------------
 
+// The same post can be on the home page, the 貼文 page and in a dialog: the one on screen.
+function visiblePost(postId) {
+    const cards = [...document.querySelectorAll(`.fb-post[data-post-id="${postId}"]`)];
+    return cards.find((el) => el.closest('dialog[open]')) || cards.find((el) => el.offsetParent !== null) || cards[0] || null;
+}
+
 function isMatchPost(post) {
     return post.auto && post.category === 'match';
 }
@@ -186,7 +192,7 @@ function startReply(postId, threadId, commentId) {
     if (!post || !target) return;
     replyTarget = { postId, threadId, commentId, username: target.username };
     updatePostEverywhere(post);
-    document.querySelector(`.fb-post[data-post-id="${postId}"] .fb-comment-form--reply input`)?.focus();
+    visiblePost(postId)?.querySelector('.fb-comment-form--reply input')?.focus();
 }
 
 function cancelReply(postId) {
@@ -201,7 +207,7 @@ function toggleComments(postId, open) {
     else expandedComments.delete(postId);
     const post = postCache.get(postId);
     if (post) updatePostEverywhere(post);
-    if (!open) document.querySelector(`.fb-post[data-post-id="${postId}"] .fb-comments`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    if (!open) visiblePost(postId)?.querySelector('.fb-comments')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 }
 
 function isPinnedPractice(post) {
@@ -224,11 +230,16 @@ function renderPostCard(post, { pinned = false } = {}) {
                 </div>
                 <div class="fb-post__actions">
                     ${currentRole() ? `<button type="button" class="icon-btn fb-follow${post.following ? ' is-on' : ''}" title="${post.following ? '已開啟留言通知（按一下關閉）' : '開啟留言通知'}" aria-pressed="${post.following ? 'true' : 'false'}" onclick="togglePostFollow(${post.id})"><i class="${post.following ? 'fas' : 'far'} fa-bell"></i></button>` : ''}
-                    <button type="button" class="icon-btn" title="複製內文（貼到 FB 社團）" onclick="copyPostText(${post.id})"><i class="far fa-copy"></i></button>
-                    ${post.can_edit && !pinned ? `
-                        <label class="icon-btn" title="加照片"><i class="far fa-image"></i><input type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple hidden onchange="uploadPostPhotos(${post.id}, this)"></label>
-                        <button type="button" class="icon-btn" title="編輯" onclick="editPost(${post.id})"><i class="fas fa-pen"></i></button>
-                        <button type="button" class="icon-btn icon-btn--danger" title="刪除" onclick="deletePost(${post.id})"><i class="far fa-trash-alt"></i></button>` : ''}
+                    <details class="ui-pop">
+                        <summary class="icon-btn" aria-label="更多" title="更多"><i class="fas fa-ellipsis-h"></i></summary>
+                        <div class="ui-pop__panel ui-pop__panel--menu" onclick="this.closest('details').open = false">
+                            ${post.can_edit && !pinned ? `
+                                <button type="button" onclick="editPost(${post.id})"><i class="fas fa-pen"></i><span>編輯</span></button>
+                                <button type="button" onclick="pickPostPhotos(${post.id})"><i class="far fa-image"></i><span>加照片</span></button>` : ''}
+                            <button type="button" onclick="copyPostText(${post.id})"><i class="far fa-copy"></i><span>複製內文</span></button>
+                            ${post.can_edit && !pinned ? `<button type="button" class="is-danger" onclick="deletePost(${post.id})"><i class="far fa-trash-alt"></i><span>刪除貼文</span></button>` : ''}
+                        </div>
+                    </details>
                 </div>
             </header>
             <div class="fb-post__content">
@@ -278,7 +289,13 @@ function updatePostEverywhere(post) {
     }
     postCache.set(post.id, post);
     document.querySelectorAll(`.fb-post[data-post-id="${post.id}"]`).forEach((el) => {
-        el.outerHTML = renderPostCard(post, { pinned: el.classList.contains('fb-post--pinned') });
+        const draft = el.querySelector('.fb-comments > .fb-comment-form input')?.value;
+        const fresh = document.createElement('template');
+        fresh.innerHTML = renderPostCard(post, { pinned: el.classList.contains('fb-post--pinned') }).trim();
+        const card = fresh.content.firstElementChild;
+        const input = card.querySelector('.fb-comments > .fb-comment-form input');
+        if (draft && input) input.value = draft; // a half-written comment survives
+        el.replaceWith(card);
     });
     ['feed', 'all'].forEach((key) => {
         postsState[key] = postsState[key].map((p) => (p.id === post.id ? post : p));
@@ -317,8 +334,10 @@ async function refreshPracticePost(postId) {
 // --- composer (首頁) -------------------------------------------------------------
 
 function renderHomeComposer() {
-    const root = document.getElementById('mh-compose');
-    if (!root) return;
+    document.querySelectorAll('#mh-compose, #posts-compose').forEach(renderComposer);
+}
+
+function renderComposer(root) {
     const visibility = APP_CONFIG.posts?.default_visibility || 'members';
     root.innerHTML = `
         <form class="fb-composer" onsubmit="submitComposer(event)">
@@ -367,7 +386,7 @@ function renderComposerPreviews(form) {
     const files = composerFiles.get(form) || [];
     box.innerHTML = files.map((file, index) => `
         <figure class="fb-preview"><img src="${URL.createObjectURL(file)}" alt="">
-            <button type="button" title="移除" onclick="removeComposerPhoto(this, ${index})">&times;</button></figure>`).join('');
+            <button type="button" title="移除" aria-label="移除這張" onclick="removeComposerPhoto(this, ${index})">&times;</button></figure>`).join('');
 }
 
 async function submitComposer(event) {
@@ -388,12 +407,12 @@ async function submitComposer(event) {
             });
             if (files.length) post = (await sendPostPhotos(post.id, files)).post || post;
             composerFiles.delete(form);
-            renderHomeComposer();
+            renderComposer(form.parentElement);
             showToast('已發布', 'success');
             postsState.feed = [post];
             postsState.feedTotal += 1;
             renderHomeFeed();
-            if (postsState.allPage) {
+            if (postsState.allPage && ['', 'plain', undefined].includes(postsState.filter) && !postsState.query) {
                 postsState.all = [post, ...postsState.all];
                 postsState.allTotal += 1;
                 renderAllPosts();
@@ -441,12 +460,15 @@ async function loadAllPosts(more = false) {
     const box = document.getElementById('posts-feed');
     if (!box || !currentRole() || postsState.allLoading) return;
     if (more && postsState.all.length >= postsState.allTotal) return;
+    const composer = document.getElementById('posts-compose');
+    if (composer && !composer.firstElementChild) renderComposer(composer);
     postsState.allLoading = true;
     const page = more ? postsState.allPage + 1 : 1;
     try {
         const filter = postsState.filter || '';
-        const data = await apiJson(`/api/posts?page=${page}${filter ? `&category=${filter}` : ''}`);
-        if (filter !== (postsState.filter || '')) return; // the filter changed while loading
+        const query = postsState.query || '';
+        const data = await apiJson(`/api/posts?page=${page}${filter ? `&category=${filter}` : ''}${query ? `&q=${encodeURIComponent(query)}` : ''}`);
+        if (filter !== (postsState.filter || '') || query !== (postsState.query || '')) return; // changed while loading
         const seen = new Set(more ? postsState.all.map((p) => p.id) : []);
         postsState.all = [...(more ? postsState.all : []), ...data.posts.filter((p) => !seen.has(p.id))];
         postsState.allPage = page;
@@ -469,19 +491,33 @@ function setPostsFilter(filter) {
         btn.classList.toggle('is-active', on);
         btn.setAttribute('aria-checked', on ? 'true' : 'false');
     });
+    reloadPosts();
+}
+
+function reloadPosts() {
     postsState.all = [];
     postsState.allTotal = 0;
     postsState.allLoading = false;
     const box = document.getElementById('posts-feed');
-    if (box) box.innerHTML = '<p class="panel-placeholder">載入中…</p>';
+    if (box) box.innerHTML = '<div class="skeleton skeleton--card"></div>';
     loadAllPosts();
+}
+
+let postsSearchTimer = 0;
+function searchPosts(value) {
+    clearTimeout(postsSearchTimer);
+    postsSearchTimer = setTimeout(() => {
+        if (value.trim() === (postsState.query || '')) return;
+        postsState.query = value.trim();
+        reloadPosts();
+    }, 300);
 }
 
 function renderAllPosts() {
     const box = document.getElementById('posts-feed');
     const sentinel = document.getElementById('posts-sentinel');
     if (!box) return;
-    const empty = { practice: '還沒有練球文。', match: '還沒有比賽文。', plain: '還沒有一般貼文。' }[postsState.filter] || '還沒有貼文。';
+    const empty = postsState.query ? `找不到「${escapeHtml(postsState.query)}」。` : { practice: '還沒有練球文。', match: '還沒有比賽文。', plain: '還沒有一般貼文。' }[postsState.filter] || '還沒有貼文。';
     box.innerHTML = postsState.all.length ? postsState.all.map((p) => renderPostCard(p)).join('') : `<p class="panel-placeholder">${empty}</p>`;
     if (sentinel) {
         const more = postsState.all.length < postsState.allTotal;
@@ -512,6 +548,7 @@ async function submitComment(event, postId, parentId = 0) {
     const body = input.value.trim();
     if (!body) return;
     input.disabled = true;
+    input.value = ''; // so the redraw below doesn't keep it as a draft
     try {
         const post = await apiJson(`/api/posts/${postId}/comments`, { method: 'POST', body: parentId ? { body, parent_id: parentId } : { body } });
         if (parentId) {
@@ -521,10 +558,11 @@ async function submitComment(event, postId, parentId = 0) {
             expandedComments.add(postId);
         }
         updatePostEverywhere(post);
-        if (!parentId) document.querySelector(`.fb-post[data-post-id="${postId}"] .fb-comments > .fb-comment-form input`)?.focus();
+        if (!parentId) visiblePost(postId)?.querySelector('.fb-comments > .fb-comment-form input')?.focus();
     } catch (error) {
         showToast(error.message, 'error');
         input.disabled = false;
+        input.value = body;
     }
 }
 
@@ -540,12 +578,12 @@ async function deleteComment(postId, commentId, isLeave) {
 
 function editPost(postId) {
     const post = postCache.get(postId);
-    const card = document.querySelector(`.fb-post[data-post-id="${postId}"] .fb-post__content`);
+    const card = visiblePost(postId)?.querySelector('.fb-post__content');
     if (!post || !card) return;
     card.innerHTML = `
         <form class="fb-edit" onsubmit="saveEditedPost(event, ${postId})">
             ${post.auto ? `<input name="title" maxlength="120" value="${escapeHtml(post.title)}" aria-label="標題">` : ''}
-            <textarea name="body" rows="5" maxlength="20000" oninput="autoGrowTextarea(this)">${escapeHtml(post.body || '')}</textarea>
+            <textarea name="body" rows="2" maxlength="20000" oninput="autoGrowTextarea(this)">${escapeHtml(post.body || '')}</textarea>
             <div class="fb-composer__bar">
                 <select name="visibility" class="fb-visibility" aria-label="誰看得到">
                     <option value="members" ${post.visibility === 'members' ? 'selected' : ''}>只有隊員</option>
@@ -558,6 +596,7 @@ function editPost(postId) {
     const textarea = card.querySelector('textarea');
     autoGrowTextarea(textarea);
     textarea.focus();
+    textarea.setSelectionRange(textarea.value.length, textarea.value.length);
 }
 
 async function saveEditedPost(event, postId) {
@@ -592,6 +631,15 @@ async function sendPostPhotos(postId, files) {
     }
     if (rejected.length) showToast(`有 ${rejected.length} 張沒有上傳：${rejected[0]}`, 'error', 7000);
     return { saved, post };
+}
+
+function pickPostPhotos(postId) {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'image/jpeg,image/png,image/webp,image/gif';
+    input.multiple = true;
+    input.onchange = () => uploadPostPhotos(postId, input);
+    input.click();
 }
 
 async function uploadPostPhotos(postId, input) {

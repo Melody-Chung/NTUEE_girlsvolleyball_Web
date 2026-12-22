@@ -102,11 +102,14 @@ function renderSettingsPage() {
             <div class="settings-body">${body}</div>
         </div>
         <div class="settings-savebar${settingsState.dirty ? ' is-dirty' : ''}" id="settings-savebar">
-            <span class="settings-savebar__hint">有尚未儲存的變更</span>
-            <button type="button" class="court-btn court-btn--ghost" onclick="loadSettingsPage(true)">放棄變更</button>
-            <button type="button" class="court-btn court-btn--primary" onclick="saveSettings(this)">儲存設定</button>
+            <span class="settings-savebar__hint">有還沒儲存的修改</span>
+            <button type="button" class="court-btn court-btn--ghost" onclick="loadSettingsPage(true)">放棄修改</button>
+            <button type="button" class="court-btn court-btn--primary" onclick="saveSettings(this)">儲存</button>
         </div>
     `;
+    const nav = root.querySelector('.settings-tabs');
+    const activeTab = nav.querySelector('.active');
+    if (activeTab) nav.scrollLeft = activeTab.offsetLeft - (nav.clientWidth - activeTab.offsetWidth) / 2;
     root.querySelectorAll('[data-path]').forEach((input) => {
         const eventName = input.type === 'checkbox' || input.tagName === 'SELECT' ? 'change' : 'input';
         input.addEventListener(eventName, () => {
@@ -125,10 +128,10 @@ function renderMemberSettings() {
         loadPendingUsers();
         loadTeamMembers();
     }, 0);
-    return card('待審核帳號', '<div id="pending-users-container"><p class="panel-placeholder">待審核名單載入中...</p></div>',
-        '審核新隊員申請，通過後即可使用系統。')
-        + card('目前名單與權限', '<div id="team-members-container"><p class="panel-placeholder">隊員名單載入中...</p></div>',
-            '管理隊員權限、現役或退休，方便學期交接時調整角色。');
+    return card('等待審核', '<div id="pending-users-container"><div class="skeleton"></div></div>',
+        '通過後就可以登入。')
+        + card('隊員帳號', '<div id="team-members-container"><div class="skeleton skeleton--card"></div></div>',
+            '點一個人就能改職位、身分和權限。');
 }
 
 // --- small form helpers ---------------------------------------------------
@@ -194,7 +197,7 @@ function renderVenueSettings() {
             <td><input type="text" value="${escapeHtml(item.sn)}" onchange="updateVenueRow(${index}, 'sn', this.value)" inputmode="numeric"></td>
             <td><input type="text" value="${escapeHtml(item.name)}" onchange="updateVenueRow(${index}, 'name', this.value)"></td>
             <td class="center"><input type="checkbox" ${venue.lottery_courts.includes(item.name) ? 'checked' : ''} onchange="toggleLotteryCourt('${escapeHtml(item.name)}', this.checked)"></td>
-            <td><button type="button" class="icon-btn" title="刪除" onclick="removeVenueRow(${index})">✕</button></td>
+            <td><button type="button" class="icon-btn icon-btn--plain" title="刪除" aria-label="刪除" onclick="removeVenueRow(${index})"><i class="fas fa-times"></i></button></td>
         </tr>
     `).join('');
     const slotRows = venue.slots.map((slot, index) => `
@@ -202,7 +205,7 @@ function renderVenueSettings() {
             <td>${escapeHtml(slot.key)}</td>
             <td><input type="number" min="0" max="23" value="${slot.start_hour}" onchange="updateSlotRow(${index}, 'start_hour', this.value)"></td>
             <td><input type="number" min="1" max="24" value="${slot.end_hour}" onchange="updateSlotRow(${index}, 'end_hour', this.value)"></td>
-            <td><button type="button" class="icon-btn" title="刪除" onclick="removeSlotRow(${index})">✕</button></td>
+            <td><button type="button" class="icon-btn icon-btn--plain" title="刪除" aria-label="刪除" onclick="removeSlotRow(${index})"><i class="fas fa-times"></i></button></td>
         </tr>
     `).join('');
     const weekdays = WEEKDAY_LABELS.map((label, index) => `
@@ -344,18 +347,17 @@ function renderAccountSettings() {
                     </div>
                 </div>
             </div>
-            <button type="button" class="icon-btn" title="移除帳號" onclick="removeAccount(${index})">✕</button>
+            <button type="button" class="icon-btn icon-btn--plain" title="移除帳號" aria-label="移除帳號" onclick="removeAccount(${index})"><i class="fas fa-times"></i></button>
         </div>
     `).join('');
     return card('投籤帳號', `
         ${rows}
         <button type="button" class="link-btn" onclick="addAccount()">＋ 新增帳號</button>
         <p class="settings-note">
-            密碼以伺服器上的加密金鑰（Fernet）加密後存進資料庫，網頁上不會再顯示；要查看必須重新輸入你自己的網站密碼，並會記錄在稽核紀錄裡。
-            查詢中籤結果不需要登入，所以這些密碼只用在「送出投籤小幫手」提醒你用哪個帳號登入。
-            「場地表上的名稱」請填場地租借系統公開表格上顯示的借用單位，會自動加入中籤判斷關鍵字。
+            密碼會加密保存，只用在「送出投籤」時提醒你用哪個帳號登入；要查看得再輸入一次你自己的網站密碼。
+            「場地表上的名稱」填場地租借系統上顯示的借用單位，網站靠它認出哪些場是我們的。
         </p>
-    `, `目前 ${accounts.length} 個帳號 × 每個 ${settingsState.config.lottery.tickets_per_account} 張籤。新增、改名或刪除帳號後記得按「儲存設定」。`);
+    `, `目前 ${accounts.length} 個帳號 × 每個 ${settingsState.config.lottery.tickets_per_account} 張籤。`);
 }
 
 function updateAccountField(index, key, value) {
@@ -442,24 +444,28 @@ async function copyTextSilently(text) {
 }
 
 function renderScheduleLine(entry) {
-    if (!entry || !entry.enabled) return '<span class="muted">未啟用</span>';
+    if (!entry || !entry.enabled) return '<span class="muted">現在是關著的。</span>';
     return `下次執行：<strong>${escapeHtml(entry.next_run)}</strong>${entry.last_period ? `（上次：${escapeHtml(entry.last_period)}）` : ''}`;
+}
+
+// 'pull:2027-01' -> 拉場地結果（2027-01）
+function runJobLabel(job) {
+    const [kind, detail] = String(job || '').split(':');
+    const label = { pull: '拉場地結果', auto_pull: '拉場地結果', fb_post: '發 FB', reminder: '投籤提醒', practice_post: '練球文', youtube: '同步 YouTube', youtube_sync: '同步 YouTube' }[kind] || kind;
+    return detail ? `${label}（${detail}）` : label;
 }
 
 function renderAutomationSettings() {
     const schedule = settingsState.schedule || {};
     const runs = settingsState.recentRuns.map((run) => `
-        <tr>
-            <td>${escapeHtml(run.started_at || '')}</td>
-            <td>${escapeHtml(run.job || '')}</td>
-            <td><span class="status-pill status-pill--${escapeHtml(run.status || '')}">${escapeHtml(run.status || '')}</span></td>
-            <td>${escapeHtml(run.message || '')}</td>
-        </tr>
-    `).join('');
+        <li>
+            <span class="status-pill status-pill--${escapeHtml(run.status || '')}">${escapeHtml({ success: '成功', ok: '成功', error: '失敗', running: '進行中', skipped: '略過' }[run.status] || run.status || '')}</span>
+            <div><strong>${escapeHtml(runJobLabel(run.job))}</strong><small>${escapeHtml(`${shortDateLabel(String(run.started_at || '').slice(0, 10))} ${String(run.started_at || '').slice(11, 16)}`)}</small><p>${escapeHtml(run.message || '')}</p></div>
+        </li>`).join('');
     return [
         card('自動拉中籤結果', `
             ${toggleInput('automation.auto_pull_enabled', '每月自動從台大場地系統拉抽籤結果')}
-            <div class="settings-grid">
+            <div class="settings-grid settings-grid--inline">
                 ${field('每月幾號', numberInput('automation.auto_pull_day', 1, 28))}
                 ${field('幾點', numberInput('automation.auto_pull_hour', 0, 23))}
                 ${field('幾分', numberInput('automation.auto_pull_minute', 0, 59))}
@@ -476,7 +482,7 @@ function renderAutomationSettings() {
         `, '場地表是公開資料，不需要登入任何帳號。'),
         card('投籤提醒', `
             ${toggleInput('automation.submit_reminder_enabled', '在網站頂端提醒隊長投籤')}
-            <div class="settings-grid">
+            <div class="settings-grid settings-grid--inline">
                 ${field('每月幾號', numberInput('automation.submit_day', 1, 28))}
                 ${field('幾點', numberInput('automation.submit_hour', 0, 23))}
             </div>
@@ -484,7 +490,7 @@ function renderAutomationSettings() {
         `),
         card('自動發 FB', `
             ${toggleInput('automation.fb_auto_post_enabled', '拉完結果後自動把場地單發到粉絲專頁')}
-            <div class="settings-grid">
+            <div class="settings-grid settings-grid--inline">
                 ${field('每月幾號', numberInput('automation.fb_post_day', 1, 28))}
                 ${field('幾點', numberInput('automation.fb_post_hour', 0, 23))}
             </div>
@@ -503,7 +509,7 @@ function renderAutomationSettings() {
             </div>
         `),
         card('最近執行紀錄', runs
-            ? `<div class="table-scroll"><table class="settings-table"><thead><tr><th>時間</th><th>工作</th><th>狀態</th><th>訊息</th></tr></thead><tbody>${runs}</tbody></table></div>`
+            ? `<ul class="run-log">${runs}</ul>`
             : '<p class="muted">還沒有執行紀錄。</p>'),
     ].join('');
 }
@@ -821,8 +827,8 @@ function renderSecuritySettings() {
             ${toggleInput('security.registration_open', '開放新成員註冊（註冊後仍需隊長核准）')}
             ${field('「記住我」保持登入天數', numberInput('security.session_days', 1, 180))}
         `),
-        card('目前的保護措施', `
-            <ul class="settings-list">
+        card('網站怎麼保護資料', `
+            <details class="settings-fold"><summary>看細節</summary><ul class="settings-list">
                 <li>密碼用 scrypt 雜湊保存，至少 8 碼且需包含英文與數字。</li>
                 <li>登入狀態存在 HttpOnly、SameSite 的簽章 Cookie，前端程式讀不到；所有修改資料的請求都要 CSRF 權杖。</li>
                 <li>權限一律在伺服器端檢查，不再相信瀏覽器 localStorage 的角色。</li>
@@ -834,13 +840,14 @@ function renderSecuritySettings() {
                 <li>網頁加上 Content-Security-Policy，只允許本站與必要的 CDN / YouTube。</li>
                 <li>Google 只要求最小權限：雲端硬碟只能碰網站自己建立的檔案、YouTube 唯讀。</li>
                 <li>部署在 HTTPS 後請設定 <code>VBT_COOKIE_SECURE=1</code>。</li>
-            </ul>
-        `),
+            </ul></details>
+        `, '密碼都加密保存、照片會清掉位置資訊，只有登入的隊員看得到隊內內容。'),
     ].join('');
 }
 
 async function saveSettings(button, { quiet = false } = {}) {
     const run = async () => {
+        const before = JSON.stringify([APP_CONFIG.venue, APP_CONFIG.lottery]);
         try {
             const data = await apiJson('/api/settings', { method: 'POST', body: settingsState.config });
             applySettingsPayload(data);
@@ -848,7 +855,10 @@ async function saveSettings(button, { quiet = false } = {}) {
             if (typeof applyTeamBranding === 'function') applyTeamBranding();
             if (typeof renderFooter === 'function') renderFooter();
             renderSettingsPage();
-            if (!quiet) showToast('設定已儲存。投籤與場地相關的變更會在重新整理頁面後套用。', 'success', 5000);
+            if (quiet) return;
+            showToast('已儲存', 'success');
+            // courts, slots and accounts are read once when the page opens: start again with the new ones
+            if (JSON.stringify([APP_CONFIG.venue, APP_CONFIG.lottery]) !== before) setTimeout(() => location.reload(), 700);
         } catch (error) {
             showToast(error.message || '儲存失敗', 'error');
             throw error;

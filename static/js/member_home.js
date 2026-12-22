@@ -7,7 +7,7 @@ const memberHomeState = {
     upcoming: [],
     selectedDate: '',
     practicePost: null,
-    matchPosts: [],      // [{match, post}] from 10 days before each match
+    matchPosts: [],      // [{match, post}] from 14 days before each match
     courtSummary: [],
     leaveOpen: false,
     draft: null,
@@ -179,7 +179,7 @@ async function loadPracticePost() {
     if (typeof renderHomeFeed === 'function') renderHomeFeed();
 }
 
-// Match posts shown under the 練球文 from 10 days before the match.
+// Match posts shown under the 練球文 from 14 days before the match.
 async function loadUpcomingMatchPosts({ render = true } = {}) {
     if (!currentRole()) return;
     memberHomeState.matchPosts = await apiJson('/api/posts/upcoming_matches').catch(() => []);

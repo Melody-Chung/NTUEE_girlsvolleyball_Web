@@ -176,188 +176,115 @@ window.onclick = function(event) {
 // 3. Captain Panel: Role & User Management
 // ==========================================
 
+const memberAdmin = { users: [] };
+
 async function loadPendingUsers() {
     const container = document.getElementById('pending-users-container');
     if (!container) return;
-    
     try {
-        const response = await fetch('/api/pending_users');
-        const users = await response.json();
-        
-        if (users.length === 0) {
-            container.innerHTML = '<p style="text-align:center; color:var(--text-muted); padding: 20px;">目前沒有待審核申請。</p>';
-            return;
-        }
-        
-        let html = '<ul class="member-list">';
-        users.forEach(user => {
-            html += `
-                <li class="member-row">
-                    <div class="member-row__who">
-                        <span class="member-avatar">${escapeHtml(user.username.charAt(0).toUpperCase())}</span>
-                        <div><strong>${escapeHtml(user.username)}</strong><small>${user.created_at ? `申請於 ${escapeHtml(String(user.created_at).slice(0, 10))}` : '等待審核'}</small></div>
-                    </div>
-                    <div class="member-row__actions">
-                        <button onclick="approveUser(${Number(user.id)}, 'approve')" class="primary-btn-sm">通過</button>
-                        <button onclick="approveUser(${Number(user.id)}, 'reject')" class="danger-btn-sm">拒絕</button>
-                    </div>
-                </li>
-            `;
-        });
-        html += '</ul>';
-        container.innerHTML = html;
-        
+        const users = await apiJson('/api/pending_users');
+        container.closest('.settings-card').hidden = !users.length;
+        container.innerHTML = `<ul class="member-list">${users.map((user) => `
+            <li class="member-row">
+                <div class="member-row__who">
+                    ${userAvatar(user.username)}
+                    <div><strong>${escapeHtml(user.username)}</strong><small>${user.created_at ? `${shortDateLabel(String(user.created_at).slice(0, 10))}申請` : '等待審核'}</small></div>
+                </div>
+                <div class="member-row__actions">
+                    <button type="button" class="court-btn" onclick="approveUser(${Number(user.id)}, 'reject')">拒絕</button>
+                    <button type="button" class="court-btn court-btn--primary" onclick="approveUser(${Number(user.id)}, 'approve')">通過</button>
+                </div>
+            </li>`).join('')}</ul>`;
     } catch (error) {
-        container.innerHTML = '<p style="text-align:center; color:var(--danger-color);">資料載入失敗。</p>';
+        container.innerHTML = `<p class="panel-placeholder panel-placeholder--error">${escapeHtml(error.message)}</p>`;
     }
 }
 
 async function approveUser(userId, action) {
     if (action !== 'approve' && !(await uiConfirm('拒絕這個申請？這個帳號會被刪除，對方要重新註冊。', { ok: '拒絕', danger: true }))) return;
-    
     try {
-        const response = await fetch('/api/approve_user', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ user_id: userId, action: action })
-        });
-        
-        if (response.ok) {
-            loadPendingUsers(); 
-            loadTeamMembers();
-        } else {
-            showToast('操作失敗。', 'error');
-        }
+        await apiJson('/api/approve_user', { method: 'POST', body: { user_id: userId, action } });
+        showToast(action === 'approve' ? '已通過，現在可以登入了' : '已拒絕', 'success');
+        loadPendingUsers();
+        loadTeamMembers();
+        loadTeamDirectory().catch(() => {});
     } catch (error) {
-        console.error('Error:', error);
+        showToast(error.message, 'error');
     }
 }
 
 async function loadTeamMembers() {
     const container = document.getElementById('team-members-container');
     if (!container) return;
-    
     try {
-        const response = await fetch('/api/team_members');
-        const users = await response.json();
-        
-        if (users.length === 0) {
-            container.innerHTML = '<p style="text-align:center; color:var(--text-muted); padding: 20px;">目前沒有其他隊員。</p>';
-            return;
-        }
-        
-        let html = '<ul class="member-list">';
-        users.forEach(user => {
-            const isCaptain = user.role === 'captain' ? 'selected' : '';
-            const isMember = user.role === 'member' ? 'selected' : '';
-            const isSelf = user.username === getCurrentUsername();
-            html += `
-                <li class="member-row">
-                    <div class="member-row__who">
-                        ${typeof userAvatar === 'function' ? userAvatar(user.username) : `<span class="member-avatar">${escapeHtml(user.username.charAt(0).toUpperCase())}</span>`}
-                        <div><strong>${escapeHtml(typeof displayName === 'function' ? displayName(user.username) : user.username)}${isSelf ? '（你）' : ''}</strong><small>${user.last_login_at ? `最近登入 ${escapeHtml(String(user.last_login_at).slice(0, 10))}` : '尚未登入過'}</small></div>
-                    </div>
-                    <div class="member-row__actions">
-                        <input class="member-row__title" value="${escapeHtml(user.title || '')}" maxlength="20" list="member-titles" placeholder="職位"
-                            aria-label="職位" data-was="${escapeHtml(user.title || '')}" onchange="changeMemberTitle('${escapeHtml(user.username)}', this)"
-                            onkeydown="if (event.key === 'Enter') this.blur()">
-                        <select onchange="changeMemberType(${Number(user.id)}, this.value)" aria-label="隊員身分">
-                            <option value="active" ${user.member_type !== 'retired' ? 'selected' : ''}>現役</option>
-                            <option value="retired" ${user.member_type === 'retired' ? 'selected' : ''}>退休</option>
-                        </select>
-                        <select onchange="changeUserRole(${Number(user.id)}, this.value)" aria-label="角色">
-                            <option value="member" ${isMember}>隊員</option>
-                            <option value="captain" ${isCaptain}>隊長</option>
-                        </select>
-                        <button data-name="${escapeHtml(user.username)}" onclick="deleteUser(${Number(user.id)}, this.dataset.name)" class="danger-btn-sm" ${isSelf ? 'disabled title="不能刪除自己"' : ''}>刪除</button>
-                    </div>
-                </li>
-            `;
-        });
-        html += '</ul>';
-        html += `<datalist id="member-titles">${(typeof TEAM_TITLES !== 'undefined' ? TEAM_TITLES : []).map((t) => `<option value="${t}"></option>`).join('')}</datalist>`;
-        html += '<p class="member-list__hint">職位（隊長、器材…）只有隊長能在這裡改，大家會在隊員頁和自己的個人資料看到。</p>';
-        container.innerHTML = html;
-        
+        memberAdmin.users = await apiJson('/api/team_members');
     } catch (error) {
-        container.innerHTML = '<p style="text-align:center; color:var(--danger-color);">名單載入失敗。</p>';
-    }
-}
-
-async function changeMemberTitle(username, input) {
-    const title = input.value.trim();
-    if (title === input.dataset.was) return;
-    try {
-        const res = await apiJson(`/api/team/${encodeURIComponent(username)}/title`, { method: 'PUT', body: { title } });
-        input.value = res.title;
-        input.dataset.was = res.title;
-        if (typeof teamState !== 'undefined' && teamState.byName[username]) {
-            teamState.byName[username].title = res.title;
-            teamState.members = teamState.members.map((m) => (m.username === username ? { ...m, title: res.title } : m));
-        }
-        showToast(res.title ? `職位已改成「${res.title}」` : '已清掉職位', 'success');
-    } catch (error) {
-        input.value = input.dataset.was;
-        showToast(error.message || '更新失敗。', 'error');
-    }
-}
-
-async function changeMemberType(userId, memberType) {
-    try {
-        await apiJson('/api/update_member_type', { method: 'POST', body: { user_id: userId, member_type: memberType } });
-        showToast(memberType === 'retired' ? '已設為退休隊員。' : '已設為現役隊員。', 'success');
-        if (userId === AppSession.user?.id) AppSession.user.member_type = memberType;
-    } catch (error) {
-        showToast(error.message || '更新失敗。', 'error');
-        loadTeamMembers();
-    }
-}
-
-async function deleteUser(userId, name = '') {
-    if (!(await uiConfirm(`刪除「${name}」的帳號？刪掉就救不回來。如果只是不打了，把身分改成「退休」就好。`))) return;
-    
-    try {
-        const response = await fetch('/api/delete_user', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ user_id: userId })
-        });
-        
-        const data = await response.json().catch(() => ({}));
-        if (response.ok) {
-            showToast('已刪除帳號。', 'success');
-            loadTeamMembers();
-        } else {
-            showToast(data.error || '刪除使用者失敗。', 'error');
-        }
-    } catch (error) {
-        console.error('Error:', error);
-    }
-}
-
-async function changeUserRole(userId, newRole) {
-    if (!(await uiConfirm(newRole === 'captain' ? '設為隊長？隊長可以改設定、管理帳號和刪除內容。' : '改回隊員？之後就不能改設定和管理帳號。', { ok: newRole === 'captain' ? '設為隊長' : '改回隊員' }))) {
-        loadTeamMembers(); 
+        container.innerHTML = `<p class="panel-placeholder panel-placeholder--error">${escapeHtml(error.message)}</p>`;
         return;
     }
-    
-    try {
-        const response = await fetch('/api/update_role', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ user_id: userId, new_role: newRole })
-        });
-        
-        const data = await response.json().catch(() => ({}));
-        if (response.ok) {
-            showToast(`身分已更新為${newRole === 'captain' ? '隊長' : '隊員'}。`, 'success');
-        } else {
-            showToast(data.error || '更新身分失敗。', 'error');
-        }
-        loadTeamMembers();
-    } catch (error) {
-        console.error('Error updating role:', error);
-    }
+    const rank = (user) => (user.member_type === 'retired' ? 2 : (user.role === 'captain' ? 0 : 1));
+    const users = [...memberAdmin.users].sort((a, b) => rank(a) - rank(b) || a.username.localeCompare(b.username, 'zh-Hant'));
+    container.innerHTML = `<ul class="member-list">${users.map((user) => `
+        <li><button type="button" class="member-row member-row--open" onclick="editMember(${Number(user.id)})">
+            <span class="member-row__who">
+                ${userAvatar(user.username)}
+                <span><strong>${escapeHtml(displayName(user.username))}${user.username === getCurrentUsername() ? '（你）' : ''}</strong>
+                    <small>${user.last_login_at ? `${shortDateLabel(String(user.last_login_at).slice(0, 10))}登入過` : '還沒登入過'}</small></span>
+            </span>
+            <span class="member-row__tags">
+                ${user.title ? `<span class="tag">${escapeHtml(user.title)}</span>` : ''}
+                ${user.member_type === 'retired' ? '<span class="tag">退休</span>' : ''}
+                ${user.role === 'captain' ? '<span class="tag tag--accent">可管理網站</span>' : ''}
+                <i class="fas fa-chevron-right"></i>
+            </span>
+        </button></li>`).join('')}</ul>`;
+}
+
+// One dialog per person: title, active / retired, permission, delete.
+function editMember(userId) {
+    const user = memberAdmin.users.find((item) => Number(item.id) === Number(userId));
+    if (!user) return;
+    const self = user.username === getCurrentUsername();
+    const type = user.member_type === 'retired' ? 'retired' : 'active';
+    const choice = (label, name, options, value, hint) => `<fieldset class="chip-field"><legend>${label}</legend><div class="chip-row">${options.map(([key, text]) => `
+        <label class="chip"><input type="radio" name="${name}" value="${key}" ${key === value ? 'checked' : ''}><span>${text}</span></label>`).join('')}</div>${hint ? `<p class="chip-field__hint">${hint}</p>` : ''}</fieldset>`;
+    uiSheet({
+        title: displayName(user.username),
+        lead: `帳號：${user.username}`,
+        html: `
+            <label class="sheet-field"><span>職位（可以不填）</span><input name="title" maxlength="20" list="member-titles" value="${escapeHtml(user.title || '')}" placeholder="例如：總務、器材"></label>
+            <datalist id="member-titles">${TEAM_TITLES.map((title) => `<option value="${title}"></option>`).join('')}</datalist>
+            ${choice('身分', 'member_type', [['active', '現役'], ['retired', '退休']], type, '退休的人來練球是登記「會來」，不用請假。')}
+            ${choice('權限', 'role', [['member', '一般隊員'], ['captain', '可管理網站']], user.role === 'captain' ? 'captain' : 'member', '可管理網站的人能改設定、管理帳號、編輯場地和公告。')}`,
+        extra: self ? null : { label: '刪除帳號', danger: true, run: () => deleteUser(user) },
+        onSubmit: async (form) => {
+            const title = form.elements.title.value.trim();
+            const memberType = form.elements.member_type.value;
+            const role = form.elements.role.value;
+            if (role !== user.role && self && !(await uiConfirm('拿掉自己的管理權限？之後要請其他隊長幫你加回來。', { ok: '拿掉', danger: true }))) return false;
+            try {
+                if (title !== (user.title || '')) await apiJson(`/api/team/${encodeURIComponent(user.username)}/title`, { method: 'PUT', body: { title } });
+                if (memberType !== type) await apiJson('/api/update_member_type', { method: 'POST', body: { user_id: user.id, member_type: memberType } });
+                if (role !== user.role) await apiJson('/api/update_role', { method: 'POST', body: { user_id: user.id, new_role: role } });
+            } finally {
+                loadTeamMembers();
+                loadTeamDirectory().catch(() => {});
+            }
+            if (self) AppSession.user.member_type = memberType;
+            showToast('已儲存', 'success');
+            if (self && role !== user.role) location.reload();
+            return true;
+        },
+    });
+}
+
+async function deleteUser(user) {
+    if (!(await uiConfirm(`刪除「${displayName(user.username)}」的帳號？刪掉就救不回來。如果只是不打了，把身分改成「退休」就好。`))) return false;
+    await apiJson('/api/delete_user', { method: 'POST', body: { user_id: user.id } });
+    showToast('已刪除帳號', 'success');
+    loadTeamMembers();
+    loadTeamDirectory().catch(() => {});
+    return true;
 }
 
 

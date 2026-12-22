@@ -44,7 +44,7 @@ function uiDialog({ title, body = '', ok = '確定', cancel = '取消', danger =
         dialog.addEventListener('click', (event) => { if (event.target === dialog && downOnBackdrop && !field?.multiline) dialog.close(); });
         dialog.addEventListener('close', () => { dialog.remove(); resolve(result); }, { once: true });
         dialog.showModal();
-        if (input) { input.focus(); if (!field.multiline) input.select(); } else dialog.querySelector('button[type="submit"]').focus();
+        if (input) { input.focus(); if (!field.multiline) input.select(); } else dialog.querySelector(danger && cancel ? '[data-cancel]' : 'button[type="submit"]').focus();
     });
 }
 

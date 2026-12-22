@@ -2481,3 +2481,62 @@ input.switch:focus-visible { outline: 3px solid var(--ring); outline-offset: 2px
 .frame-stage video { max-height: calc(100dvh - 370px); }
 .frame-youtube { max-width: calc((100dvh - 370px) * 16 / 9); }
 .frame-youtube.is-tall { height: calc(100dvh - 370px); }
+
+/* --- 設定, 隊員 ----------------------------------------------------------------------- */
+.member-avatar:not(.has-photo):not(.fb-avatar--bot):not(.fb-avatar--match) { background: var(--av, var(--accent-color)); }
+.settings-card[hidden] { display: none; }
+#team-members-container .member-list { gap: 0; }
+#team-members-container .member-list li + li { border-top: 1px solid var(--line); }
+.member-row { border: 0; padding: 10px 4px; }
+.member-row--open { width: 100%; padding: 12px 8px; border: 0; border-radius: 12px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.member-row--open:hover { background: var(--surface-2); }
+.member-row__who > span:last-child { display: grid; min-width: 0; line-height: 1.4; }
+.member-row__who strong { font-size: 1rem; font-weight: 600; color: var(--ink); }
+.member-row__who small { font-size: 0.84rem; }
+.member-row__tags { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 6px; }
+.member-row__tags > i { margin-left: 4px; color: var(--line-strong); font-size: 0.8rem; }
+.tag { padding: 3px 10px; border-radius: 999px; background: color-mix(in srgb, var(--ink) 6%, transparent); color: var(--ink-2); font-size: 0.8rem; font-weight: 600; white-space: nowrap; }
+.tag--accent { background: color-mix(in srgb, var(--accent-color) 11%, transparent); color: var(--accent-soft-text); }
+.chip-field__hint { margin: 8px 0 0; color: var(--text-muted); font-size: 0.84rem; line-height: 1.55; }
+.settings-tab { font-weight: 500; color: var(--ink-2); }
+.settings-tab.active { font-weight: 600; }
+.settings-grid--inline { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 12px; }
+.settings-grid--inline input[type="number"] { width: 84px; }
+.settings-table .nowrap { white-space: nowrap; }
+.settings-fold > summary { cursor: pointer; color: var(--interactive-color); font-weight: 600; font-size: 0.92rem; }
+.settings-card .chip-check + small, .settings-card > .link-btn { margin-bottom: 14px; }
+@media (max-width: 640px) {
+    .member-row { grid-template-columns: minmax(0, 1fr) auto; }
+    .member-row__actions { display: flex !important; }
+    .member-row__actions button { width: auto; min-width: 0; }
+    .settings-tabs { padding: 6px; scrollbar-width: none; }
+    .settings-tabs::-webkit-scrollbar { display: none; }
+    .account-card { position: relative; flex-direction: row; flex-wrap: wrap; gap: 12px; }
+    .account-card > .icon-btn { position: absolute; top: 14px; right: 0; }
+    .account-card .settings-grid--tight { flex-basis: 100%; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+    .account-card__badge { width: 34px; height: 34px; }
+    .frame-stage video { max-height: 48dvh; min-height: 180px; }
+    .frame-youtube.is-tall { height: 48dvh; }
+}
+
+#team-members-container .member-list li, #pending-users-container li { list-style: none; }
+#team-members-container .member-list, #pending-users-container .member-list { margin: 0; padding: 0; }
+.run-log { margin: 0; padding: 0; list-style: none; }
+.run-log li { display: flex; gap: 12px; align-items: flex-start; padding: 12px 0; }
+.run-log li + li { border-top: 1px solid var(--line); }
+.run-log strong { font-weight: 600; font-size: 0.95rem; }
+.run-log small { margin-left: 8px; color: var(--text-muted); }
+.run-log p { margin: 3px 0 0; color: var(--ink-2); font-size: 0.88rem; overflow-wrap: anywhere; }
+.settings-actions input[type="date"], .settings-actions input[type="month"] { width: auto; flex: 0 1 200px; }
+.pf-photo__img:not(.has-photo) { background: var(--av, var(--accent-color)); }
+
+/* --- 貼文 --------------------------------------------------------------------------- */
+.posts-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 16px 0; }
+.posts-tools .pc-seg { margin: 0; }
+.posts-tools .search-box { flex: 1 1 180px; min-width: 0; }
+.fb-post__actions .ui-pop > summary { cursor: pointer; }
+.fb-post__actions .ui-pop__panel--menu { width: 176px; }
+#posts-compose { margin: 0; padding: 12px 16px; }
+#posts-compose:empty { display: none; }
+.fb-edit .fb-composer__bar .court-btn--ghost { margin-left: auto; }
+.fb-edit .fb-composer__bar .court-btn--ghost + .court-btn--primary { margin-left: 0; }
