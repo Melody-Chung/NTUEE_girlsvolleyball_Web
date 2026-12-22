@@ -159,9 +159,11 @@ def clear_failures(username: str):
 
 def validate_new_password(password: str) -> str | None:
     if len(password or "") < MIN_PASSWORD_LENGTH:
-        return f"密碼至少需要 {MIN_PASSWORD_LENGTH} 個字元。"
-    if password.isdigit() or password.isalpha():
-        return "密碼請混合英文字母與數字（或符號）。"
+        return f"密碼太短：現在 {len(password or '')} 個字，至少要 {MIN_PASSWORD_LENGTH} 個。"
+    if password.isdigit():
+        return "密碼只有數字，請加上英文字母。"
+    if password.isalpha():
+        return "密碼只有英文字母，請加上數字。"
     return None
 
 

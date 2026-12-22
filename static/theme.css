@@ -2858,3 +2858,6 @@ body.role-guest .home-side > .home-news { order: 3; }
 @media (max-width: 640px) { .court-day__friendly { white-space: normal; } }
 .pc-match--friendly small { white-space: normal; }
 @media (max-width: 640px) { .pc-match--friendly { justify-content: center; text-align: center; } body.role-guest .pc-court { white-space: normal; } }
+
+/* a login that failed */
+.login-card input.is-wrong, .login-card input.is-wrong:focus { border-color: var(--bad) !important; box-shadow: 0 0 0 3px var(--bad-soft) !important; }

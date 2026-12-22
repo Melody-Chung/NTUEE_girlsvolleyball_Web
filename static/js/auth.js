@@ -31,6 +31,7 @@ function toggleAuthMode(mode) {
     const regMsg = document.getElementById('reg-message');
 
     if (errorMsg) errorMsg.style.display = 'none';
+    document.querySelectorAll('.login-card .is-wrong').forEach((field) => { field.classList.remove('is-wrong'); field.removeAttribute('aria-invalid'); });
     if (regMsg) regMsg.innerText = '';
 
     if (!loginForm || !registerForm) {
@@ -48,6 +49,22 @@ function toggleAuthMode(mode) {
     }
 }
 
+// It didn't work: the card shakes its head, and the fields to check turn red until they are typed in again.
+function shakeCard(message, wrongIds = []) {
+    const card = message.closest('.login-card');
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        card.animate([0, -10, 9, -7, 5, -2, 0].map((x) => ({ transform: `translateX(${x}px)` })), { duration: 420, easing: 'ease-out' });
+        navigator.vibrate?.(60); // phones that can
+    }
+    const fields = wrongIds.map((id) => document.getElementById(id));
+    const clear = () => fields.forEach((field) => { field.classList.remove('is-wrong'); field.removeAttribute('aria-invalid'); });
+    fields.forEach((field) => {
+        field.classList.add('is-wrong');
+        field.setAttribute('aria-invalid', 'true');
+        field.addEventListener('input', clear, { once: true });
+    });
+}
+
 function togglePasswordVisibility(inputId, button) {
     const input = document.getElementById(inputId);
     const show = input.type === 'password';
@@ -61,12 +78,14 @@ async function handleRegister() {
     const username = document.getElementById('reg-username').value.trim();
     const password = document.getElementById('reg-password').value;
     const messageEl = document.getElementById('reg-message');
-    const setMessage = (text, ok) => {
+    const setMessage = (text, ok, wrongIds = []) => {
         messageEl.className = `auth-message ${ok ? 'is-success' : 'is-error'}`;
         messageEl.innerText = text;
+        if (!ok) shakeCard(messageEl, wrongIds);
     };
 
-    if (!username || !password) return setMessage('請填寫所有欄位。', false);
+    const empty = [!username && 'reg-username', !password && 'reg-password'].filter(Boolean);
+    if (empty.length) return setMessage(empty.length > 1 ? '請填姓名和密碼。' : username ? '還沒填密碼。' : '還沒填姓名。', false, empty);
 
     try {
         const data = await apiJson('/api/register', { method: 'POST', body: { username, password } });
@@ -87,7 +106,7 @@ async function handleRegister() {
             document.getElementById('login-password').focus();
         }, 1200);
     } catch (error) {
-        setMessage(error.message || '註冊失敗。', false);
+        setMessage(error.message, false, error.payload?.field ? [`reg-${error.payload.field}`] : []);
     }
 }
 
@@ -97,9 +116,12 @@ async function handleLogin() {
     const remember = document.getElementById('login-remember')?.checked ?? true;
     const errorMsg = document.getElementById('login-error');
 
-    if (!username || !password) {
-        errorMsg.innerText = '請輸入姓名與密碼。';
+    const empty = [!username && 'username', !password && 'login-password'].filter(Boolean);
+    if (empty.length) {
+        errorMsg.innerText = empty.length > 1 ? '請填帳號和密碼。' : username ? '還沒填密碼。' : '還沒填帳號。';
         errorMsg.style.display = 'block';
+        shakeCard(errorMsg, empty);
+        document.getElementById(empty[0]).focus();
         return;
     }
 
@@ -129,8 +151,9 @@ async function handleLogin() {
         if (data.user.temp_password) openChangePassword(password);
         else showToast(`嗨，${data.user.username}！`, 'success');
     } catch (error) {
-        errorMsg.innerText = error.message || '登入失敗。';
+        errorMsg.innerText = error.message;
         errorMsg.style.display = 'block';
+        shakeCard(errorMsg, error.status === 401 ? ['username', 'login-password'] : []); // not when it is the network or a waiting account
         document.getElementById('login-password').select();
     } finally {
         button.disabled = false;
@@ -367,8 +390,9 @@ async function submitChangePassword(event) {
     const oldPassword = document.getElementById('old-password').value;
     const newPassword = document.getElementById('new-password').value;
     const messageEl = document.getElementById('cp-message');
-    const fail = (text) => { messageEl.className = 'auth-message is-error'; messageEl.innerText = text; };
-    if (!oldPassword || !newPassword) return fail('請填寫所有欄位。');
+    const fail = (text, wrongIds = []) => { messageEl.className = 'auth-message is-error'; messageEl.innerText = text; shakeCard(messageEl, wrongIds); };
+    const empty = [!oldPassword && 'old-password', !newPassword && 'new-password'].filter(Boolean);
+    if (empty.length) return fail(empty.length > 1 ? '請填目前密碼和新密碼。' : oldPassword ? '還沒填新密碼。' : '還沒填目前密碼。', empty);
     messageEl.innerText = '';
     await withButtonLoading(event.target.querySelector('button[type="submit"]'), '更新中', async () => {
         try {
@@ -378,7 +402,7 @@ async function submitChangePassword(event) {
             closeChangePassword();
             showToast('密碼已更新，其他裝置會自動登出。', 'success', 5000);
         } catch (error) {
-            fail(error.message || '密碼更新失敗。');
+            fail(error.message, error.payload?.field ? [`${error.payload.field}-password`] : []);
         }
     });
 }

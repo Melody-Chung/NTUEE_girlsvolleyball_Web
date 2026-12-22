@@ -25,7 +25,8 @@ from ..services import notify
 from ..team_config import get_config
 
 bp = Blueprint("auth", __name__)
-GENERIC_LOGIN_ERROR = "帳號或密碼錯誤。"
+# never says which of the two: that would tell a stranger who has an account
+GENERIC_LOGIN_ERROR = "帳號或密碼不對。帳號是註冊時填的姓名，忘記密碼請隊長重設。"
 # Pre-computed hash so failed lookups take as long as real password checks.
 _DUMMY_HASH = generate_password_hash("dummy-password-for-timing")
 
@@ -76,16 +77,17 @@ def register():
     if not username or not password:
         return jsonify({"error": "請輸入姓名與密碼。"}), 400
     if len(username) > 40:
-        return jsonify({"error": "名稱太長了。"}), 400
+        return jsonify({"error": "姓名太長了，最多 40 個字。", "field": "username"}), 400
     first_captain = not has_any_captain()
     if not first_captain and not get_config()["security"]["registration_open"]:
-        return jsonify({"error": "目前未開放註冊，請聯絡隊長。"}), 403
+        return jsonify({"error": "現在沒有開放註冊，請找隊長。"}), 403
     problem = validate_new_password(password)
     if problem:
-        return jsonify({"error": problem}), 400
+        return jsonify({"error": problem, "field": "password"}), 400
     taken = db.select_one("users", "id, status", [("eq", "username", username)])
     if taken and taken["status"] != "rejected":
-        return jsonify({"error": "這個名稱已經有人使用。"}), 400
+        waiting = "，正在等隊長通過" if taken["status"] == "pending" else "，如果是你就直接登入"
+        return jsonify({"error": f"「{username}」已經註冊過了{waiting}。", "field": "username"}), 400
     if taken:  # turned down before: they may ask again
         db.delete("users", [("eq", "id", taken["id"])])
     db.insert("users", {
@@ -111,7 +113,7 @@ def login():
     password = str(data.get("password") or "")
     remember = bool(data.get("remember", True))
     if is_throttled(username):
-        return jsonify({"error": "嘗試次數過多，請 15 分鐘後再試。"}), 429
+        return jsonify({"error": "錯太多次，先鎖住了，15 分鐘後再試。"}), 429
 
     user = db.select_one("users", "id, username, password, role, status, member_type, temp_password",
                          [("eq", "username", username)])
@@ -124,7 +126,7 @@ def login():
     if user["status"] == "pending":
         return jsonify({"error": "隊長還沒通過你的申請，通過後就能登入。"}), 403
     if user["status"] != "approved":
-        return jsonify({"error": "帳號申請未通過。"}), 403
+        return jsonify({"error": "隊長沒有通過這個申請。可以重新註冊一次，或直接問隊長。"}), 403
 
     clear_failures(username)
     # Transparently upgrade old hashes to the current algorithm.
@@ -154,10 +156,10 @@ def change_password():
     new_password = str(data.get("new_password") or "")
     user = db.select_one("users", "id, username, password, role, status", [("eq", "id", current_user()["id"])])
     if not check_password_hash(user["password"], old_password):
-        return jsonify({"error": "目前密碼不正確。"}), 401
+        return jsonify({"error": "目前密碼不對，請再輸入一次。", "field": "old"}), 401
     problem = validate_new_password(new_password)
     if problem:
-        return jsonify({"error": problem}), 400
+        return jsonify({"error": problem, "field": "new"}), 400
     db.update("users", {"password": _hash(new_password), "temp_password": 0}, [("eq", "id", user["id"])])
     # Other devices are signed out (their session stamp no longer matches).
     login_user(user, True, get_config()["security"]["session_days"])
