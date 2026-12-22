@@ -71,6 +71,27 @@ def create_app() -> Flask:
         response.headers["Cache-Control"] = "private, no-cache"
         return response
 
+    @app.route("/manifest.webmanifest")
+    def manifest():
+        """Lets phones put the site on the home screen with its own name and icon."""
+        from .team_config import public_config
+
+        team_info = public_config()["team"]
+        response = jsonify({
+            "name": team_info["name"],
+            "short_name": team_info.get("short_name") or team_info["name"],
+            "lang": "zh-Hant",
+            "start_url": "/",
+            "scope": "/",
+            "display": "standalone",
+            "background_color": "#f5f3ef",
+            "theme_color": "#ffffff",
+            "icons": [{"src": f"/static/img/icon-{size}.png", "sizes": f"{size}x{size}", "type": "image/png",
+                       "purpose": purpose} for size in (192, 512) for purpose in ("any", "maskable")],
+        })
+        response.mimetype = "application/manifest+json"
+        return response
+
     @app.route("/api/ping", methods=["GET", "HEAD"])
     def ping():
         return "ok", 200, {"Content-Type": "text/plain; charset=utf-8"}

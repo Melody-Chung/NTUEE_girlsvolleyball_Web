@@ -314,6 +314,7 @@ function syncSidebarPinButton() {
 function applyThemeMode(mode) {
     const resolvedMode = mode === 'dark' ? 'dark' : 'light';
     document.documentElement.dataset.themeMode = resolvedMode;
+    window.paintBrowserBar?.();
     localStorage.setItem(THEME_MODE_KEY, resolvedMode);
     syncThemeModeButton();
     refreshThemeSensitiveViews();

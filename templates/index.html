@@ -3,9 +3,19 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-    <meta name="theme-color" content="{{ app_config.team.accent_color }}">
+    <meta name="theme-color" content="#ffffff">
     <title>{{ app_config.team.name }}</title>
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%8F%90%3C/text%3E%3C/svg%3E">
+    <meta name="description" content="{{ app_config.team.name }}的網站：練球場地、菜單、比賽和影片。">
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="{{ app_config.team.name }}">
+    <meta property="og:description" content="練球場地、菜單、比賽和影片都在這裡。">
+    <meta property="og:url" content="{{ request.url_root }}">
+    <meta property="og:image" content="{{ url_for('static', filename='img/icon-512.png', _external=True) }}">
+    <meta name="twitter:card" content="summary">
+    <link rel="manifest" href="/manifest.webmanifest">
+    <link rel="apple-touch-icon" href="{{ url_for('static', filename='img/apple-touch-icon.png', v=static_asset_version) }}">
+    <meta name="apple-mobile-web-app-title" content="{{ app_config.team.short_name or app_config.team.name }}">
+    <link rel="icon" type="image/png" href="{{ url_for('static', filename='img/icon-192.png', v=static_asset_version) }}">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@600;700;900&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.4/css/all.min.css">
@@ -13,6 +23,10 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='modules.css', v=static_asset_version) }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='theme.css', v=static_asset_version) }}">
     <script>
+        // the browser's own bar has the colour of the top bar (light / dark)
+        window.paintBrowserBar = () => {
+            document.querySelector('meta[name="theme-color"]').content = document.documentElement.dataset.themeMode === 'dark' ? '#0e141d' : '#ffffff';
+        };
         window.APP_BOOTSTRAP = {
             serverToday: {{ server_today | tojson }},
             config: {{ app_config | tojson }},
@@ -24,6 +38,7 @@
         (() => {
             const root = document.documentElement;
             try { root.dataset.themeMode = localStorage.getItem('vbt_theme_mode') === 'dark' ? 'dark' : 'light'; } catch (error) { /* private window */ }
+            window.paintBrowserBar();
             const accent = window.APP_BOOTSTRAP.config.team.accent_color || '';
             if (/^#[0-9a-f]{6}$/i.test(accent)) {
                 root.style.setProperty('--accent-color', accent);
