@@ -5,14 +5,12 @@ window.addEventListener('load', loadAnnouncements);
 
 async function loadAnnouncements() {
     try {
-        const response = await fetch('/api/announcements');
-        if (response.ok) {
-            const data = await response.json();
-            window.currentAnnouncementsRaw = data.content; // 記住純文字，編輯時要用
-            renderAnnouncements(data.content);
-        }
+        const data = await apiJson('/api/announcements');
+        window.currentAnnouncementsRaw = data.content; // 記住純文字，編輯時要用
+        renderAnnouncements(data.content);
     } catch (error) {
         console.error('Error loading announcements:', error);
+        document.getElementById('announcement-content').innerHTML = '<p class="muted">公告載入失敗。<button type="button" class="link-btn" onclick="loadAnnouncements()">再試一次</button></p>';
     }
 }
 
@@ -31,6 +29,7 @@ function renderAnnouncements(rawText) {
 }
 
 function openEditAnnouncement() {
+    if (window.currentAnnouncementsRaw === undefined) return showToast('公告還沒載入，等一下再試', 'error'); // else saving would blank it
     document.getElementById('announcement-textarea').value = window.currentAnnouncementsRaw || '';
     document.getElementById('edit-announcement-overlay').style.setProperty('display', 'flex', 'important');
 }
@@ -73,8 +72,7 @@ async function loadShowcaseSlider() {
     if (!container) return;
 
     try {
-        const response = await fetch('/api/showcase_photo_assets');
-        const photos = await response.json();
+        const photos = await apiJson('/api/showcase_photo_assets');
 
         if (!photos || photos.length === 0) {
             clearInterval(sliderInterval);

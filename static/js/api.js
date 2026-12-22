@@ -35,9 +35,17 @@ window.fetch = async function appFetch(input, init = {}) {
         }
     }
     if (sameOrigin && response.status === 401 && AppSession.user) {
-        // Session expired on the server: drop back to guest mode.
-        AppSession.user = null;
-        applyRoleClasses(null);
+        // Signed out on the server (expired, or the password was changed elsewhere): ask to sign in again
+        // on the same page, so nothing half-written is lost. A wrong password is a 401 too, without the code.
+        const payload = await response.clone().json().catch(() => ({}));
+        if (payload.code === 'auth_required' && AppSession.user) {
+            AppSession.user = null;
+            AppSession.expired = true;
+            openLogin();
+            const note = document.getElementById('login-error');
+            note.innerText = '登入過期了，請再登入一次。';
+            note.style.display = 'block';
+        }
     }
     return response;
 };
@@ -58,10 +66,15 @@ async function apiJson(url, options = {}) {
         init.headers = { 'Content-Type': 'application/json', ...(init.headers || {}) };
         init.body = JSON.stringify(init.body);
     }
-    const response = await fetch(url, init);
+    let response;
+    try {
+        response = await fetch(url, init);
+    } catch (cause) { // the browser's own message is English ("Failed to fetch")
+        throw Object.assign(new Error('連不上網站，請檢查網路再試一次'), { status: 0, cause });
+    }
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
-        const error = new Error(data.error || `HTTP ${response.status}`);
+        const error = new Error(data.error || (response.status === 413 ? '檔案太大了' : '網站出了點問題，請再試一次'));
         error.status = response.status;
         error.payload = data;
         throw error;
@@ -165,6 +178,11 @@ function courtShortLabel(court) {
 }
 
 // ---- toast notifications ---------------------------------------------------
+// "It didn't load", with a way to try again. `retry` is the code its button runs.
+function loadFailedHtml(message, retry) {
+    return `<div class="empty-state"><i class="fas fa-cloud" aria-hidden="true"></i><strong>載入失敗</strong><p>${escapeHtml(message || '')}</p><button type="button" class="court-btn" onclick="${retry}">再試一次</button></div>`;
+}
+
 function showToast(message, type = 'info', timeout = type === 'error' ? 5000 : 3200) {
     let host = document.getElementById('toast-host');
     if (!host) {

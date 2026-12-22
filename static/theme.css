@@ -1802,7 +1802,7 @@ input[type="checkbox"], input[type="radio"], input[type="range"], progress { acc
 .skeleton--card { height: 168px; border-radius: var(--radius-lg); }
 @keyframes skeleton { to { background-position: -200% 0; } }
 .empty-state { display: grid; justify-items: center; gap: 6px; padding: 40px 20px; text-align: center; color: var(--text-muted); }
-.empty-state i { font-size: 1.8rem; opacity: 0.45; margin-bottom: 4px; }
+.empty-state > i { font-size: 1.8rem; opacity: 0.45; margin-bottom: 4px; }
 .empty-state strong { color: var(--ink); font-size: 1.02rem; }
 .empty-state p { margin: 0; font-size: 0.9rem; max-width: 34em; line-height: 1.6; }
 .empty-state .court-btn { margin-top: 10px; }
@@ -1905,13 +1905,18 @@ button.toggle-password:hover { color: var(--ink); background: var(--surface-2); 
 @media (min-width: 1080px) {
     body.role-member .home-grid, body.role-captain .home-grid { grid-template-columns: minmax(0, 1fr) minmax(360px, 420px); gap: 28px; align-items: start; }
     body.role-member .member-home, body.role-captain .member-home { grid-column: 1; grid-row: 1; }
-    body.role-member .home-side, body.role-captain .home-side { grid-column: 2; }
+    body.role-member .home-side, body.role-captain .home-side { grid-column: 2; grid-row: 1; }
 }
-/* narrower: photo, news, feed, then the calendar */
+/* narrower: hello, news, what's next, the calendar, then the photos */
 @media (max-width: 1079.98px) {
     body.role-member .home-side, body.role-captain .home-side { display: contents; }
-    .home-side > .practice-cal { order: 3; }
-    .member-home { order: 2; }
+    body.role-member .member-home, body.role-captain .member-home { display: contents; }
+    .mh-greeting { order: 1; }
+    .home-side > .home-news { order: 2; }
+    .mh-compose { order: 3; }
+    #mh-feed { order: 4; }
+    .home-side > .practice-cal { order: 5; }
+    body.role-member .home-side > .showcase-slider-container, body.role-captain .home-side > .showcase-slider-container { order: 6; }
 }
 .content-section#home { max-width: 1240px; width: 100%; margin: 0 auto; }
 
@@ -2540,3 +2545,37 @@ input.switch:focus-visible { outline: 3px solid var(--ring); outline-offset: 2px
 #posts-compose:empty { display: none; }
 .fb-edit .fb-composer__bar .court-btn--ghost { margin-left: auto; }
 .fb-edit .fb-composer__bar .court-btn--ghost + .court-btn--primary { margin-left: 0; }
+
+/* --- 登入 --------------------------------------------------------------------------- */
+.login-card__note { margin: -4px 2px 14px; color: var(--text-muted); font-size: 0.86rem; line-height: 1.55; text-align: left; }
+.password-wrapper { position: relative; margin-bottom: 12px; }
+.password-wrapper input { margin: 0 !important; }
+.password-wrapper button.toggle-password { top: 0; bottom: 0; right: 6px; margin: auto 0; transform: none; }
+.form-message:empty { display: none; }
+
+.content-wrapper { scroll-padding: 16px 0 calc(24px + var(--tabbar-h, 0px)); }
+.ui-dialog .court-btn.ui-dialog__danger, .ui-dialog .court-btn.ui-dialog__danger:hover, .ui-dialog .court-btn.ui-dialog__danger:focus-visible { color: #fff; border-color: transparent; }
+
+/* --- 黑夜模式 -------------------------------------------------------------------------- */
+.fb-avatar--bot { background: #16213a !important; color: #fff !important; }
+html[data-theme-mode="dark"] .fb-avatar--bot { background: #34425f !important; }
+html .avatar.circle-orange, html[data-theme-mode="dark"] .avatar.circle-orange { background: var(--av, var(--accent-color)) !important; }
+.mb-add input, html[data-theme-mode="dark"] .mb-add input { background: none !important; border: 0 !important; box-shadow: none !important; }
+@media (max-width: 640px) {
+    .lu-tools__end > .court-btn > span { display: none; }
+    .tm-toolbar { justify-content: space-between; }
+}
+.main-content .app-footer, .app-footer { margin-left: 0; margin-right: 0; margin-bottom: 0; padding: 20px 0; }
+.lu-tools__end > .court-btn { flex: 0 0 auto; }
+@media (max-width: 380px) { .mb-card .icon-btn { width: 26px; } }
+
+/* --- 投籤紀錄 -------------------------------------------------------------------------- */
+.lottery-table .lottery-edit-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.lottery-table .lottery-edit-row { display: grid; grid-template-columns: 1fr; gap: 4px; justify-items: stretch; margin: 0; text-align: center; }
+.lottery-table .lottery-edit-row label { width: auto; font-size: 0.78rem; color: var(--text-muted); }
+.lottery-table .lottery-edit-row select { width: 100%; height: 34px; min-width: 0; padding: 0 4px; text-align-last: center; }
+.lottery-table td { vertical-align: middle; }
+@media (max-width: 640px) { .lottery-table .lottery-edit-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; } }
+.lottery-slot-display { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.lottery-slot-line { display: inline-flex; width: auto; gap: 8px; padding: 5px 11px; border: 0; border-radius: 9px; background: var(--surface-2); }
+.lottery-slot-line strong::before { content: '×'; margin-right: 2px; font-weight: 400; color: var(--text-muted); }

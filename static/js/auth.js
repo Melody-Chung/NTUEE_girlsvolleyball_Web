@@ -4,12 +4,14 @@
 
 function openLogin() {
     document.getElementById('login-overlay').style.setProperty('display', 'flex', 'important');
-    toggleAuthMode('login'); 
+    toggleAuthMode('login');
+    if (matchMedia('(hover: hover)').matches) document.getElementById('username').focus(); // on phones the keyboard would jump up
 }
 
 function closeLogin() {
     document.getElementById('login-overlay').style.setProperty('display', 'none', 'important');
     if (!currentRole()) uiPendingPage = '';
+    if (AppSession.expired && !currentRole()) location.reload(); // carry on as a visitor
 }
 
 function toggleAuthMode(mode) {
@@ -88,6 +90,7 @@ async function handleLogin() {
         const data = await apiJson('/api/login', { method: 'POST', body: { username, password, remember } });
         AppSession.user = data.user;
         AppSession.csrf = data.csrf_token || AppSession.csrf;
+        AppSession.expired = false;
         errorMsg.style.display = 'none';
         document.getElementById('login-password').value = '';
         closeLogin();
@@ -296,6 +299,7 @@ function openChangePassword() {
     document.getElementById('cp-message').innerText = '';
     document.getElementById('old-password').value = '';
     document.getElementById('new-password').value = '';
+    if (matchMedia('(hover: hover)').matches) document.getElementById('old-password').focus();
     
     // 自動關閉頭像下拉選單
     const menu = document.getElementById('avatarMenu');

@@ -46,7 +46,7 @@ async function loadPracticeCalendar(month) {
         practiceCalState.data[month] = await apiJson(`/api/practice_calendar?month=${month}`);
         renderPracticeCalendar();
     } catch (error) {
-        root.innerHTML = `<p class="strategy-note">${escapeHtml(error.message)}</p>`;
+        root.innerHTML = loadFailedHtml(error.message, `loadPracticeCalendar('${month}')`);
     }
 }
 
@@ -275,6 +275,7 @@ function selectPracticeDay(date) {
     practiceCalState.editingMatch = 0;
     practiceCalState.matchOpen = false;
     renderPracticeCalendar();
+    if (practiceCalState.selected) document.getElementById('pc-editor')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 }
 
 async function savePracticeDay(date, practice, start, end) {

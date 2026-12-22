@@ -449,7 +449,7 @@ async function loadCourtStatus() {
 
 async function deleteCourtOnlyMonth(monthId) {
     if (!monthId) return;
-    if (!(await uiConfirm(`確定要刪除 ${monthId} 的場地狀態資料嗎？投籤紀錄會保留。`))) return;
+    if (!(await uiConfirm(`刪除 ${lotteryMonthName(monthId)}的場地結果？投籤紀錄會留著。`))) return;
     try {
         const response = await fetch(`/api/court_status/${monthId}?scope=court`, { method: 'DELETE' });
         const data = await response.json();
@@ -468,7 +468,7 @@ async function deleteCourtOnlyMonth(monthId) {
 
 async function deleteBidOnlyMonth(monthId) {
     if (!monthId) return;
-    if (!(await uiConfirm(`確定要刪除 ${monthId} 的投籤資料嗎？場地狀態會保留。`))) return;
+    if (!(await uiConfirm(`刪除 ${lotteryMonthName(monthId)}的投籤紀錄？場地結果會留著。`))) return;
     try {
         const response = await fetch(`/api/lottery_bids/${monthId}`, { method: 'DELETE' });
         const data = await response.json();
@@ -543,8 +543,7 @@ function transformCourtData(rawData) {
 // and by the member home panel ("有場沒場").
 async function loadCourtMonthRows(monthId, options = {}) {
     if (!options.force && courtStatusCache[monthId]) return getCourtRowsForMonth(monthId, false);
-    const response = await fetch(`/api/court_status/${monthId}`);
-    const responseData = await response.json();
+    const responseData = await apiJson(`/api/court_status/${monthId}`);
     let rawData = responseData.drawresult || responseData.data || responseData;
 
     if (rawData.content && typeof rawData.content === 'string') {
@@ -566,7 +565,7 @@ async function fetchAndDisplayCourt(monthId, elementId) {
     } catch (error) {
         console.error(`Failed to load court status for ${monthId}`, error);
         const displayDiv = document.getElementById(elementId);
-        if (displayDiv) displayDiv.innerHTML = '<div class="empty-state"><i class="fas fa-cloud"></i><strong>場地載入失敗</strong><p>可能是網路不穩。</p><button type="button" class="court-btn" onclick="loadCourtStatus()">再試一次</button></div>';
+        if (displayDiv) displayDiv.innerHTML = loadFailedHtml(error.message, 'loadCourtStatus()');
     }
 }
 

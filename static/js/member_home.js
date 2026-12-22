@@ -269,7 +269,7 @@ function mhPracticeContent(post) {
             </div>`;
     }).join('');
     const menuNote = isNext
-        ? `<div class="pp-menu__head">預計菜單${menu.updated_at ? `<small>更新於 ${escapeHtml(menu.updated_at)}</small>` : ''}${hasMenu ? '' : '<small>隊長還沒排這次的菜單</small>'}</div>`
+        ? `<div class="pp-menu__head">預計菜單${menu.updated_at ? `<small>${shortDateLabel(String(menu.updated_at).slice(0, 10))}更新</small>` : ''}${hasMenu ? '' : '<small>隊長還沒排這次的菜單</small>'}</div>`
         : '';
 
     const mine = mhMyRecords().filter((row) => row.date === day).sort((a, b) => a.start_min - b.start_min);

@@ -158,7 +158,7 @@ function luTools() {
             ${drawing ? `<div class="lu-pens" role="radiogroup" aria-label="線條顏色">${LU_PENS.map((c, i) => `<button type="button" role="radio" aria-checked="${c === luState.pen}" class="lu-pen${c === luState.pen ? ' is-active' : ''}" style="--pen:${c}" onclick="luState.pen='${c}'; luRender()" aria-label="${['黑色', '紅色', '藍色'][i]}"></button>`).join('')}</div>` : ''}
             ${strokes ? `<button type="button" class="court-btn" onclick="luUndoStroke()">收回一條</button>${strokes > 1 ? '<button type="button" class="court-btn" onclick="luClearStrokes()">全部擦掉</button>' : ''}` : ''}
             <div class="lu-tools__end">
-                <button type="button" class="court-btn" onclick="luRotate(1)" title="每個人順時針換一個位置"><i class="fas fa-redo"></i> 輪轉</button>
+                <button type="button" class="court-btn" onclick="luRotate(1)" title="每個人順時針換一個位置" aria-label="輪轉"><i class="fas fa-redo"></i><span>輪轉</span></button>
                 ${seg([['half', '半場'], ['full', '全場']], d.court, 'luSetCourt', '球場')}
                 <details class="ui-pop">
                     <summary class="court-btn court-btn--icon" aria-label="更多" title="更多"><i class="fas fa-ellipsis-h"></i></summary>

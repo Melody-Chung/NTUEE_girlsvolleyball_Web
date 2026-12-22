@@ -28,6 +28,7 @@ function getNextPracticeInfo() {
 }
 
 async function loadPracticeMenu() {
+    menuBoardState.failed = '';
     try {
         const [data, upcoming] = await Promise.all([
             apiJson('/api/practice_menu'),
@@ -47,12 +48,15 @@ async function loadPracticeMenu() {
         renderPracticeMenuBoard();
     } catch (error) {
         console.error('Failed to load practice menu', error);
+        menuBoardState.failed = error.message;
+        renderPracticeMenuBoard();
     }
 }
 
 // Save right away; the board was already re-rendered optimistically. Saves never overlap:
 // a change made while one is in flight is sent right after it, so the newest state always wins.
 function savePracticeMenu() {
+    if (menuBoardState.failed) return Promise.resolve();
     if (menuBoardState.saving) {
         menuBoardState.dirty = true;
         return menuBoardState.saving;
@@ -207,6 +211,10 @@ function renderMenuItem(item, halfKey, index, count) {
 function renderPracticeMenuBoard() {
     const container = document.getElementById('menu-practice-board');
     if (!container) return;
+    if (menuBoardState.failed) { // an empty board here could be saved over the real menu
+        container.innerHTML = loadFailedHtml(menuBoardState.failed, 'loadPracticeMenu()');
+        return;
+    }
     const captain = isCaptainRole();
     const next = getNextPracticeInfo();
     const courts = next.date && typeof getPracticeCourtSummary === 'function' ? getPracticeCourtSummary(next.date) : [];

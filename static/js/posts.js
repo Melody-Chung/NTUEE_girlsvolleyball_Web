@@ -434,7 +434,7 @@ async function loadHomeFeed() {
         postsState.feedTotal = data.total;
         renderHomeFeed();
     } catch (error) {
-        box.innerHTML = `<p class="strategy-note">${escapeHtml(error.message)}</p>`;
+        box.innerHTML = loadFailedHtml(error.message, 'loadHomeFeed()');
     }
 }
 
@@ -475,7 +475,7 @@ async function loadAllPosts(more = false) {
         postsState.allTotal = data.total;
         renderAllPosts();
     } catch (error) {
-        if (!more) box.innerHTML = `<p class="strategy-note">${escapeHtml(error.message)}</p>`;
+        if (!more) box.innerHTML = loadFailedHtml(error.message, 'reloadPosts()');
         else showToast(error.message, 'error');
     } finally {
         postsState.allLoading = false;

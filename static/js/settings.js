@@ -61,7 +61,7 @@ async function loadSettingsPage(force = false) {
         settingsState.loaded = true;
         renderSettingsPage();
     } catch (error) {
-        root.innerHTML = `<p class="panel-placeholder panel-placeholder--error">${escapeHtml(error.message || '設定載入失敗')}</p>`;
+        root.innerHTML = loadFailedHtml(error.message, 'loadSettingsPage(true)');
     }
 }
 

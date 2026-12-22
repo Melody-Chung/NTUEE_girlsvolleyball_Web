@@ -77,12 +77,13 @@ function getGalleryOrderedFilenames() {
 async function persistGalleryOrder() {
     const photos = getGalleryOrderedFilenames();
     if (!photos.length) return;
-    await fetch('/api/gallery/order', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ photos })
-    });
-    await loadShowcaseSlider();
+    try {
+        await apiJson('/api/gallery/order', { method: 'POST', body: { photos } });
+        await loadShowcaseSlider();
+    } catch (error) {
+        showToast(`順序沒有存到：${error.message}`, 'error');
+        loadGallery();
+    }
 }
 
 function createGallerySortPlaceholder(sourceCard) {
@@ -327,7 +328,7 @@ async function loadGallery() {
         updateShowcaseCropGuide();
     } catch (error) {
         console.error('Error loading gallery:', error);
-        gallery.innerHTML = '<p class="muted album__empty">相簿載入失敗，請重新整理。</p>';
+        gallery.innerHTML = loadFailedHtml(error.message, 'loadGallery()');
     }
 }
 
@@ -471,8 +472,7 @@ async function openShowcaseCropModal(filename, btnElement) {
     updateShowcaseCropGuide();
 
     showcaseCropState.filename = filename;
-    const galleryResponse = await fetch('/api/gallery');
-    const galleryPhotos = await galleryResponse.json();
+    const galleryPhotos = await apiJson('/api/gallery').catch((error) => { showToast(error.message, 'error'); return []; });
     const selectedPhoto = galleryPhotos.find((photo) => photo.filename === filename);
     if (!selectedPhoto) return;
 
@@ -548,21 +548,11 @@ async function saveShowcaseCrop() {
             const formData = new FormData();
             formData.append('filename', showcaseCropState.filename);
             formData.append('crop', blob, `${showcaseCropState.filename.replace(/\.[^.]+$/, '')}_showcase.jpg`);
-            const response = await fetch('/api/showcase_photo_crop', { method: 'POST', body: formData });
-            if (!response.ok) {
-                showToast('儲存輪播裁切圖片失敗。', 'error');
-                return;
-            }
-
-            const selectedResponse = await fetch('/api/showcase_photos');
-            let selectedPhotos = await selectedResponse.json();
+            await apiJson('/api/showcase_photo_crop', { method: 'POST', body: formData });
+            const selectedPhotos = await apiJson('/api/showcase_photos');
             if (!selectedPhotos.includes(showcaseCropState.filename)) {
                 selectedPhotos.push(showcaseCropState.filename);
-                await fetch('/api/showcase_photos', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ photos: selectedPhotos }),
-                });
+                await apiJson('/api/showcase_photos', { method: 'POST', body: { photos: selectedPhotos } });
             }
 
             closeShowcaseCropModal();
@@ -570,7 +560,7 @@ async function saveShowcaseCrop() {
             loadShowcaseSlider();
         } catch (error) {
             console.error('Failed to save showcase crop:', error);
-            showToast('儲存輪播裁切圖片失敗。', 'error');
+            showToast(`沒有存到：${error.message}`, 'error');
         }
     };
     img.onerror = () => {

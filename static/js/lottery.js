@@ -119,25 +119,35 @@ function saveStrategyDistribution() {
     }
 }
 
+// '2027-01' -> '2027 年 1 月', or just '12 月' this year
+function lotteryMonthName(monthId) {
+    const [year, month] = String(monthId).split('-').map(Number);
+    return `${year === new Date().getFullYear() ? '' : `${year} 年 `}${month} 月`;
+}
+
 async function importAccountPlanToLottery() {
     const monthId = getSelectedAccountPlanMonth();
     const rows = getStoredAccountPlanRows(monthId);
     const assignments = getAccountAssignmentPlan(monthId, rows);
-    if (assignments.unassigned.length) return showToast('帳號分配仍有未分配的籤，請先調整後再帶入。', 'error');
+    if (assignments.unassigned.length) return showToast('還有籤沒分到帳號，先到「分到帳號」調整好再帶入', 'error');
     if (!assignments.accounts.some((account) => account.ticketsUsed > 0)) {
-        return showToast(`${monthId} 尚無帳號投籤分配，請先完成分配。`, 'error');
+        return showToast(`${lotteryMonthName(monthId)}還沒有分配，先做完「分到帳號」再帶入`, 'error');
     }
     if (lotteryEditState.active && !(await uiConfirm('用分配結果取代目前的編輯？還沒儲存的內容會不見。', { ok: '取代' }))) return;
-    lotterySelectedMonthId = monthId;
+    const tab = { [getMonthData(0).id]: 'current', [getMonthData(1).id]: 'next' }[monthId] || 'selected';
+    if (tab === 'selected') {
+        lotterySelectedMonthId = monthId;
+        const picker = document.getElementById('lottery-month-picker');
+        if (picker) picker.value = monthId;
+    }
     lotteryEditState.active = true;
     lotteryEditState.monthId = monthId;
     lotteryEditState.draftRows = cloneLotteryRows(rows);
-    const picker = document.getElementById('lottery-month-picker');
-    if (picker) picker.value = monthId;
     updateLotteryMonthLabels();
-    switchLotteryTab('selected');
+    switchLotteryTab(tab);
     refreshLotteryTableByMonth(monthId);
-    showToast(`已帶入 ${monthId} 的帳號分配，請確認後按「儲存投籤」。`, 'success');
+    updateLotteryEditButton();
+    showToast(`已帶入 ${lotteryMonthName(monthId)}的分配，看過沒問題就按「儲存」`, 'success');
 }
 
 function getStrategyPlanDraft(tabKey = activeStrategyTab) {
@@ -928,6 +938,11 @@ function renderLotteryTable(monthId, containerId) {
     const tableData = getLotteryDraftRows(monthId, true);
     const monthData = getCourtMonthDataById(monthId);
     let html = '';
+    if (!isEditing && !tableData.some((row) => configSlotKeys().some((key) => Object.values(normalizeLotterySlot(row[key] || {})).some((n) => n > 0)))) {
+        const box = document.getElementById(containerId);
+        if (box) box.innerHTML = `<div class="empty-state"><i class="far fa-clipboard" aria-hidden="true"></i><strong>${monthData.displayNumber} 月還沒有投籤紀錄</strong><p>投完籤後帶入帳號分配，或自己填每個場投了幾張。</p><button type="button" class="court-btn" onclick="toggleLotteryEditMode(true)"><i class="fas fa-pen"></i> 自己填</button></div>`;
+        return;
+    }
 
     if (isEditing) {
         html += `
@@ -969,15 +984,14 @@ function renderLotteryTable(monthId, containerId) {
 
 async function fetchAndDisplayLotteryBids(monthId, elementId) {
     try {
-        const response = await fetch(`/api/lottery_bids/${monthId}`);
-        const data = await response.json();
+        const data = await apiJson(`/api/lottery_bids/${monthId}`);
         const rows = Array.isArray(data.content) ? data.content.map(normalizeLotteryRow) : [];
         setLotteryCache(monthId, rows);
         renderLotteryTable(monthId, elementId);
     } catch (error) {
         console.error(`Failed to load lottery bids for ${monthId}`, error);
         const container = document.getElementById(elementId);
-        if (container) container.innerHTML = '<p class="panel-placeholder panel-placeholder--error">投籤資料載入失敗。</p>';
+        if (container) container.innerHTML = loadFailedHtml(error.message, 'loadLotteryBids()');
     }
 }
 
@@ -985,8 +999,7 @@ async function loadLotteryMonthHistory() {
     const container = document.getElementById('lottery-display-saved');
     if (!container) return;
     try {
-        const response = await fetch('/api/lottery_bids_summary');
-        const data = await response.json();
+        const data = await apiJson('/api/lottery_bids_summary');
         const months = Array.isArray(data.months) ? data.months : [];
         const isCaptain = currentRole() === 'captain';
         if (months.length === 0) {
@@ -1004,6 +1017,7 @@ async function loadLotteryMonthHistory() {
             </div>`).join('')}</div>`;
     } catch (error) {
         console.error('Failed to load lottery month history', error);
+        container.innerHTML = loadFailedHtml(error.message, 'loadLotteryMonthHistory()');
     }
 }
 
@@ -1059,6 +1073,7 @@ async function loadSelectedLotteryMonth(trigger) {
 function toggleLotteryEditMode(forceState) {
     const monthId = getActiveLotteryMonthId();
     const shouldEnable = typeof forceState === 'boolean' ? forceState : !(lotteryEditState.active && lotteryEditState.monthId === monthId);
+    if (shouldEnable && !lotteryBidsCache[monthId]) return showToast('這個月的紀錄還沒載入，等一下再試', 'error'); // else saving would blank it
     if (shouldEnable) {
         lotteryEditState.active = true;
         lotteryEditState.monthId = monthId;
@@ -1087,28 +1102,19 @@ async function saveLotteryBids(button) {
     const sanitizedRows = lotteryEditState.draftRows.map(normalizeLotteryRow);
     if (button) button.disabled = true;
     try {
-        const response = await fetch('/api/lottery_bids', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ month_id: monthId, content: sanitizedRows })
-        });
-        if (response.ok) {
-            setLotteryCache(monthId, sanitizedRows);
-            lotteryEditState.active = false;
-            lotteryEditState.monthId = null;
-            lotteryEditState.draftRows = [];
-            refreshLotteryTableByMonth(monthId);
-            await loadLotteryMonthHistory();
-            await loadLotteryDashboard();
-            updateLotteryEditButton();
-            showToast(`${Number(monthId.slice(5))} 月的投籤紀錄已儲存`, 'success');
-        } else {
-            showToast('儲存投籤紀錄失敗。', 'error');
-            if (button) button.disabled = false;
-        }
+        await apiJson('/api/lottery_bids', { method: 'POST', body: { month_id: monthId, content: sanitizedRows } });
+        setLotteryCache(monthId, sanitizedRows);
+        lotteryEditState.active = false;
+        lotteryEditState.monthId = null;
+        lotteryEditState.draftRows = [];
+        refreshLotteryTableByMonth(monthId);
+        await loadLotteryMonthHistory();
+        await loadLotteryDashboard();
+        updateLotteryEditButton();
+        showToast(`${Number(monthId.slice(5))} 月的投籤紀錄已儲存`, 'success');
     } catch (error) {
         console.error('Error saving lottery bids', error);
-        showToast('儲存投籤紀錄失敗。', 'error');
+        showToast(`沒有存到：${error.message}`, 'error');
     }
 }
 
@@ -1663,8 +1669,8 @@ async function loadLotteryDashboard() {
         console.error('載入投籤儀表板失敗', error);
         const summary = document.getElementById('probability-summary');
         if (summary) summary.innerHTML = `<span style="color:#c0392b;">載入失敗：${escapeHtml(error.message || '未知錯誤')}</span>`;
-        setPanels(probabilityPanels, '<p class="panel-placeholder panel-placeholder--error">機率分析載入失敗</p>');
-        setPanels(strategyPanels, '<p class="panel-placeholder panel-placeholder--error">策略分析載入失敗</p>');
+        setPanels(probabilityPanels, loadFailedHtml(error.message, 'loadLotteryDashboard()'));
+        setPanels(strategyPanels, loadFailedHtml(error.message, 'loadLotteryDashboard()'));
         renderIndependentAccountPlanSection();
     } finally {
         lotteryDashboardAbortController = null;

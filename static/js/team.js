@@ -135,6 +135,7 @@ function paintTopbarAvatar() {
     if (!box || !me) return;
     box.innerHTML = me.avatar_url ? `<img src="${escapeHtml(me.avatar_url)}" alt="">` : escapeHtml((me.nickname || me.username).charAt(0).toUpperCase());
     box.closest('.avatar')?.classList.toggle('has-photo', !!me.avatar_url);
+    box.closest('.avatar')?.style.setProperty('--av', avatarColor(me.username));
     const btn = box.closest('.avatar');
     if (btn && !btn.querySelector('.presence-dot')) btn.insertAdjacentHTML('beforeend', presenceDot(me.username));
 }
@@ -153,7 +154,7 @@ async function loadTeamPage() {
         await loadTeamDirectory();
         renderTeamPage();
     } catch (error) {
-        box.innerHTML = `<p class="panel-placeholder panel-placeholder--error">${escapeHtml(error.message)}</p>`;
+        box.innerHTML = loadFailedHtml(error.message, 'loadTeamPage()');
     }
 }
 
@@ -253,7 +254,7 @@ async function loadProfilePage() {
         const me = await apiJson('/api/profile');
         renderProfilePage(me);
     } catch (error) {
-        box.innerHTML = `<p class="panel-placeholder panel-placeholder--error">${escapeHtml(error.message)}</p>`;
+        box.innerHTML = loadFailedHtml(error.message, 'loadProfilePage()');
     }
 }
 
