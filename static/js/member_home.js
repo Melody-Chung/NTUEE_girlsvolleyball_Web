@@ -307,7 +307,7 @@ function toggleMhLeave() {
         ? { start: mhFmt(mine[0].start_min), end: mhFmt(mine[0].end_min), reason: mine[0].reason || '', private: Boolean(mine[0].private) }
         : null;
     mhRerenderPinned();
-    if (memberHomeState.leaveOpen) document.getElementById('mh-reason')?.focus();
+    if (memberHomeState.leaveOpen) focusField('#mh-reason');
 }
 
 function mhRerenderPinned() {

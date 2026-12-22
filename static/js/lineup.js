@@ -6,7 +6,7 @@
 
 const LU_DRAFT_KEY = 'vbt_lineup_draft';
 const LU_ROLES = [
-    { key: 'S', label: '舉球', short: '舉', color: '#257de0', ink: '#fff' },
+    { key: 'S', label: '舉球', short: '舉', color: '#1f72d2', ink: '#fff' },
     { key: 'OH', label: '大砲', short: '砲', color: '#ec4647', ink: '#fff' },
     { key: 'MB', label: '攔中', short: '攔', color: '#008a17', ink: '#fff' },
     { key: 'OP', label: '對角', short: '對', color: '#00b894', ink: '#10231d' },
@@ -478,7 +478,7 @@ function luAddStep() {
     luState.step += 1;
     luChanged();
     luRender();
-    document.querySelector('.lu-note')?.focus();
+    if (!vbIsTouch()) document.querySelector('.lu-note')?.focus();
 }
 
 async function luDeleteStep() {

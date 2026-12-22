@@ -272,7 +272,7 @@ def serialize_menu_values(values):
 
 def deserialize_menu_values(value):
     parsed = parse_json_array(value)
-    if parsed:
+    if parsed or str(value or "").strip().startswith("["):  # "[]" is an empty list, not a tag called "[]"
         return [str(item).strip() for item in parsed if str(item).strip()]
     return split_menu_values(value)
 

@@ -113,6 +113,14 @@ function uiSheet({ title, lead = '', html, ok = '儲存', extra = null, onSubmit
     return dialog;
 }
 
+// A form that just opened: start typing in it on a computer; on a phone the keyboard would cover it, so only bring it into view.
+function focusField(selector, box = 'form') {
+    const field = document.querySelector(selector);
+    if (!field) return;
+    if (window.matchMedia('(hover: hover)').matches) field.focus();
+    else (field.closest(box) || field).scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+
 // A pop-up panel that opens near the bottom of the screen scrolls into view.
 document.addEventListener('toggle', (event) => {
     if (event.target.matches?.('details.ui-pop') && event.target.open) event.target.querySelector('.ui-pop__panel')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });

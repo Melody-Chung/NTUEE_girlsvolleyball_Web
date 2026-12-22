@@ -302,6 +302,8 @@ class SmokeTest(unittest.TestCase):
         self.assertEqual(names(), ["新的"])
         self.assertEqual(send("name\n再一個\n", "false").status_code, 200)
         self.assertEqual(names(), ["新的", "再一個"])
+        row = c.get("/api/menu_data").json["rows"][0]
+        self.assertEqual((row["focuses"], row["court_modes"], row["fatigue_levels"]), ([], [], []))
 
     def test_model_recovers_competition(self):
         """Simulated pools with a known number of competing tickets."""

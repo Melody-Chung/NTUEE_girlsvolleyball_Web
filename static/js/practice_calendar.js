@@ -228,13 +228,13 @@ function toggleCalendarMatches() {
     practiceCalState.matchOpen = !practiceCalState.matchOpen;
     practiceCalState.editingMatch = 0;
     renderPracticeCalendar();
-    if (practiceCalState.matchOpen) document.querySelector('.pc-match-form input[name="cup"]')?.focus();
+    if (practiceCalState.matchOpen) focusField('.pc-match-form input[name="cup"]');
 }
 
 function editCalendarMatch(id) {
     practiceCalState.editingMatch = id;
     renderPracticeCalendar();
-    document.querySelector('.pc-match-form input[name="cup"]')?.focus();
+    focusField('.pc-match-form input[name="cup"]');
 }
 
 async function afterMatchChange() {
