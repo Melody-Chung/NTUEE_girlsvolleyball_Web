@@ -89,6 +89,8 @@ def parse_youtube_resource(url):
         video_id = path.strip("/").split("/")[0].strip()
     elif "/embed/" in path:
         video_id = path.split("/embed/", 1)[1].split("/", 1)[0].strip()
+    elif path.startswith(("/shorts/", "/live/")):
+        video_id = path.split("/")[2].strip()
     else:
         video_id = (query.get("v") or [""])[0].strip()
 
@@ -158,15 +160,12 @@ def save_team_resources_payload(payload):
 
 
 def is_allowed_team_resource_url(url):
-    normalized = str(url or "").strip().lower()
-    return (
-        normalized.startswith("https://docs.google.com/")
-        or normalized.startswith("https://forms.gle/")
-        or normalized.startswith("https://www.notion.so/")
-        or normalized.startswith("https://notion.so/")
-        or normalized.startswith("https://www.notion.site/")
-        or normalized.startswith("https://notion.site/")
-    )
+    """Any https link with a real host name (never javascript:, http: or a bare word)."""
+    try:
+        parsed = urlparse(str(url or "").strip())
+    except ValueError:
+        return False
+    return parsed.scheme == "https" and "." in (parsed.hostname or "")
 
 
 def filter_team_sections_by_role(sections, role):
@@ -527,7 +526,7 @@ def add_video_api():
     section_id = data.get("section_id")
     youtube_resource = parse_youtube_resource(video_url)
     if not youtube_resource or not section_id:
-        return jsonify({"status": "error", "error": "Please provide a valid YouTube link and section."}), 400
+        return jsonify({"status": "error", "error": "請貼 YouTube 影片或播放清單的連結，並選一個分類。"}), 400
 
     db.insert("videos", {"url": youtube_resource["url"], "title": video_title, "section_id": section_id})
     return jsonify({"status": "success", "kind": youtube_resource["kind"]})
@@ -662,6 +661,8 @@ def update_or_delete_team_resource_section(section_id):
         for section in payload.get("sections") or []:
             if section.get("id") == section_id:
                 section["title"] = title
+                if data.get("visibility") in TEAM_RESOURCE_VISIBILITIES:
+                    section["visibility"] = data["visibility"]
                 updated = True
                 break
         if updated:
@@ -707,7 +708,7 @@ def add_team_resource_item():
     if not section_id or not url:
         return jsonify({"error": "Missing section_id or url"}), 400
     if not is_allowed_team_resource_url(url):
-        return jsonify({"error": "Only Google Docs, Google Sheets, Google Forms, or Notion links are allowed"}), 400
+        return jsonify({"error": "請貼 https:// 開頭的連結。"}), 400
 
     payload = get_team_resources_payload()
     created_item = None

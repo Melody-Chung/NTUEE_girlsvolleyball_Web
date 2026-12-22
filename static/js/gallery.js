@@ -684,8 +684,3 @@ document.addEventListener('DOMContentLoaded', () => {
 // Ensure gallery loads automatically on page startup
 window.addEventListener('load', updateShowcaseCropGuide);
 window.addEventListener('resize', updateShowcaseCropGuide);
-window.addEventListener('resize', () => {
-    if (!readFrameAnalysisOrientationPreference()) {
-        syncFrameAnalysisOrientation(true);
-    }
-});

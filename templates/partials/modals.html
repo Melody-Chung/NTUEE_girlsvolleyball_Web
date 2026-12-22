@@ -33,60 +33,6 @@
         </div>
     </div>
 </div>
-<div id="video-notes-modal" class="lightbox video-notes-modal" style="display: none;">
-    <div class="video-notes-modal__dialog">
-        <div class="video-notes-modal__header">
-            <h3 id="video-notes-modal-title">比賽筆記</h3>
-            <button type="button" class="video-notes-modal__close" aria-label="關閉" onclick="closeVideoNotesModal()"><i class="fas fa-times"></i></button>
-        </div>
-        <div id="video-notes-list" class="video-notes-list"></div>
-        <div class="video-notes-modal__toolbar">
-            <button type="button" class="court-btn" onclick="addVideoNoteRow()">新增筆記</button>
-        </div>
-        <div class="video-notes-modal__actions">
-            <button type="button" class="court-btn" onclick="closeVideoNotesModal()">取消</button>
-            <button type="button" class="court-btn court-btn--primary" onclick="saveVideoNotes()">儲存</button>
-        </div>
-    </div>
-</div>
-<div id="frame-analysis-notes-modal" class="lightbox video-notes-modal" style="display: none;">
-    <div class="video-notes-modal__dialog">
-        <div class="video-notes-modal__header">
-            <h3>動作筆記</h3>
-            <button type="button" class="video-notes-modal__close" aria-label="關閉" onclick="closeFrameAnalysisNotesModal()"><i class="fas fa-times"></i></button>
-        </div>
-        <div class="frame-analysis-notes-form">
-            <label class="frame-analysis-notes-field">
-                <span>接球</span>
-                <textarea id="video-improvement-receive" placeholder="例如：接發時肩膀容易歪掉，想把平台穩定下來。"></textarea>
-            </label>
-            <label class="frame-analysis-notes-field">
-                <span>舉球</span>
-                <textarea id="video-improvement-set" placeholder="例如：想改善舉球出手點太低、球型不穩。"></textarea>
-            </label>
-            <label class="frame-analysis-notes-field">
-                <span>扣球</span>
-                <textarea id="video-improvement-spike" placeholder="例如：助跑節奏和揮臂 timing 還想再更順。"></textarea>
-            </label>
-            <label class="frame-analysis-notes-field">
-                <span>發球</span>
-                <textarea id="video-improvement-serve" placeholder="例如：發球拋球太前面，想讓出手更穩定。"></textarea>
-            </label>
-            <label class="frame-analysis-notes-field">
-                <span>其他</span>
-                <textarea id="video-improvement-other" placeholder="例如：步伐、溝通、判斷或其他想補充的記錄。"></textarea>
-            </label>
-        </div>
-        <div class="video-notes-modal__toolbar">
-            <div class="frame-analysis-notes-status" id="video-improvement-status">填寫後記得儲存。</div>
-        </div>
-        <div class="video-notes-modal__actions">
-            <button type="button" class="court-btn" onclick="closeFrameAnalysisNotesModal()">取消</button>
-            <button type="button" class="court-btn court-btn--primary" id="video-improvement-save-btn" onclick="saveVideoImprovementGoals()">儲存筆記</button>
-        </div>
-    </div>
-</div>
-
 <div id="edit-announcement-overlay" class="login-screen" style="display: none;" aria-label="編輯公告">
     <form class="login-card login-card--wide" onsubmit="submitAnnouncements(event)">
         <h3>編輯公告</h3>

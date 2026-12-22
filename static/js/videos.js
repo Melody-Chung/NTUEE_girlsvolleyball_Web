@@ -1,24 +1,15 @@
 // ==========================================
-// 4. Match Analysis & Videos
+// 資料 (videos, documents) and 動作分析 (frame-by-frame player)
 // ==========================================
 
 let videoSectionsState = [];
-let activeVideoNotesSectionId = null;
 let teamResourceSectionsState = [];
-let activeTeamResourceNotesSectionId = null;
-let activeNotesScope = 'video';
 let sectionDragState = null;
 let videoCardDragState = null;
 const FRAME_ANALYSIS_FPS = 30;
-const FRAME_ANALYSIS_ORIENTATION_KEY = 'vbt_frame_analysis_orientation';
 const frameAnalysisState = {
-    mode: 'none',
-    localObjectUrl: '',
-    youtubePlayer: null,
-    youtubeApiReady: false,
-    youtubeApiPromise: null,
-    viewerScale: 100,
-    viewerOrientation: 'landscape',
+    mode: 'none', // none | local | youtube
+    localObjectUrl: '', name: '', youtubePlayer: null, youtubeApiReady: false, youtubeApiPromise: null, rate: 1, timer: 0, seeking: false,
 };
 
 function getYouTubeVideoId(url) {
@@ -50,6 +41,8 @@ function parseYouTubeResource(url) {
             videoId = parsed.pathname.replace(/^\/+/, '').split('/')[0] || null;
         } else if (parsed.pathname.includes('/embed/')) {
             videoId = parsed.pathname.split('/embed/')[1]?.split('/')[0] || null;
+        } else if (/^\/(shorts|live)\//.test(parsed.pathname)) {
+            videoId = parsed.pathname.split('/')[2] || null;
         } else {
             videoId = parsed.searchParams.get('v') || null;
         }
@@ -70,217 +63,129 @@ function parseYouTubeResource(url) {
     };
 }
 
-function getFrameAnalysisElements() {
-    return {
-        fileInput: document.getElementById('frame-analysis-file'),
-        urlInput: document.getElementById('frame-analysis-url'),
-        empty: document.getElementById('frame-analysis-empty'),
-        status: document.getElementById('frame-analysis-status'),
-        video: document.getElementById('frame-analysis-video'),
-        youtube: document.getElementById('frame-analysis-youtube'),
-        viewer: document.getElementById('frame-analysis-viewer'),
-        scaleInput: document.getElementById('frame-analysis-scale'),
-        scaleValue: document.getElementById('frame-analysis-scale-value'),
-        orientationButton: document.getElementById('frame-analysis-orientation-btn'),
-    };
+// ---- 動作分析: the player ----
+function frameEl(name) {
+    return document.getElementById(`frame-${name}`);
 }
 
-function getDefaultFrameAnalysisOrientation() {
-    return window.matchMedia('(max-width: 768px)').matches ? 'portrait' : 'landscape';
+function formatFrameTime(seconds) {
+    const total = Math.max(0, Math.round((Number(seconds) || 0) * 100));
+    const pad = (value) => String(value).padStart(2, '0');
+    const hours = Math.floor(total / 360000);
+    const minutes = Math.floor((total % 360000) / 6000);
+    return `${hours ? `${hours}:${pad(minutes)}` : minutes}:${pad(Math.floor((total % 6000) / 100))}.${pad(total % 100)}`;
 }
 
-function readFrameAnalysisOrientationPreference() {
-    const saved = localStorage.getItem(FRAME_ANALYSIS_ORIENTATION_KEY);
-    return saved === 'portrait' || saved === 'landscape' ? saved : '';
+function frameCurrentTime() {
+    if (frameAnalysisState.mode === 'local') return Number(frameEl('video').currentTime || 0);
+    return Number(frameAnalysisState.youtubePlayer?.getCurrentTime?.() || 0);
 }
 
-function applyFrameAnalysisOrientation(orientation) {
-    const { viewer, orientationButton } = getFrameAnalysisElements();
-    const normalized = orientation === 'portrait' ? 'portrait' : 'landscape';
-    frameAnalysisState.viewerOrientation = normalized;
-    if (viewer) {
-        viewer.classList.toggle('is-portrait', normalized === 'portrait');
-        viewer.classList.toggle('is-landscape', normalized === 'landscape');
+function frameDuration() {
+    if (frameAnalysisState.mode === 'local') return Number.isFinite(frameEl('video').duration) ? frameEl('video').duration : 0;
+    return Number(frameAnalysisState.youtubePlayer?.getDuration?.() || 0);
+}
+
+function framePlaying() {
+    if (frameAnalysisState.mode === 'local') return !frameEl('video').paused;
+    return Number(frameAnalysisState.youtubePlayer?.getPlayerState?.()) === 1;
+}
+
+function paintFramePlayer() {
+    const mode = frameAnalysisState.mode;
+    frameEl('open').hidden = mode !== 'none';
+    frameEl('player').hidden = mode === 'none';
+    frameEl('name').textContent = frameAnalysisState.name;
+    if (mode === 'none') return;
+    frameEl('video').hidden = mode !== 'local';
+    frameEl('youtube').hidden = mode !== 'youtube';
+    const playing = framePlaying();
+    const duration = frameDuration();
+    const now = frameCurrentTime();
+    frameEl('time').textContent = `${formatFrameTime(now)} / ${duration ? formatFrameTime(duration) : '--:--'}`;
+    if (!frameAnalysisState.seeking) {
+        frameEl('seek').max = duration || 1;
+        frameEl('seek').value = now;
     }
-    if (orientationButton) {
-        orientationButton.textContent = normalized === 'portrait' ? '切換為橫式' : '切換為直式';
-        orientationButton.setAttribute('aria-label', normalized === 'portrait' ? '切換為橫式' : '切換為直式');
-        orientationButton.title = normalized === 'portrait' ? '目前為直式' : '目前為橫式';
-    }
-}
-
-function syncFrameAnalysisOrientation(force = false) {
-    const preferred = readFrameAnalysisOrientationPreference();
-    if (preferred && !force) {
-        applyFrameAnalysisOrientation(preferred);
-        return;
-    }
-    applyFrameAnalysisOrientation(getDefaultFrameAnalysisOrientation());
-}
-
-function setFrameAnalysisOrientation(orientation, savePreference = true) {
-    applyFrameAnalysisOrientation(orientation);
-    if (savePreference) {
-        localStorage.setItem(FRAME_ANALYSIS_ORIENTATION_KEY, frameAnalysisState.viewerOrientation);
-    }
-}
-
-function toggleFrameAnalysisOrientation() {
-    const nextOrientation = frameAnalysisState.viewerOrientation === 'portrait' ? 'landscape' : 'portrait';
-    setFrameAnalysisOrientation(nextOrientation, true);
-}
-
-function applyFrameAnalysisViewerScale(scalePercent) {
-    const { viewer, scaleInput, scaleValue } = getFrameAnalysisElements();
-    const nextScale = Math.max(70, Math.min(100, Number(scalePercent) || 100));
-    frameAnalysisState.viewerScale = nextScale;
-    if (viewer) viewer.style.setProperty('--frame-analysis-viewer-width', `${nextScale}%`);
-    if (scaleInput) scaleInput.value = String(nextScale);
-    if (scaleValue) scaleValue.textContent = `${nextScale}%`;
-}
-
-function setFrameAnalysisViewerScale(scalePercent) {
-    applyFrameAnalysisViewerScale(scalePercent);
-}
-
-function formatFrameAnalysisTime(seconds) {
-    const safeSeconds = Math.max(0, Number(seconds) || 0);
-    const hours = Math.floor(safeSeconds / 3600);
-    const minutes = Math.floor((safeSeconds % 3600) / 60);
-    const wholeSeconds = Math.floor(safeSeconds % 60);
-    const fraction = Math.round((safeSeconds % 1) * 100);
-    const base = `${String(minutes).padStart(hours ? 2 : 1, '0')}:${String(wholeSeconds).padStart(2, '0')}.${String(fraction).padStart(2, '0')}`;
-    return hours ? `${hours}:${base}` : base;
-}
-
-function updateFrameAnalysisStatus() {
-    const { status, video } = getFrameAnalysisElements();
-    if (!status) return;
-    syncFrameAnalysisToggleButton();
-
-    if (frameAnalysisState.mode === 'local' && video) {
-        const duration = Number.isFinite(video.duration) ? video.duration : 0;
-        const current = Number.isFinite(video.currentTime) ? video.currentTime : 0;
-        const stateLabel = video.paused ? '暫停中' : '播放中';
-        status.textContent = `本機影片｜${stateLabel}｜${formatFrameAnalysisTime(current)} / ${duration ? formatFrameAnalysisTime(duration) : '--:--.--'}`;
-        return;
-    }
-
-    if (frameAnalysisState.mode === 'youtube' && frameAnalysisState.youtubePlayer && frameAnalysisState.youtubeApiReady) {
-        const player = frameAnalysisState.youtubePlayer;
-        const current = Number(player.getCurrentTime?.() || 0);
-        const duration = Number(player.getDuration?.() || 0);
-        const playerState = Number(player.getPlayerState?.());
-        const stateLabel = playerState === 1 ? '播放中' : '暫停中';
-        status.textContent = `YouTube｜${stateLabel}｜${formatFrameAnalysisTime(current)} / ${duration ? formatFrameAnalysisTime(duration) : '--:--.--'}`;
-        return;
-    }
-
-    status.textContent = '尚未載入影片';
-}
-
-function isFrameAnalysisPlaying() {
-    const { video } = getFrameAnalysisElements();
-    if (frameAnalysisState.mode === 'local' && video) return !video.paused;
-    if (frameAnalysisState.mode === 'youtube' && frameAnalysisState.youtubePlayer) {
-        return Number(frameAnalysisState.youtubePlayer.getPlayerState?.()) === 1;
-    }
-    return false;
-}
-
-function syncFrameAnalysisToggleButton() {
-    const toggleButton = document.getElementById('frame-analysis-play-toggle');
-    if (!toggleButton) return;
-    const icon = toggleButton.querySelector('i');
-    const label = toggleButton.querySelector('span');
-    const isPlaying = isFrameAnalysisPlaying();
-
-    toggleButton.title = isPlaying ? '暫停' : '播放';
-    toggleButton.setAttribute('aria-label', isPlaying ? '暫停' : '播放');
-
-    if (icon) {
-        icon.classList.toggle('fa-play', !isPlaying);
-        icon.classList.toggle('fa-pause', isPlaying);
-    }
-    if (label) {
-        label.textContent = isPlaying ? '暫停' : '播放';
-    }
-}
-
-function setFrameAnalysisMode(mode) {
-    const { empty, video, youtube } = getFrameAnalysisElements();
-    frameAnalysisState.mode = mode;
-    if (empty) empty.style.display = mode === 'none' ? 'flex' : 'none';
-    if (video) {
-        video.style.display = mode === 'local' ? 'block' : 'none';
-    }
-    if (youtube) {
-        youtube.style.display = mode === 'youtube' ? 'block' : 'none';
-    }
-    updateFrameAnalysisStatus();
-}
-
-function cleanupFrameAnalysisLocalVideo() {
-    const { video, fileInput } = getFrameAnalysisElements();
-    if (video) {
-        video.pause();
-        video.removeAttribute('src');
-        video.load();
-    }
-    if (frameAnalysisState.localObjectUrl) {
-        URL.revokeObjectURL(frameAnalysisState.localObjectUrl);
-        frameAnalysisState.localObjectUrl = '';
-    }
-    if (fileInput) fileInput.value = '';
-}
-
-function stopFrameAnalysisYouTube() {
-    if (!frameAnalysisState.youtubePlayer) return;
-    try {
-        frameAnalysisState.youtubePlayer.pauseVideo?.();
-        frameAnalysisState.youtubePlayer.stopVideo?.();
-        frameAnalysisState.youtubePlayer.destroy?.();
-    } catch (error) {
-        console.error('Failed to stop YouTube frame analysis player', error);
-    } finally {
-        frameAnalysisState.youtubePlayer = null;
-    }
-}
-
-function resetFrameAnalysisPlayback(nextMode = 'none') {
-    if (nextMode !== 'local') cleanupFrameAnalysisLocalVideo();
-    if (nextMode !== 'youtube') stopFrameAnalysisYouTube();
-    setFrameAnalysisMode(nextMode);
-}
-
-function attachFrameAnalysisVideoEvents() {
-    const { video } = getFrameAnalysisElements();
-    if (!video || video.dataset.bound === 'true') return;
-    video.dataset.bound = 'true';
-    ['loadedmetadata', 'play', 'pause', 'timeupdate', 'seeked', 'ended'].forEach((eventName) => {
-        video.addEventListener(eventName, updateFrameAnalysisStatus);
+    frameEl('play').innerHTML = `<i class="fas fa-${playing ? 'pause' : 'play'}"></i>`;
+    frameEl('play').setAttribute('aria-label', playing ? '暫停' : '播放');
+    frameEl('play').title = playing ? '暫停（空白鍵）' : '播放（空白鍵）';
+    document.querySelectorAll('#frame-rates button').forEach((button) => {
+        const active = Number(button.dataset.rate) === frameAnalysisState.rate;
+        button.classList.toggle('is-active', active);
+        button.setAttribute('aria-pressed', String(active));
     });
 }
 
-function loadFrameAnalysisLocalVideo(file) {
-    const { video, empty, urlInput } = getFrameAnalysisElements();
-    if (!video || !file) return;
-    cleanupFrameAnalysisLocalVideo();
-    resetFrameAnalysisPlayback('local');
-    if (urlInput) urlInput.value = '';
-    if (empty) empty.style.display = 'none';
-    frameAnalysisState.localObjectUrl = URL.createObjectURL(file);
-    video.src = frameAnalysisState.localObjectUrl;
-    video.currentTime = 0;
+function closeFrameVideo() {
+    const video = frameEl('video');
+    video.pause();
+    video.removeAttribute('src');
     video.load();
-    setFrameAnalysisMode('local');
-    updateFrameAnalysisStatus();
+    if (frameAnalysisState.localObjectUrl) URL.revokeObjectURL(frameAnalysisState.localObjectUrl);
+    try { frameAnalysisState.youtubePlayer?.destroy?.(); } catch (error) { console.warn('youtube player', error); }
+    frameEl('youtube').innerHTML = '';
+    clearInterval(frameAnalysisState.timer);
+    Object.assign(frameAnalysisState, { mode: 'none', localObjectUrl: '', youtubePlayer: null, name: '', rate: 1, timer: 0 });
+    paintFramePlayer();
 }
 
-function handleFrameAnalysisFileChange(event) {
-    const file = event?.target?.files?.[0];
+function startFramePlayer(mode, name) {
+    Object.assign(frameAnalysisState, { mode, name });
+    // YouTube has no time events, so the clock is polled; leaving the page pauses the video
+    clearInterval(frameAnalysisState.timer);
+    frameAnalysisState.timer = setInterval(() => {
+        if (document.getElementById('videos').style.display === 'none') {
+            if (framePlaying()) toggleFramePlayback();
+            return;
+        }
+        paintFramePlayer();
+    }, 200);
+    paintFramePlayer();
+}
+
+function openFrameFile(file) {
     if (!file) return;
-    loadFrameAnalysisLocalVideo(file);
+    if (!file.type.startsWith('video/')) return showToast('這不是影片檔，請選 MP4 或 MOV。', 'error');
+    closeFrameVideo();
+    const video = frameEl('video');
+    frameAnalysisState.localObjectUrl = URL.createObjectURL(file);
+    video.src = frameAnalysisState.localObjectUrl;
+    startFramePlayer('local', file.name);
+}
+
+async function openFrameYouTube(url, name = '') {
+    const { videoId } = parseYouTubeResource(url);
+    if (!videoId) return showToast(parseYouTubeResource(url).playlistId ? '播放清單不能逐幀看，請貼單支影片的連結。' : '請貼 YouTube 影片的連結。', 'error');
+    closeFrameVideo();
+    try {
+        await ensureYouTubeIframeApi();
+    } catch (error) {
+        return showToast(error.message, 'error');
+    }
+    frameEl('youtube').innerHTML = '<div id="frame-youtube-player"></div>';
+    frameEl('youtube').classList.toggle('is-tall', /\/shorts\//.test(url));
+    startFramePlayer('youtube', name || 'YouTube 影片');
+    frameAnalysisState.youtubePlayer = new window.YT.Player('frame-youtube-player', {
+        videoId,
+        playerVars: { rel: 0, modestbranding: 1, playsinline: 1 },
+        events: {
+            onReady: (event) => {
+                if (!name) frameAnalysisState.name = event.target.getVideoData?.().title || 'YouTube 影片';
+                paintFramePlayer();
+            },
+            onStateChange: paintFramePlayer,
+            onError: () => showToast('這部影片不能在網站裡播放，可能設成私人或不開放嵌入。', 'error'),
+        },
+    });
+}
+
+// From a video card in 資料: open it here straight away.
+function analyseVideo(videoId) {
+    const video = videoSectionsState.flatMap((section) => section.videos || []).find((item) => Number(item.id) === Number(videoId));
+    if (!video) return;
+    showSection('videos');
+    openFrameYouTube(video.url, video.title || '');
 }
 
 function ensureYouTubeIframeApi() {
@@ -291,7 +196,7 @@ function ensureYouTubeIframeApi() {
 
     if (frameAnalysisState.youtubeApiPromise) return frameAnalysisState.youtubeApiPromise;
 
-    frameAnalysisState.youtubeApiPromise = new Promise((resolve) => {
+    frameAnalysisState.youtubeApiPromise = new Promise((resolve, reject) => {
         const previousReady = window.onYouTubeIframeAPIReady;
         window.onYouTubeIframeAPIReady = () => {
             frameAnalysisState.youtubeApiReady = true;
@@ -302,6 +207,11 @@ function ensureYouTubeIframeApi() {
             const script = document.createElement('script');
             script.src = 'https://www.youtube.com/iframe_api';
             script.async = true;
+            script.onerror = () => {
+                script.remove();
+                frameAnalysisState.youtubeApiPromise = null;
+                reject(new Error('連不上 YouTube，請檢查網路後再試一次。'));
+            };
             script.dataset.youtubeIframeApi = 'true';
             document.head.appendChild(script);
         }
@@ -310,588 +220,393 @@ function ensureYouTubeIframeApi() {
     return frameAnalysisState.youtubeApiPromise;
 }
 
-async function loadFrameAnalysisYouTube() {
-    const { urlInput, youtube, empty } = getFrameAnalysisElements();
-    const url = urlInput ? urlInput.value.trim() : '';
-    const videoId = getYouTubeVideoId(url);
-    if (!videoId) {
-        showToast('請輸入有效的 YouTube 連結。', 'error');
-        return;
+function seekFrameTo(seconds) {
+    const next = Math.max(0, Math.min(frameDuration() || Number.MAX_SAFE_INTEGER, Number(seconds) || 0));
+    if (frameAnalysisState.mode === 'local') frameEl('video').currentTime = next;
+    else frameAnalysisState.youtubePlayer?.seekTo?.(next, true);
+    paintFramePlayer();
+}
+
+function skipFrameTime(delta) {
+    seekFrameTo(frameCurrentTime() + delta);
+}
+
+function stepFrame(direction) {
+    if (framePlaying()) toggleFramePlayback();
+    skipFrameTime(direction / FRAME_ANALYSIS_FPS);
+}
+
+function toggleFramePlayback() {
+    const playing = framePlaying();
+    if (frameAnalysisState.mode === 'local') {
+        if (playing) frameEl('video').pause();
+        else frameEl('video').play().catch(() => showToast('這個影片格式瀏覽器播不出來，換成 MP4 試試。', 'error'));
+    } else if (playing) frameAnalysisState.youtubePlayer?.pauseVideo?.();
+    else frameAnalysisState.youtubePlayer?.playVideo?.();
+    paintFramePlayer();
+}
+
+function setFrameRate(rate) {
+    frameAnalysisState.rate = rate;
+    if (frameAnalysisState.mode === 'local') frameEl('video').playbackRate = rate;
+    else frameAnalysisState.youtubePlayer?.setPlaybackRate?.(rate);
+    paintFramePlayer();
+}
+
+function initFramePlayer() {
+    const zone = frameEl('open');
+    const video = frameEl('video');
+    ['loadedmetadata', 'play', 'pause', 'seeked', 'ended'].forEach((name) => video.addEventListener(name, paintFramePlayer));
+    video.addEventListener('error', () => { if (video.getAttribute('src')) showToast('這個影片格式瀏覽器播不出來，換成 MP4 試試。', 'error'); });
+    video.addEventListener('click', toggleFramePlayback);
+    frameEl('file').addEventListener('change', (event) => { openFrameFile(event.target.files[0]); event.target.value = ''; });
+    zone.addEventListener('dragover', (event) => { event.preventDefault(); zone.classList.add('is-over'); });
+    zone.addEventListener('dragleave', () => zone.classList.remove('is-over'));
+    zone.addEventListener('drop', (event) => { event.preventDefault(); zone.classList.remove('is-over'); openFrameFile(event.dataTransfer.files[0]); });
+    const seek = frameEl('seek');
+    seek.addEventListener('input', () => { frameAnalysisState.seeking = true; seekFrameTo(seek.value); });
+    seek.addEventListener('change', () => { frameAnalysisState.seeking = false; });
+    document.addEventListener('keydown', (event) => {
+        if (frameAnalysisState.mode === 'none' || document.getElementById('videos').style.display === 'none') return;
+        if (event.target.closest('input:not([type="range"]), textarea, select, dialog') || event.ctrlKey || event.metaKey || event.altKey) return;
+        const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+        if (event.key === ' ') toggleFramePlayback();
+        else if (step && event.shiftKey) skipFrameTime(step);
+        else if (step) stepFrame(step);
+        else return;
+        event.preventDefault();
+    });
+    paintFramePlayer();
+}
+
+// ---- 我的動作筆記 ----
+const FRAME_NOTE_FIELDS = [
+    ['receive', '接球', '例如：接發時肩膀容易歪，球會偏'],
+    ['set', '舉球', '例如：出手點太低，球太流'],
+    ['spike', '扣球', '例如：手沒有伸直就擊球'],
+    ['serve', '發球', '例如：拋球再往右前一點'],
+    ['other', '其他', '例如：步伐、溝通、判斷'],
+];
+
+async function openFrameNotes() {
+    let goals = {};
+    try {
+        goals = (await apiJson('/api/video_improvement_goals')).goals || {};
+    } catch (error) {
+        return showToast(error.message, 'error');
     }
-
-    resetFrameAnalysisPlayback('youtube');
-    await ensureYouTubeIframeApi();
-    if (!youtube) return;
-    if (empty) empty.style.display = 'none';
-    youtube.innerHTML = '<div id="frame-analysis-youtube-player"></div>';
-
-    frameAnalysisState.youtubePlayer = new window.YT.Player('frame-analysis-youtube-player', {
-        videoId,
-        playerVars: {
-            rel: 0,
-            modestbranding: 1,
-            playsinline: 1,
-        },
-        events: {
-            onReady: () => {
-                setFrameAnalysisMode('youtube');
-                updateFrameAnalysisStatus();
-            },
-            onStateChange: updateFrameAnalysisStatus,
+    uiSheet({
+        title: '我的動作筆記',
+        lead: goals.updated_at ? `上次修改 ${shortDateLabel(goals.updated_at.slice(0, 10))}` : '看影片時記下要改進的地方。',
+        html: FRAME_NOTE_FIELDS.map(([key, label, hint]) => `
+            <label class="sheet-field"><span>${label}</span><textarea name="${key}" rows="2" placeholder="${hint}">${escapeHtml(goals[key] || '')}</textarea></label>`).join(''),
+        onSubmit: async (form) => {
+            const body = { username: getCurrentUsername() };
+            FRAME_NOTE_FIELDS.forEach(([key]) => { body[key] = form.elements[key].value.trim(); });
+            await apiJson('/api/video_improvement_goals', { method: 'POST', body });
+            showToast('筆記已儲存', 'success');
         },
     });
 }
 
-function getFrameAnalysisCurrentTime() {
-    const { video } = getFrameAnalysisElements();
-    if (frameAnalysisState.mode === 'local' && video) return Number(video.currentTime || 0);
-    if (frameAnalysisState.mode === 'youtube' && frameAnalysisState.youtubePlayer) {
-        return Number(frameAnalysisState.youtubePlayer.getCurrentTime?.() || 0);
-    }
-    return 0;
+// ---- 資料: shelves of videos and documents ----
+// scope: 'video' (any member may add) | 'team_resource' (captain only)
+const SHELF_SHOWN = 10; // the rest behind 「顯示全部」
+const shelfOpen = new Set();
+const SHELF = {
+    video: { root: 'video-sections-container', sections: () => videoSectionsState, items: 'videos', api: '/api/video_sections', load: () => loadVideoSections() },
+    team_resource: { root: 'team-resource-sections-container', sections: () => teamResourceSectionsState, items: 'resources', api: '/api/team_resources/sections', load: () => loadTeamResources() },
+};
+
+function shelfSection(scope, id) {
+    return SHELF[scope].sections().find((section) => String(section.id) === String(id));
 }
 
-function getFrameAnalysisDuration() {
-    const { video } = getFrameAnalysisElements();
-    if (frameAnalysisState.mode === 'local' && video) return Number.isFinite(video.duration) ? video.duration : 0;
-    if (frameAnalysisState.mode === 'youtube' && frameAnalysisState.youtubePlayer) {
-        return Number(frameAnalysisState.youtubePlayer.getDuration?.() || 0);
-    }
-    return 0;
+function shelfMenu(buttons) {
+    const list = buttons.filter(Boolean);
+    if (!list.length) return '';
+    return `<details class="ui-pop shelf-more"><summary class="icon-btn icon-btn--plain" aria-label="更多" title="更多"><i class="fas fa-ellipsis-h"></i></summary>
+        <div class="ui-pop__panel ui-pop__panel--menu" onclick="this.closest('details').open = false">${list.map(([icon, label, action, danger]) => `
+            <button type="button"${danger ? ' class="is-danger"' : ''} onclick="${action}"><i class="${icon}"></i><span>${label}</span></button>`).join('')}</div></details>`;
 }
 
-function seekFrameAnalysisTo(timeInSeconds) {
-    const nextTime = Math.max(0, Math.min(getFrameAnalysisDuration() || Number.MAX_SAFE_INTEGER, Number(timeInSeconds) || 0));
-    const { video } = getFrameAnalysisElements();
-
-    if (frameAnalysisState.mode === 'local' && video) {
-        video.currentTime = nextTime;
-        updateFrameAnalysisStatus();
-        return;
-    }
-
-    if (frameAnalysisState.mode === 'youtube' && frameAnalysisState.youtubePlayer) {
-        frameAnalysisState.youtubePlayer.seekTo(nextTime, true);
-        updateFrameAnalysisStatus();
-    }
-}
-
-function playFrameAnalysisVideo() {
-    const { video } = getFrameAnalysisElements();
-    if (frameAnalysisState.mode === 'local' && video) {
-        video.play().catch((error) => console.error('Failed to play local frame analysis video', error));
-        return;
-    }
-    if (frameAnalysisState.mode === 'youtube' && frameAnalysisState.youtubePlayer) {
-        frameAnalysisState.youtubePlayer.playVideo?.();
-        updateFrameAnalysisStatus();
-    }
-}
-
-function pauseFrameAnalysisVideo() {
-    const { video } = getFrameAnalysisElements();
-    if (frameAnalysisState.mode === 'local' && video) {
-        video.pause();
-        updateFrameAnalysisStatus();
-        return;
-    }
-    if (frameAnalysisState.mode === 'youtube' && frameAnalysisState.youtubePlayer) {
-        frameAnalysisState.youtubePlayer.pauseVideo?.();
-        updateFrameAnalysisStatus();
-    }
-}
-
-function toggleFrameAnalysisPlayback() {
-    if (isFrameAnalysisPlaying()) {
-        pauseFrameAnalysisVideo();
-        return;
-    }
-    playFrameAnalysisVideo();
-}
-
-function stepFrameAnalysisFrame(direction) {
-    const frameOffset = (Number(direction) || 0) / FRAME_ANALYSIS_FPS;
-    pauseFrameAnalysisVideo();
-    seekFrameAnalysisTo(getFrameAnalysisCurrentTime() + frameOffset);
-}
-
-function adjustFrameAnalysisTime(deltaSeconds) {
-    seekFrameAnalysisTo(getFrameAnalysisCurrentTime() + (Number(deltaSeconds) || 0));
-}
-
-function initFrameAnalysisDashboard() {
-    const { fileInput } = getFrameAnalysisElements();
-    attachFrameAnalysisVideoEvents();
-    if (fileInput && fileInput.dataset.bound !== 'true') {
-        fileInput.dataset.bound = 'true';
-        fileInput.addEventListener('change', handleFrameAnalysisFileChange);
-    }
-    syncFrameAnalysisOrientation();
-    applyFrameAnalysisViewerScale(frameAnalysisState.viewerScale);
-    setFrameAnalysisMode('none');
-}
-
-function getVideoImprovementElements() {
-    return {
-        receive: document.getElementById('video-improvement-receive'),
-        set: document.getElementById('video-improvement-set'),
-        spike: document.getElementById('video-improvement-spike'),
-        serve: document.getElementById('video-improvement-serve'),
-        other: document.getElementById('video-improvement-other'),
-        status: document.getElementById('video-improvement-status'),
-        saveButton: document.getElementById('video-improvement-save-btn'),
-        count: document.getElementById('frame-analysis-notes-count'),
-    };
-}
-
-function setVideoImprovementStatus(message) {
-    const { status } = getVideoImprovementElements();
-    if (status) status.textContent = message;
-}
-
-function normalizeVideoImprovementPanelText() {
-    const elements = getVideoImprovementElements();
-    if (elements.receive) {
-        elements.receive.previousElementSibling.textContent = '接球';
-        elements.receive.placeholder = '例如：接發時肩膀容易歪掉會接歪';
-    }
-    if (elements.set) {
-        elements.set.previousElementSibling.textContent = '舉球';
-        elements.set.placeholder = '例如：出手點太低導致球太流';
-    }
-    if (elements.spike) {
-        elements.spike.previousElementSibling.textContent = '扣球';
-        elements.spike.placeholder = '例如：手沒有伸直擊中球';
-    }
-    if (elements.serve) {
-        elements.serve.previousElementSibling.textContent = '發球';
-        elements.serve.placeholder = '例如：拋球位置要再右邊再往前一點';
-    }
-    if (elements.other) {
-        elements.other.previousElementSibling.textContent = '其他';
-        elements.other.placeholder = '例如：步伐、溝通、判斷或其他想補充的記錄。';
-    }
-    if (elements.saveButton) elements.saveButton.textContent = '儲存筆記';
-}
-
-function updateFrameAnalysisNotesCount(goals = {}) {
-    const { count } = getVideoImprovementElements();
-    if (!count) return;
-    const filled = ['receive', 'set', 'spike', 'serve', 'other'].filter((key) => String(goals?.[key] || '').trim()).length;
-    count.textContent = String(filled);
-}
-
-function applyVideoImprovementGoals(goals = {}) {
-    const elements = getVideoImprovementElements();
-    if (elements.receive) elements.receive.value = goals.receive || '';
-    if (elements.set) elements.set.value = goals.set || '';
-    if (elements.spike) elements.spike.value = goals.spike || '';
-    if (elements.serve) elements.serve.value = goals.serve || '';
-    if (elements.other) elements.other.value = goals.other || '';
-    updateFrameAnalysisNotesCount(goals);
-}
-
-function updateVideoImprovementEditability() {
-    const canEdit = !!getCurrentUsername();
-    const { receive, set, spike, serve, other, saveButton } = getVideoImprovementElements();
-    [receive, set, spike, serve, other].forEach((field) => {
-        if (!field) return;
-        field.disabled = !canEdit;
-        field.readOnly = !canEdit;
-    });
-    if (saveButton) saveButton.disabled = !canEdit;
-}
-
-async function loadVideoImprovementGoals() {
-    const viewerUsername = getCurrentUsername();
-    if (!viewerUsername) {
-        applyVideoImprovementGoals({});
-        setVideoImprovementStatus('登入後可儲存自己的筆記。');
-        return;
-    }
-
-    updateVideoImprovementEditability();
-    setVideoImprovementStatus('載入中...');
-
-    try {
-        const params = new URLSearchParams({
-            viewer_username: viewerUsername,
-            username: viewerUsername,
-        });
-        const response = await fetch(`/api/video_improvement_goals?${params.toString()}`);
-        const data = await response.json();
-        if (!response.ok) {
-            setVideoImprovementStatus(data.error || '載入失敗');
-            return;
-        }
-        applyVideoImprovementGoals(data.goals || {});
-        setVideoImprovementStatus('');
-        updateVideoImprovementEditability();
-    } catch (error) {
-        console.error('Failed to load video improvement goals', error);
-        setVideoImprovementStatus('載入失敗');
-    }
-}
-
-async function saveVideoImprovementGoals() {
-    const username = getCurrentUsername();
-    if (!username) {
-        showToast('請先登入。', 'error');
-        return;
-    }
-
-    const { receive, set, spike, serve, other } = getVideoImprovementElements();
-    setVideoImprovementStatus('儲存中...');
-
-    try {
-        const response = await fetch('/api/video_improvement_goals', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                username,
-                receive: receive ? receive.value.trim() : '',
-                set: set ? set.value.trim() : '',
-                spike: spike ? spike.value.trim() : '',
-                serve: serve ? serve.value.trim() : '',
-                other: other ? other.value.trim() : '',
-            }),
-        });
-        const data = await response.json();
-        if (!response.ok) {
-            setVideoImprovementStatus(data.error || '儲存失敗');
-            return;
-        }
-        updateFrameAnalysisNotesCount({
-            receive: receive ? receive.value.trim() : '',
-            set: set ? set.value.trim() : '',
-            spike: spike ? spike.value.trim() : '',
-            serve: serve ? serve.value.trim() : '',
-            other: other ? other.value.trim() : '',
-        });
-        const updatedAt = data.goals?.updated_at ? `，上次儲存 ${String(data.goals.updated_at).replace('T', ' ')}` : '';
-        setVideoImprovementStatus(`已儲存自己的筆記${updatedAt}`);
-    } catch (error) {
-        console.error('Failed to save video improvement goals', error);
-        setVideoImprovementStatus('儲存失敗');
-    }
-}
-
-function initVideoImprovementPanel() {
-    normalizeVideoImprovementPanelText();
-    updateVideoImprovementEditability();
-    loadVideoImprovementGoals();
-}
-
-function openFrameAnalysisNotesModal() {
-    const modal = document.getElementById('frame-analysis-notes-modal');
-    if (!modal) return;
-    normalizeVideoImprovementPanelText();
-    updateVideoImprovementEditability();
-    loadVideoImprovementGoals();
-    modal.style.display = 'flex';
-}
-
-function closeFrameAnalysisNotesModal() {
-    const modal = document.getElementById('frame-analysis-notes-modal');
-    if (modal) modal.style.display = 'none';
-}
-
-function buildSectionReorderHandle(scope, sectionId) {
-    if (!isCaptainRole()) return '';
+function renderVideoCard(video, section, index) {
+    const { kind, videoId } = parseYouTubeResource(video.url);
+    const playlist = kind === 'playlist';
+    const title = video.title?.trim() || (playlist ? 'YouTube 播放清單' : '比賽影片');
+    const captain = isCaptainRole();
+    const drag = captain ? `draggable="true" ondragstart="handleVideoCardDragStart(event, ${video.id}, ${section.id})" ondragend="handleVideoCardDragEnd()" ondragover="handleVideoCardDragOver(event, ${video.id}, ${section.id})" ondrop="handleVideoCardDrop(event, ${video.id}, ${section.id})" ondragleave="handleVideoCardDragLeave(event)"` : '';
     return `
-        <button
-            type="button"
-            class="section-reorder-handle"
-            draggable="true"
-            title="拖曳調整順序"
-            ondragstart="handleSectionDragStart(event, '${scope}', '${sectionId}')"
-            ondragend="handleSectionDragEnd()"
-        >
-            <i class="fas fa-grip-vertical"></i>
-        </button>
-    `;
-}
-
-function buildSectionCardDndAttrs(scope, sectionId) {
-    if (!isCaptainRole()) return '';
-    return `ondragover="handleSectionDragOver(event, '${scope}', '${sectionId}')" ondrop="handleSectionDrop(event, '${scope}', '${sectionId}')" ondragleave="handleSectionDragLeave(event)"`;
-}
-
-function buildSectionRenameButton(scope, sectionId, currentTitle) {
-    if (!isCaptainRole()) return '';
-    const encodedTitle = encodeURIComponent(String(currentTitle || ''));
-    return `
-        <button
-            type="button"
-            class="video-section-card__icon-btn"
-            title="更改 session 名稱"
-            onclick="renameSection('${scope}', '${sectionId}', decodeURIComponent('${encodedTitle}'))"
-        >
-            <i class="fas fa-pen"></i>
-        </button>
-    `;
-}
-
-function updateVideoSectionSelect() {
-    const select = document.getElementById('video-section-select');
-    if (!select) return;
-    const sections = Array.isArray(videoSectionsState) ? videoSectionsState : [];
-    if (!sections.length) {
-        select.innerHTML = '<option value="">請先建立分類</option>';
-        return;
-    }
-    select.innerHTML = '<option value="">選擇分類</option>' + sections.map((section) => `
-        <option value="${section.id}">${escapeHtml(section.title)}</option>
-    `).join('');
-}
-
-function renderVideoThumbnailCard(video, sectionId) {
-    const resource = parseYouTubeResource(video.url);
-    const isPlaylist = resource.kind === 'playlist';
-    const thumbnailUrl = resource.videoId ? `https://img.youtube.com/vi/${resource.videoId}/mqdefault.jpg` : '';
-    const title = video.title && video.title.trim()
-        ? video.title.trim()
-        : (isPlaylist ? 'YouTube 播放清單' : '比賽影片');
-    const previewClass = `video-preview${isPlaylist ? ' video-preview--playlist' : ''}`;
-    const preview = thumbnailUrl
-        ? `<div class="${previewClass}" style="background-image: url('${thumbnailUrl}'); height: 160px; background-size: cover;">
-                <span class="video-preview__badge">${isPlaylist ? '播放清單' : '影片'}</span>
-           </div>`
-        : `<div class="${previewClass}" style="height: 160px;">
-                <span class="video-preview__badge">${isPlaylist ? '播放清單' : '影片'}</span>
-                <span class="play-label">${isPlaylist ? '開啟播放清單' : '開啟影片'}</span>
-           </div>`;
-    const urlLabel = isPlaylist ? 'YouTube 播放清單' : 'YouTube 影片';
-    const dragAttrs = isCaptainRole()
-        ? `draggable="true" ondragstart="handleVideoCardDragStart(event, ${video.id}, ${sectionId})" ondragend="handleVideoCardDragEnd()" ondragover="handleVideoCardDragOver(event, ${video.id}, ${sectionId})" ondrop="handleVideoCardDrop(event, ${video.id}, ${sectionId})" ondragleave="handleVideoCardDragLeave(event)"`
-        : '';
-    return `
-        <div class="video-card" data-video-id="${video.id}" data-section-id="${sectionId}" ${dragAttrs}>
-            <button class="delete-btn" onclick="deleteVideoItem(${video.id}, ${sectionId})">刪除</button>
-            <a href="${escapeHtml(video.url)}" target="_blank" rel="noopener noreferrer" style="text-decoration: none; color: inherit;">
-                ${preview}
-                <div class="video-info">
-                    <h5>${escapeHtml(title)}</h5>
-                    <p>${escapeHtml(urlLabel)}</p>
-                </div>
+        <li class="clip" ${drag}>
+            <a class="clip__shot" href="${escapeHtml(video.url)}" target="_blank" rel="noopener noreferrer" draggable="false" aria-label="${escapeHtml(title)}（在 YouTube 開啟）">
+                <i class="fas fa-${playlist ? 'list' : 'play'}"></i>
+                ${videoId ? `<img src="https://img.youtube.com/vi/${encodeURIComponent(videoId)}/mqdefault.jpg" alt="" loading="lazy" draggable="false" onerror="this.remove()">` : ''}
+                ${playlist ? '<span class="clip__badge">播放清單</span>' : ''}
             </a>
-        </div>
-    `;
+            <div class="clip__info"><strong>${escapeHtml(title)}</strong>
+                ${shelfMenu([
+                    videoId && ['fas fa-film', '逐幀分析', `analyseVideo(${video.id})`],
+                    captain && index > 0 && ['fas fa-arrow-left', '往前移', `moveVideo(${section.id}, ${video.id}, -1)`],
+                    captain && index < section.videos.length - 1 && ['fas fa-arrow-right', '往後移', `moveVideo(${section.id}, ${video.id}, 1)`],
+                    ['far fa-trash-alt', '刪除影片', `deleteVideoItem(${video.id})`, true],
+                ])}</div>
+        </li>`;
 }
 
-function renderVideoSections() {
-    const container = document.getElementById('video-sections-container');
-    if (!container) return;
-    const sections = Array.isArray(videoSectionsState) ? videoSectionsState : [];
-    if (!sections.length) {
-        container.innerHTML = '<div class="card"><p style="color:#7b8c9b; margin:0;">目前還沒有比賽分類，請先在上方建立分類。</p></div>';
-        updateVideoSectionSelect();
-        return;
-    }
-
-    container.innerHTML = sections.map((section) => `
-        <div class="video-section-card" data-section-scope="video" data-section-id="${section.id}" ${buildSectionCardDndAttrs('video', section.id)}>
-            <div class="video-section-card__header">
-                <div class="video-section-card__title">
-                    ${buildSectionReorderHandle('video', section.id)}
-                    <h4>${escapeHtml(section.title)}</h4>
-                    <button type="button" class="video-section-card__meta" onclick="openVideoNotesModal(${section.id})">
-                        <i class="fas fa-file-alt"></i>
-                        <span>筆記</span>
-                        <small>${Array.isArray(section.notes) ? section.notes.length : 0}</small>
-                    </button>
-                </div>
-                <div class="video-section-card__actions">
-                    ${buildSectionRenameButton('video', section.id, section.title)}
-                    ${isCaptainRole() ? `<button type="button" class="video-section-card__delete" onclick="deleteVideoSection(${section.id})">刪除</button>` : ''}
-                </div>
-            </div>
-            <div class="video-section-card__body">
-                ${section.videos && section.videos.length
-                    ? `<div class="video-section-card__scroller">${section.videos.map((video) => renderVideoThumbnailCard(video, section.id)).join('')}</div>`
-                    : '<div class="video-section-card__empty">這個分類目前沒有影片或播放清單。</div>'}
-            </div>
-        </div>
-    `).join('');
-    updateVideoSectionSelect();
+function renderDocCard(item) {
+    const kind = getTeamResourceKind(item.url);
+    return `
+        <li class="doc">
+            <a href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer">
+                <i class="${kind.icon} doc__icon doc__icon--${kind.key}"></i>
+                <span><strong>${escapeHtml(item.title?.trim() || kind.label)}</strong><small>${escapeHtml(kind.label)}</small></span>
+            </a>
+            ${isCaptainRole() ? shelfMenu([['far fa-trash-alt', '刪除連結', `deleteTeamResourceItem('${item.id}')`, true]]) : ''}
+        </li>`;
 }
 
-async function loadVideoSections() {
+function renderShelf(scope, section, index, count) {
+    const video = scope === 'video';
+    const captain = isCaptainRole();
+    const items = section[SHELF[scope].items] || [];
+    const notes = (section.notes || []).length;
+    const shown = shelfOpen.has(`${scope}:${section.id}`) || items.length <= SHELF_SHOWN + 2 ? items : items.slice(0, SHELF_SHOWN);
+    const canWrite = video || captain;
+    const locked = !video && section.visibility !== 'all';
+    const id = `'${scope}', '${section.id}'`;
+    const drop = captain ? `ondragover="handleSectionDragOver(event, ${id})" ondrop="handleSectionDrop(event, ${id})" ondragleave="handleSectionDragLeave(event)"` : '';
+    return `
+        <section class="card shelf" ${drop}>
+            <div class="shelf__head">
+                ${captain && count > 1 ? `<button type="button" class="shelf__grip" draggable="true" title="拖曳調整順序" aria-hidden="true" tabindex="-1" ondragstart="handleSectionDragStart(event, ${id})" ondragend="handleSectionDragEnd()"><i class="fas fa-grip-vertical"></i></button>` : ''}
+                <h5>${escapeHtml(section.title)}</h5>
+                ${captain && locked ? '<span class="shelf__lock" title="只有隊長看得到"><i class="fas fa-lock"></i> 隊長</span>' : ''}
+                <div class="shelf__actions">
+                    ${notes || canWrite ? `<button type="button" class="link-btn" onclick="openShelfNotes(${id})">筆記${notes ? ` ${notes}` : ''}</button>` : ''}
+                    ${canWrite ? shelfMenu([
+                        ['fas fa-plus', video ? '加影片' : '加連結', video ? `openAddVideo('${section.id}')` : `openAddDoc('${section.id}')`],
+                        captain && ['fas fa-pen', '改名字', `renameSection(${id})`],
+                        captain && !video && [locked ? 'fas fa-eye' : 'fas fa-lock', locked ? '開放給所有隊員' : '改成只有隊長看得到', `setDocVisibility('${section.id}', '${locked ? 'all' : 'captain'}')`],
+                        captain && index > 0 && ['fas fa-arrow-up', '往上移', `moveSection(${id}, -1)`],
+                        captain && index < count - 1 && ['fas fa-arrow-down', '往下移', `moveSection(${id}, 1)`],
+                        captain && ['far fa-trash-alt', '刪除分類', `deleteShelf(${id})`, true],
+                    ]) : ''}
+                </div>
+            </div>
+            ${items.length ? `<ul class="${video ? 'clips' : 'docs'}">${shown.map((item, i) => (video ? renderVideoCard(item, section, i) : renderDocCard(item))).join('')}</ul>${shown.length < items.length ? `<button type="button" class="link-btn shelf__all" onclick="shelfOpen.add('${scope}:${section.id}'); renderShelves('${scope}')">顯示全部 ${items.length} 個</button>` : ''}` : `<p class="shelf__empty">${video ? '這裡還沒有影片。' : '這裡還沒有連結。'}</p>`}
+        </section>`;
+}
+
+function renderShelves(scope) {
+    const root = document.getElementById(SHELF[scope].root);
+    if (!root) return;
+    const sections = SHELF[scope].sections() || [];
+    const video = scope === 'video';
+    root.innerHTML = sections.length
+        ? sections.map((section, index) => renderShelf(scope, section, index, sections.length)).join('')
+        : `<div class="card empty-state"><i class="fas fa-${video ? 'video' : 'folder-open'}"></i><strong>${video ? '還沒有影片' : '還沒有文件'}</strong><p>${video ? '貼上 YouTube 連結，把比賽影片收在一起。' : (isCaptainRole() ? '把常用的 Google 文件、表單或 Notion 放在這裡，大家不用再翻訊息。' : '隊長加了連結就會出現在這裡。')}</p>
+            ${video || isCaptainRole() ? `<button type="button" class="court-btn" onclick="${video ? 'openAddVideo()' : 'openAddDoc()'}">${video ? '加影片' : '加連結'}</button>` : ''}</div>`;
+}
+
+function renderVideoSections() { renderShelves('video'); }
+function renderTeamResourceSections() { renderShelves('team_resource'); }
+
+async function loadShelves(scope, url, store) {
+    const root = document.getElementById(SHELF[scope].root);
+    if (root && !root.children.length) root.innerHTML = '<div class="skeleton skeleton--card"></div>';
     try {
-        const response = await fetch('/api/video_sections');
-        videoSectionsState = await response.json();
-        renderVideoSections();
+        const rows = await apiJson(url);
+        store(Array.isArray(rows) ? rows : []);
+        renderShelves(scope);
     } catch (error) {
-        console.error('Failed to load video sections', error);
+        console.error('Failed to load', scope, error);
+        if (root) root.innerHTML = `<div class="card empty-state"><i class="fas fa-cloud"></i><strong>載入失敗</strong><button type="button" class="court-btn" onclick="SHELF.${scope}.load()">再試一次</button></div>`;
     }
 }
 
-function updateTeamResourceSectionSelect() {
-    const select = document.getElementById('team-resource-section-select');
-    if (!select) return;
-    const sections = Array.isArray(teamResourceSectionsState) ? teamResourceSectionsState : [];
-    if (!sections.length) {
-        select.innerHTML = '<option value="">請先建立資料分類</option>';
-        return;
-    }
-    select.innerHTML = '<option value="">選擇資料分類</option>' + sections.map((section) => `
-        <option value="${section.id}">${escapeHtml(section.title)}</option>
-    `).join('');
+function loadVideoSections() { return loadShelves('video', '/api/video_sections', (rows) => { videoSectionsState = rows; }); }
+function loadTeamResources() { return loadShelves('team_resource', '/api/team_resources', (rows) => { teamResourceSectionsState = rows; }); }
+
+// 影片 / 文件與連結 (the sidebar links open one of them directly)
+function switchDataTab(tab) {
+    const page = document.getElementById('team-data');
+    page.dataset.tab = tab;
+    page.querySelectorAll('#data-tabs button').forEach((button) => {
+        button.classList.toggle('is-active', button.dataset.tab === tab);
+        button.setAttribute('aria-pressed', String(button.dataset.tab === tab));
+    });
 }
 
-function renderTeamResourceSections() {
-    const container = document.getElementById('team-resource-sections-container');
-    if (!container) return;
-    const sections = Array.isArray(teamResourceSectionsState) ? teamResourceSectionsState : [];
-    if (!sections.length) {
-        container.innerHTML = '<div class="card"><p style="color:#7b8c9b; margin:0;">目前還沒有球隊資料，隊長可以先建立分類並加入 Google 文件、Google 表單或 Notion 連結。</p></div>';
-        updateTeamResourceSectionSelect();
-        return;
-    }
-
-    container.innerHTML = sections.map((section) => `
-        <div class="video-section-card" data-section-scope="team_resource" data-section-id="${section.id}" ${buildSectionCardDndAttrs('team_resource', section.id)}>
-            <div class="video-section-card__header">
-                <div class="video-section-card__title">
-                    ${buildSectionReorderHandle('team_resource', section.id)}
-                    <h4>${escapeHtml(section.title)}</h4>
-                    <button type="button" class="video-section-card__meta" onclick="openTeamResourceNotesModal('${section.id}')">
-                        <i class="fas fa-file-alt"></i>
-                        <span>筆記</span>
-                        <small>${Array.isArray(section.notes) ? section.notes.length : 0}</small>
-                    </button>
-                    ${isCaptainRole() ? `<span class="resource-visibility-chip">${section.visibility === 'all' ? '隊長隊員可見' : '只有隊長可見'}</span>` : ''}
-                </div>
-                <div class="video-section-card__actions">
-                    ${buildSectionRenameButton('team_resource', section.id, section.title)}
-                    ${isCaptainRole() ? `<button type="button" class="video-section-card__delete" onclick="deleteTeamResourceSection('${section.id}')">刪除</button>` : ''}
-                </div>
-            </div>
-            <div class="video-section-card__body">
-                ${section.resources && section.resources.length
-                    ? `<div class="video-section-card__scroller">${section.resources.map((item) => renderTeamResourceCard(item, section.id)).join('')}</div>`
-                    : '<div class="video-section-card__empty">這個分類目前沒有檔案。</div>'}
-            </div>
-        </div>
-    `).join('');
-    updateTeamResourceSectionSelect();
-}
-
-async function loadTeamResources() {
+// Every change below: do it, reload that shelf, say so. Errors land in a toast.
+async function shelfChange(scope, task, done = '') {
     try {
-        const response = await fetch('/api/team_resources');
-        teamResourceSectionsState = await response.json();
-        renderTeamResourceSections();
+        await task();
+        await SHELF[scope].load();
+        if (done) showToast(done, 'success');
     } catch (error) {
-        console.error('Failed to load team resources', error);
+        showToast(error.message, 'error');
     }
 }
 
-async function createTeamResourceSection() {
-    const input = document.getElementById('team-resource-section-title');
-    const visibilityInput = document.getElementById('team-resource-section-visibility');
-    const title = input ? input.value.trim() : '';
-    const visibility = visibilityInput ? visibilityInput.value : 'captain';
-    if (!title) {
-        showToast('請輸入分類名稱。', 'error');
-        return;
-    }
+// ---- add ----
+function shelfPicker(scope, selected) {
+    const sections = SHELF[scope].sections();
+    return `
+        <label class="sheet-field"${sections.length ? '' : ' hidden'}><span>放在哪個分類</span><select name="section" onchange="this.form.querySelector('[data-new-section]').hidden = this.value !== 'new'">
+            ${sections.map((section) => `<option value="${escapeHtml(section.id)}" ${String(section.id) === String(selected) ? 'selected' : ''}>${escapeHtml(section.title)}</option>`).join('')}
+            <option value="new" ${sections.length ? '' : 'selected'}>＋ 新的分類</option></select></label>
+        <div data-new-section class="sheet-group" ${sections.length ? 'hidden' : ''}>
+            <label class="sheet-field"><span>新分類的名稱</span><input name="section_title" maxlength="80" placeholder="${scope === 'video' ? '例如：大電盃' : '例如：比賽資訊'}"></label>
+            ${scope === 'video' ? '' : '<label class="switch-row"><span>所有隊員都看得到</span><input type="checkbox" class="switch" name="visible" checked></label>'}
+        </div>`;
+}
 
-    const response = await fetch('/api/team_resources/sections', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ title, visibility }),
+async function resolveShelf(scope, form) {
+    if (form.elements.section.value !== 'new') return form.elements.section.value;
+    const title = form.elements.section_title.value.trim();
+    if (!title) throw new Error('幫新的分類取個名字。');
+    const before = new Set(SHELF[scope].sections().map((section) => String(section.id)));
+    await apiJson(SHELF[scope].api, { method: 'POST', body: { title, visibility: form.elements.visible?.checked ? 'all' : 'captain' } });
+    await SHELF[scope].load();
+    const added = SHELF[scope].sections().find((section) => !before.has(String(section.id)));
+    if (!added) throw new Error('分類沒有建立成功，請再試一次。');
+    // a retry after a bad link must not make the same category twice
+    form.elements.section.insertAdjacentHTML('afterbegin', `<option value="${escapeHtml(added.id)}">${escapeHtml(added.title)}</option>`);
+    form.elements.section.value = added.id;
+    form.querySelector('[data-new-section]').hidden = true;
+    return added.id;
+}
+
+function openAddVideo(sectionId = '') {
+    uiSheet({
+        title: '加影片',
+        ok: '加入',
+        html: `
+            <label class="sheet-field"><span>YouTube 影片或播放清單連結</span><input name="url" type="url" inputmode="url" placeholder="https://youtu.be/…" autofocus></label>
+            <label class="sheet-field"><span>標題</span><input name="title" maxlength="120" placeholder="例如：大電盃 vs 資工 第一局"></label>
+            ${shelfPicker('video', sectionId)}`,
+        onSubmit: async (form) => {
+            const url = form.elements.url.value.trim();
+            if (!parseYouTubeResource(url).kind) throw new Error('請貼 YouTube 影片或播放清單的連結。');
+            const section_id = Number(await resolveShelf('video', form));
+            await apiJson('/add_video', { method: 'POST', body: { url, title: form.elements.title.value.trim(), section_id } });
+            await loadVideoSections();
+            showToast('影片已加入', 'success');
+        },
     });
-    if (!response.ok) {
-        showToast('建立分類失敗。', 'error');
-        return;
-    }
-
-    if (input) input.value = '';
-    if (visibilityInput) visibilityInput.value = 'captain';
-    await loadTeamResources();
 }
 
-async function addTeamResourceItem() {
-    const urlInput = document.getElementById('team-resource-url');
-    const titleInput = document.getElementById('team-resource-title');
-    const sectionSelect = document.getElementById('team-resource-section-select');
-    const url = urlInput ? urlInput.value.trim() : '';
-    const title = titleInput ? titleInput.value.trim() : '';
-    const sectionId = sectionSelect ? sectionSelect.value : '';
-
-    if (!sectionId) return showToast('請先選擇資料分類。', 'error');
-    if (!url) return showToast('請先貼上 Google Docs、Google Sheets、Google Forms 或 Notion 連結。', 'error');
-
-    const response = await fetch('/api/team_resources/items', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url, title, section_id: sectionId }),
+function openAddDoc(sectionId = '') {
+    uiSheet({
+        title: '加連結',
+        ok: '加入',
+        html: `
+            <label class="sheet-field"><span>連結</span><input name="url" type="url" inputmode="url" placeholder="Google 文件、試算表、表單、Notion…" autofocus></label>
+            <label class="sheet-field"><span>名稱</span><input name="title" maxlength="120" placeholder="例如：隊費收支表"></label>
+            ${shelfPicker('team_resource', sectionId)}`,
+        onSubmit: async (form) => {
+            let url = form.elements.url.value.trim();
+            if (url && !/^[a-z]+:/i.test(url)) url = `https://${url}`;
+            if (!/^https:\/\/[^\s/]+\.[^\s/]+/i.test(url)) throw new Error('請貼 https:// 開頭的連結。');
+            const section_id = await resolveShelf('team_resource', form);
+            await apiJson('/api/team_resources/items', { method: 'POST', body: { url, title: form.elements.title.value.trim(), section_id } });
+            await loadTeamResources();
+            showToast('連結已加入', 'success');
+        },
     });
-
-    if (!response.ok) {
-        const data = await response.json().catch(() => ({}));
-        showToast(data.error || '新增資料失敗。', 'error');
-        return;
-    }
-
-    if (urlInput) urlInput.value = '';
-    if (titleInput) titleInput.value = '';
-    await loadTeamResources();
 }
 
-async function deleteTeamResourceItem(itemId, sectionId) {
+// ---- change / delete ----
+async function deleteVideoItem(videoId) {
+    if (!(await uiConfirm('刪除這部影片？只是從網站移除，YouTube 上的影片還在。'))) return;
+    await shelfChange('video', () => apiJson('/delete_video', { method: 'POST', body: { id: videoId } }), '影片已移除');
+}
+
+async function deleteTeamResourceItem(itemId) {
     if (!(await uiConfirm('刪除這個連結？原本的文件不會被刪掉。'))) return;
-    const response = await fetch(`/api/team_resources/items/${itemId}`, { method: 'DELETE' });
-    if (!response.ok) {
-        showToast('刪除資料失敗。', 'error');
-        return;
-    }
-    await loadTeamResources();
-    if (activeTeamResourceNotesSectionId === sectionId) {
-        openTeamResourceNotesModal(sectionId);
-    }
+    await shelfChange('team_resource', () => apiJson(`/api/team_resources/items/${itemId}`, { method: 'DELETE' }), '連結已移除');
 }
 
-async function deleteTeamResourceSection(sectionId) {
-    if (!(await uiConfirm('刪除這個分類？裡面的連結和筆記也會一起刪除，原本的文件不受影響。'))) return;
-    const response = await fetch(`/api/team_resources/sections/${sectionId}`, { method: 'DELETE' });
-    if (!response.ok) {
-        showToast('刪除資料分類失敗。', 'error');
-        return;
-    }
-    if (activeTeamResourceNotesSectionId === sectionId) closeVideoNotesModal();
-    await loadTeamResources();
+async function deleteShelf(scope, sectionId) {
+    const section = shelfSection(scope, sectionId);
+    if (!section || !(await uiConfirm(`刪除「${section.title}」？裡面的${scope === 'video' ? '影片' : ''}連結和筆記也會一起刪除，原本的${scope === 'video' ? '影片' : '文件'}不受影響。`))) return;
+    await shelfChange(scope, () => apiJson(`${SHELF[scope].api}/${sectionId}`, { method: 'DELETE' }), '分類已刪除');
 }
 
-async function renameSection(scope, sectionId, currentTitle) {
-    if (!isCaptainRole()) return;
-    const nextTitle = await uiPrompt('重新命名', { value: currentTitle || '', label: '分類名稱' });
-    if (nextTitle === null) return;
-    const title = nextTitle.trim();
-    if (!title || title === String(currentTitle || '').trim()) return;
+async function renameSection(scope, sectionId) {
+    const section = shelfSection(scope, sectionId);
+    const title = ((await uiPrompt('分類名稱', { value: section?.title || '' })) || '').trim();
+    if (!title || title === section.title) return;
+    await shelfChange(scope, () => apiJson(`${SHELF[scope].api}/${sectionId}`, { method: 'PUT', body: { title } }));
+}
 
-    const endpoint = scope === 'video'
-        ? `/api/video_sections/${sectionId}`
-        : `/api/team_resources/sections/${sectionId}`;
+async function setDocVisibility(sectionId, visibility) {
+    const section = shelfSection('team_resource', sectionId);
+    await shelfChange('team_resource', () => apiJson(`/api/team_resources/sections/${sectionId}`, { method: 'PUT', body: { title: section.title, visibility } }),
+        visibility === 'all' ? '所有隊員都看得到了' : '現在只有隊長看得到');
+}
 
-    const response = await fetch(endpoint, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ title }),
+async function moveSection(scope, sectionId, direction) {
+    const sections = SHELF[scope].sections();
+    const target = sections[sections.findIndex((section) => String(section.id) === String(sectionId)) + direction];
+    if (!target) return;
+    const next = reorderSectionState(scope, sectionId, target.id, direction < 0);
+    renderShelves(scope);
+    persistSectionOrder(scope, next).catch(() => { showToast('順序沒有存成功', 'error'); SHELF[scope].load(); });
+}
+
+function moveVideo(sectionId, videoId, direction) {
+    const videos = shelfSection('video', sectionId).videos;
+    const target = videos[videos.findIndex((video) => Number(video.id) === Number(videoId)) + direction];
+    if (!target) return;
+    reorderVideoCardsInState(sectionId, videoId, target.id, direction < 0);
+    renderVideoSections();
+    persistVideoCardOrder(sectionId).catch(() => { showToast('順序沒有存成功', 'error'); loadVideoSections(); });
+}
+
+// ---- notes of one category ----
+function shelfNoteRow(note = {}, readOnly = false) {
+    if (readOnly) return `<li class="note-row">${note.match_name || note.score ? `<strong>${escapeHtml([note.match_name, note.score].filter(Boolean).join('　'))}</strong>` : ''}<p>${escapeHtml(note.notes || '')}</p></li>`;
+    return `
+        <li class="note-row">
+            <div class="note-row__top">
+                <input name="match_name" maxlength="80" placeholder="哪一場" aria-label="哪一場" value="${escapeHtml(note.match_name || '')}">
+                <input name="score" maxlength="40" placeholder="比分" aria-label="比分" value="${escapeHtml(note.score || '')}">
+                <button type="button" class="icon-btn icon-btn--plain" aria-label="移除這則" onclick="const list = this.closest('ul'); this.closest('li').remove(); markSheetEdited(list)"><i class="fas fa-times"></i></button>
+            </div>
+            <textarea name="notes" rows="3" placeholder="筆記" aria-label="筆記">${escapeHtml(note.notes || '')}</textarea>
+        </li>`;
+}
+
+function openShelfNotes(scope, sectionId) {
+    const section = shelfSection(scope, sectionId);
+    if (!section) return;
+    const notes = section.notes || [];
+    const video = scope === 'video';
+    if (!video && !isCaptainRole()) {
+        uiSheet({ title: section.title, ok: null, html: `<ul class="note-rows">${notes.map((note) => shelfNoteRow(note, true)).join('')}</ul>` });
+        return;
+    }
+    uiSheet({
+        title: `${section.title}的筆記`,
+        html: video
+            ? `<ul class="note-rows">${(notes.length ? notes : [{}]).map((note) => shelfNoteRow(note)).join('')}</ul>
+               <button type="button" class="link-btn" onclick="this.previousElementSibling.insertAdjacentHTML('beforeend', shelfNoteRow()); this.previousElementSibling.lastElementChild.querySelector('input').focus()">＋ 加一則</button>`
+            : `<label class="sheet-field"><span>大家在這個分類看得到的說明</span><textarea name="text" rows="6">${escapeHtml(notes.map((note) => note.notes).filter(Boolean).join('\n\n'))}</textarea></label>`,
+        onSubmit: async (form) => {
+            const rows = video
+                ? [...form.querySelectorAll('.note-row')].map((row) => Object.fromEntries(['match_name', 'score', 'notes'].map((name) => [name, row.querySelector(`[name="${name}"]`).value.trim()])))
+                : [{ match_name: '', score: '', notes: form.elements.text.value.trim() }];
+            await apiJson(`${SHELF[scope].api}/${sectionId}/notes`, { method: 'POST', body: { notes: rows.filter((row) => row.match_name || row.score || row.notes) } });
+            await SHELF[scope].load();
+            showToast('筆記已儲存', 'success');
+        },
     });
-    if (!response.ok) {
-        const data = await response.json().catch(() => ({}));
-        showToast(data.error || '改名失敗。', 'error');
-        return;
-    }
-
-    if (scope === 'video') await loadVideoSections();
-    else await loadTeamResources();
 }
 
+// ---- drag to reorder (captain; the ⋯ menus do the same with a tap) ----
 function clearSectionDragIndicators() {
-    document.querySelectorAll('.video-section-card.section-drop-before, .video-section-card.section-drop-after, .video-section-card.is-section-dragging').forEach((card) => {
+    document.querySelectorAll('.shelf.section-drop-before, .shelf.section-drop-after, .shelf.is-section-dragging').forEach((card) => {
         card.classList.remove('section-drop-before', 'section-drop-after', 'is-section-dragging');
     });
 }
@@ -901,7 +616,7 @@ function handleSectionDragStart(event, scope, sectionId) {
     sectionDragState = { scope, sectionId: String(sectionId) };
     event.dataTransfer.effectAllowed = 'move';
     event.dataTransfer.setData('text/plain', JSON.stringify(sectionDragState));
-    const card = event.target.closest('.video-section-card');
+    const card = event.target.closest('.shelf');
     if (card) card.classList.add('is-section-dragging');
 }
 
@@ -911,7 +626,7 @@ function handleSectionDragEnd() {
 }
 
 function clearVideoCardDragIndicators() {
-    document.querySelectorAll('.video-card.video-drop-before, .video-card.video-drop-after, .video-card.is-video-dragging').forEach((card) => {
+    document.querySelectorAll('.clip.video-drop-before, .clip.video-drop-after, .clip.is-video-dragging').forEach((card) => {
         card.classList.remove('video-drop-before', 'video-drop-after', 'is-video-dragging');
     });
 }
@@ -1076,218 +791,6 @@ async function handleSectionDrop(event, scope, targetId) {
     }
 }
 
-async function createVideoSection() {
-    const input = document.getElementById('video-section-title');
-    const title = input ? input.value.trim() : '';
-    if (!title) {
-        showToast('請輸入分類名稱。', 'error');
-        return;
-    }
-
-    const response = await fetch('/api/video_sections', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ title }),
-    });
-    if (!response.ok) {
-        showToast('建立分類失敗。', 'error');
-        return;
-    }
-
-    if (input) input.value = '';
-    await loadVideoSections();
-}
-
-async function addVideo() {
-    const urlInput = document.getElementById('video-url');
-    const titleInput = document.getElementById('video-title');
-    const sectionSelect = document.getElementById('video-section-select');
-    const url = urlInput ? urlInput.value.trim() : '';
-    const title = titleInput ? titleInput.value.trim() : '';
-    const sectionId = sectionSelect ? sectionSelect.value : '';
-
-    if (!sectionId) return showToast('請先選擇一個分類。', 'error');
-    if (!url) return showToast('請輸入 YouTube 影片或播放清單連結。', 'error');
-
-    const response = await fetch('/add_video', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url, title, section_id: Number(sectionId) }),
-    });
-
-    if (!response.ok) {
-        const data = await response.json().catch(() => ({}));
-        showToast(data.error || '影片資料儲存失敗。', 'error');
-        return;
-    }
-
-    if (urlInput) urlInput.value = '';
-    if (titleInput) titleInput.value = '';
-    await loadVideoSections();
-}
-
-async function deleteVideoItem(videoId, sectionId) {
-    if (!(await uiConfirm('刪除這部影片？只是從網站移除，YouTube 上的影片還在。'))) return;
-    try {
-        const response = await fetch('/delete_video', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ id: videoId }),
-        });
-        if (!response.ok) {
-            showToast('從資料庫刪除影片失敗。', 'error');
-            return;
-        }
-        await loadVideoSections();
-        if (activeVideoNotesSectionId === sectionId) {
-            openVideoNotesModal(sectionId);
-        }
-    } catch (error) {
-        console.error('Error deleting video:', error);
-    }
-}
-
-async function deleteVideoSection(sectionId) {
-    if (!(await uiConfirm('刪除這個分類？底下的影片連結和筆記也會一起刪除。'))) return;
-    const response = await fetch(`/api/video_sections/${sectionId}`, { method: 'DELETE' });
-    if (!response.ok) {
-        showToast('刪除分類失敗。', 'error');
-        return;
-    }
-    if (activeVideoNotesSectionId === sectionId) closeVideoNotesModal();
-    await loadVideoSections();
-}
-
-function buildVideoNoteRow(note = {}) {
-    if (activeNotesScope === 'team_resource') {
-        return `
-            <div class="video-note-row video-note-row--simple">
-                <div class="video-note-row__top">
-                    <button type="button" class="video-note-row__remove" onclick="removeVideoNoteRow(this)">移除</button>
-                </div>
-                <textarea class="video-note-content" placeholder="筆記">${escapeHtml(note.notes || '')}</textarea>
-            </div>
-        `;
-    }
-    return `
-        <div class="video-note-row">
-            <div class="video-note-row__top">
-                <input type="text" class="video-note-match" placeholder="比賽名稱" value="${escapeHtml(note.match_name || '')}">
-                <input type="text" class="video-note-score" placeholder="比分" value="${escapeHtml(note.score || '')}">
-                <button type="button" class="video-note-row__remove" onclick="removeVideoNoteRow(this)">移除</button>
-            </div>
-            <textarea class="video-note-content" placeholder="筆記">${escapeHtml(note.notes || '')}</textarea>
-        </div>
-    `;
-}
-
-function addVideoNoteRow(note = {}) {
-    const list = document.getElementById('video-notes-list');
-    if (!list) return;
-    list.insertAdjacentHTML('beforeend', buildVideoNoteRow(note));
-    applyNotesModalMode();
-}
-
-function removeVideoNoteRow(button) {
-    const row = button.closest('.video-note-row');
-    if (row) row.remove();
-}
-
-function applyNotesModalMode() {
-    const isTeamResource = activeNotesScope === 'team_resource';
-    const readOnly = isTeamResource && !isCaptainRole();
-    const addButton = document.querySelector('#video-notes-modal .video-notes-modal__toolbar .court-btn');
-    const saveButton = document.querySelector('#video-notes-modal .video-notes-modal__actions .court-btn:last-child');
-    const removeButtons = document.querySelectorAll('#video-notes-list .video-note-row__remove');
-    const inputs = document.querySelectorAll('#video-notes-list .video-note-match, #video-notes-list .video-note-score, #video-notes-list .video-note-content');
-    if (addButton) addButton.style.display = isTeamResource || readOnly ? 'none' : 'inline-flex';
-    if (saveButton) saveButton.style.display = readOnly ? 'none' : 'inline-flex';
-    removeButtons.forEach((button) => {
-        button.style.display = isTeamResource || readOnly ? 'none' : 'inline-flex';
-    });
-    inputs.forEach((input) => {
-        input.disabled = readOnly;
-        if (input.tagName === 'TEXTAREA') {
-            input.readOnly = readOnly;
-        }
-    });
-}
-
-function openNotesModal(titleText, notes) {
-    const modal = document.getElementById('video-notes-modal');
-    const title = document.getElementById('video-notes-modal-title');
-    const list = document.getElementById('video-notes-list');
-    if (!modal || !title || !list) return;
-
-    title.textContent = titleText;
-    list.innerHTML = '';
-    const nextNotes = activeNotesScope === 'team_resource'
-        ? [Array.isArray(notes) && notes.length ? notes[0] : {}]
-        : (Array.isArray(notes) && notes.length ? notes : [{}]);
-    nextNotes.forEach((note) => addVideoNoteRow(note));
-    applyNotesModalMode();
-    modal.style.display = 'flex';
-}
-
-function openVideoNotesModal(sectionId) {
-    const section = videoSectionsState.find((item) => item.id === sectionId);
-    if (!section) return;
-
-    activeNotesScope = 'video';
-    activeVideoNotesSectionId = sectionId;
-    activeTeamResourceNotesSectionId = null;
-    openNotesModal(section.title, section.notes);
-}
-
-function openTeamResourceNotesModal(sectionId) {
-    const section = teamResourceSectionsState.find((item) => item.id === sectionId);
-    if (!section) return;
-
-    activeNotesScope = 'team_resource';
-    activeTeamResourceNotesSectionId = sectionId;
-    activeVideoNotesSectionId = null;
-    openNotesModal(section.title, section.notes);
-}
-
-function closeVideoNotesModal() {
-    const modal = document.getElementById('video-notes-modal');
-    if (modal) modal.style.display = 'none';
-    activeVideoNotesSectionId = null;
-    activeTeamResourceNotesSectionId = null;
-    activeNotesScope = 'video';
-}
-
-async function saveVideoNotes() {
-    if (activeNotesScope === 'team_resource' && !isCaptainRole()) return;
-    const currentScope = activeNotesScope;
-    const targetId = currentScope === 'team_resource' ? activeTeamResourceNotesSectionId : activeVideoNotesSectionId;
-    if (!targetId) return;
-    const rows = Array.from(document.querySelectorAll('#video-notes-list .video-note-row'));
-    const notes = rows.map((row) => ({
-        match_name: currentScope === 'team_resource' ? '' : (row.querySelector('.video-note-match')?.value.trim() || ''),
-        score: currentScope === 'team_resource' ? '' : (row.querySelector('.video-note-score')?.value.trim() || ''),
-        notes: row.querySelector('.video-note-content')?.value.trim() || '',
-    })).filter((item) => item.match_name || item.score || item.notes);
-
-    const endpoint = currentScope === 'team_resource'
-        ? `/api/team_resources/sections/${targetId}/notes`
-        : `/api/video_sections/${targetId}/notes`;
-
-    const response = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ notes }),
-    });
-    if (!response.ok) {
-        showToast('儲存筆記失敗。', 'error');
-        return;
-    }
-
-    closeVideoNotesModal();
-    if (currentScope === 'team_resource') await loadTeamResources();
-    else await loadVideoSections();
-}
-
-window.addEventListener('load', initFrameAnalysisDashboard);
-window.addEventListener('load', initVideoImprovementPanel);
+switchDataTab('team-videos');
+window.addEventListener('load', initFramePlayer);
 window.addEventListener('load', initCourtWeekdayFilters);

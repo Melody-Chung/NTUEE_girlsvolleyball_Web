@@ -77,6 +77,8 @@ async function loadLineupBoard() {
 
 function luChanged() {
     luState.dirty = true;
+    const status = document.getElementById('lu-status');
+    if (status) status.textContent = luStatusText();
     clearTimeout(luState.saveTimer);
     luState.saveTimer = setTimeout(luSaveDraft, 250);
 }
@@ -99,61 +101,81 @@ function luRender() {
             <div class="lu-main card">
                 ${luTools()}
                 <div class="lu-board-wrap">${luBoardSvg()}</div>
-                ${luSteps()}
+                <div class="lu-picked">${luPicked()}</div>
             </div>
-            <aside class="lu-side card">${luPanel()}</aside>
+            <aside class="lu-side">
+                <div class="card lu-card">${luSteps()}</div>
+                <div class="card lu-card">${luPanel()}</div>
+            </aside>
         </div>`;
     luBindBoard();
+}
+
+function luStatusText() {
+    const saved = luState.lineups.find((l) => l.id === luState.id);
+    if (!isCaptainRole()) return luState.dirty ? '你的修改只留在這台裝置' : '';
+    if (!saved) return '草稿，還沒存到隊上';
+    return luState.dirty ? '有還沒儲存的修改' : '已儲存';
 }
 
 function luTopBar() {
     const captain = isCaptainRole();
     const saved = luState.lineups.find((l) => l.id === luState.id);
-    const options = luState.lineups.map((l) => `<option value="${l.id}" ${l.id === luState.id ? 'selected' : ''}>${escapeHtml(l.name)}</option>`).join('');
+    const close = "this.closest('details').open = false;";
     return `
-        <div class="lu-bar card">
-            <label class="lu-bar__open">
-                <span>隊上的隊形</span>
-                <select onchange="luOpen(this.value)" aria-label="打開存好的隊形">
-                    <option value="">${luState.lineups.length ? '選一個打開…' : '還沒有存好的隊形'}</option>
-                    ${options}
-                </select>
-            </label>
-            <input class="lu-bar__name" type="text" maxlength="40" value="${escapeHtml(luState.name)}" placeholder="隊形名稱，例如：5-1 接發 R1" aria-label="隊形名稱" oninput="luState.name = this.value; luChanged()">
-            <div class="lu-bar__actions">
-                ${captain ? `
-                    <button type="button" class="court-btn court-btn--primary" onclick="luSave(false)"><i class="fas fa-save"></i> ${saved ? '儲存' : '存到隊上'}</button>
-                    ${saved ? '<button type="button" class="court-btn" onclick="luSave(true)">另存新的</button>' : ''}
-                    ${saved ? '<button type="button" class="court-btn lu-danger" onclick="luDelete()" title="刪除這個隊形"><i class="far fa-trash-alt"></i></button>' : ''}` : ''}
-                <button type="button" class="court-btn" onclick="luNew()"><i class="fas fa-plus"></i> 新的</button>
-            </div>
-            <p class="lu-bar__hint">${captain
-                ? (saved ? (luState.dirty ? '有還沒儲存的修改。' : `已存：${escapeHtml(saved.name)}`) : '這是你在這台裝置的草稿，按「存到隊上」大家就看得到。')
-                : '可以自由拖曳練習；只有隊長能存到隊上，你的修改只留在這台裝置。'}</p>
+        <div class="page-tools lu-bar">
+            <details class="ui-pop lu-open">
+                <summary class="lu-open__name"><strong>${escapeHtml(luState.name || '新的隊形')}</strong><i class="fas fa-chevron-down"></i></summary>
+                <div class="ui-pop__panel ui-pop__panel--menu">
+                    ${luState.lineups.map((l) => `<button type="button" onclick="${close} luOpen(${l.id})"><i class="fas fa-${l.id === luState.id ? 'check' : 'users'}"></i><span>${escapeHtml(l.name)}</span></button>`).join('') || '<p class="ui-pop__note">隊上還沒有存好的隊形</p>'}
+                    <button type="button" class="ui-pop__sep" onclick="${close} luNew()"><i class="fas fa-plus"></i><span>新的隊形</span></button>
+                </div>
+            </details>
+            <span class="lu-status" id="lu-status">${luStatusText()}</span>
+            ${captain ? `<div class="page-tools__end">
+                <button type="button" class="court-btn court-btn--primary" onclick="luSave(false)">${saved ? '儲存' : '存到隊上'}</button>
+                ${saved ? `<details class="ui-pop">
+                    <summary class="court-btn court-btn--icon" aria-label="更多" title="更多"><i class="fas fa-ellipsis-h"></i></summary>
+                    <div class="ui-pop__panel ui-pop__panel--menu">
+                        <button type="button" onclick="${close} luRename()"><i class="fas fa-pen"></i><span>改名字</span></button>
+                        <button type="button" onclick="${close} luSave(true)"><i class="far fa-copy"></i><span>另存一份</span></button>
+                        <button type="button" class="is-danger" onclick="${close} luDelete()"><i class="far fa-trash-alt"></i><span>刪除隊形</span></button>
+                    </div>
+                </details>` : ''}
+            </div>` : ''}
         </div>`;
 }
 
 function luTools() {
     const d = luState.data;
-    const seg = (items, current, fn) => `<div class="pc-seg" role="radiogroup">${items.map(([value, label, icon]) => `
-        <button type="button" role="radio" aria-checked="${value === current}" class="pc-seg__btn${value === current ? ' is-active' : ''}" onclick="${fn}('${value}')">${icon ? `<i class="${icon}"></i> ` : ''}${label}</button>`).join('')}</div>`;
+    const seg = (items, current, fn, label) => `<div class="pc-seg" role="radiogroup" aria-label="${label}">${items.map(([value, text, icon]) => `
+        <button type="button" role="radio" aria-checked="${value === current}" title="${text}" class="pc-seg__btn${value === current ? ' is-active' : ''}" onclick="${fn}('${value}')">${icon ? `<i class="${icon}"></i>` : ''}<span${icon ? ' class="lu-tool-text"' : ''}>${text}</span></button>`).join('')}</div>`;
     const drawing = luState.tool !== 'move';
+    const strokes = luFrame().strokes.length;
     return `
         <div class="lu-tools">
-            ${seg([['half', '半場'], ['full', '全場']], d.court, 'luSetCourt')}
-            ${seg([['move', '移動', 'fas fa-hand-paper'], ['pen', '畫線', 'fas fa-pen'], ['arrow', '箭頭', 'fas fa-long-arrow-alt-up']], luState.tool, 'luSetTool')}
-            ${drawing ? `<div class="lu-pens" role="radiogroup" aria-label="線條顏色">${LU_PENS.map((c) => `<button type="button" role="radio" aria-checked="${c === luState.pen}" class="lu-pen${c === luState.pen ? ' is-active' : ''}" style="--pen:${c}" onclick="luState.pen='${c}'; luRender()" aria-label="顏色"></button>`).join('')}</div>` : ''}
-            <div class="lu-tools__group">
-                <button type="button" class="court-btn" onclick="luRotate(1)" title="輪轉（順時針換一個位置）"><i class="fas fa-redo"></i> 輪轉</button>
-                <button type="button" class="court-btn" onclick="luRotate(-1)" title="倒轉"><i class="fas fa-undo"></i></button>
-                <button type="button" class="court-btn" onclick="luResetPositions()" title="回到基本站位">站位</button>
-                ${d.court === 'full' ? `<button type="button" class="court-btn${d.showOpp ? ' is-on' : ''}" onclick="luToggleOpp()">對手</button>` : ''}
-            </div>
-            <div class="lu-tools__group">
-                <button type="button" class="court-btn" onclick="luUndoStroke()" ${luFrame().strokes.length ? '' : 'disabled'} title="收回上一條線"><i class="fas fa-eraser"></i> 收回線</button>
-                <button type="button" class="court-btn" onclick="luClearStrokes()" ${luFrame().strokes.length ? '' : 'disabled'}>清除線</button>
+            ${seg([['move', '移動', 'far fa-hand-paper'], ['pen', '畫線', 'fas fa-pen'], ['arrow', '箭頭', 'fas fa-long-arrow-alt-up']], luState.tool, 'luSetTool', '工具')}
+            ${drawing ? `<div class="lu-pens" role="radiogroup" aria-label="線條顏色">${LU_PENS.map((c, i) => `<button type="button" role="radio" aria-checked="${c === luState.pen}" class="lu-pen${c === luState.pen ? ' is-active' : ''}" style="--pen:${c}" onclick="luState.pen='${c}'; luRender()" aria-label="${['黑色', '紅色', '藍色'][i]}"></button>`).join('')}</div>` : ''}
+            ${strokes ? `<button type="button" class="court-btn" onclick="luUndoStroke()">收回一條</button>${strokes > 1 ? '<button type="button" class="court-btn" onclick="luClearStrokes()">全部擦掉</button>' : ''}` : ''}
+            <div class="lu-tools__end">
+                <button type="button" class="court-btn" onclick="luRotate(1)" title="每個人順時針換一個位置"><i class="fas fa-redo"></i> 輪轉</button>
+                ${seg([['half', '半場'], ['full', '全場']], d.court, 'luSetCourt', '球場')}
+                <details class="ui-pop">
+                    <summary class="court-btn court-btn--icon" aria-label="更多" title="更多"><i class="fas fa-ellipsis-h"></i></summary>
+                    <div class="ui-pop__panel ui-pop__panel--menu">
+                        <button type="button" onclick="luRotate(-1)"><i class="fas fa-undo"></i><span>倒轉一個位置</span></button>
+                        <button type="button" onclick="luResetPositions()"><i class="fas fa-th"></i><span>回到基本站位</span></button>
+                        ${d.court === 'full' ? `<button type="button" onclick="luToggleOpp()"><i class="fas fa-${d.showOpp ? 'eye-slash' : 'eye'}"></i><span>${d.showOpp ? '隱藏對手' : '顯示對手'}</span></button>` : ''}
+                    </div>
+                </details>
             </div>
         </div>`;
+}
+
+// Phones: the tapped player can be changed right under the board (the list is further down).
+function luPicked() {
+    const player = luState.data.players.find((p) => p.id === luState.selected);
+    return player ? `<ul class="lu-players">${luPlayerRow(player)}</ul>` : '';
 }
 
 function luStrokePath(stroke) {
@@ -199,7 +221,7 @@ function luBoardSvg() {
         </g>`).join('') : '';
     const [bx, by] = frame.ball || [7.5, 17.6];
     return `
-        <svg class="lu-board lu-board--${d.court} lu-tool-${luState.tool}" id="lu-board" viewBox="${vx} ${vy} ${vw} ${vh}" style="aspect-ratio: ${vw} / ${vh}; max-width: calc(74vh * ${(vw / vh).toFixed(4)})" role="img" aria-label="${d.court === 'full' ? '全場' : '半場'}球場">
+        <svg class="lu-board lu-board--${d.court} lu-tool-${luState.tool}" id="lu-board" viewBox="${vx} ${vy} ${vw} ${vh}" style="aspect-ratio: ${vw} / ${vh}; max-width: calc(var(--lu-h) * ${(vw / vh).toFixed(4)})" role="img" aria-label="${d.court === 'full' ? '全場' : '半場'}球場">
             <defs>${LU_PENS.map((c, i) => `<marker id="lu-arrow-${i}" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="4" markerHeight="4" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="${c}"/></marker>`).join('')}</defs>
             <rect class="lu-free" x="${vx}" y="${vy}" width="${vw}" height="${vh}"/>
             <rect class="lu-court" x="0" y="${d.court === 'full' ? 0 : 9}" width="9" height="${d.court === 'full' ? 18 : 9}"/>
@@ -226,15 +248,13 @@ function luSteps() {
     const frames = luState.data.frames;
     return `
         <div class="lu-steps">
+            <div class="lu-side__title"><span>步驟</span>${frames.length > 1 ? `<button type="button" class="court-btn" onclick="luPlay()"><i class="fas fa-${luState.playTimer ? 'stop' : 'play'}"></i> ${luState.playTimer ? '停止' : '播放'}</button>` : ''}</div>
             <div class="lu-steps__row">
-                <span class="lu-steps__label">步驟</span>
-                ${frames.map((f, i) => `<button type="button" class="lu-step${i === luState.step ? ' is-active' : ''}" onclick="luGoStep(${i})" aria-label="步驟 ${i + 1}">${i + 1}</button>`).join('')}
-                <button type="button" class="lu-step lu-step--add" onclick="luAddStep()" title="新增步驟（複製目前這一步）" ${frames.length >= 30 ? 'disabled' : ''}><i class="fas fa-plus"></i></button>
-                <span class="lu-steps__spacer"></span>
-                ${frames.length > 1 ? `<button type="button" class="court-btn" onclick="luPlay()"><i class="fas fa-${luState.playTimer ? 'stop' : 'play'}"></i> ${luState.playTimer ? '停止' : '播放'}</button>
-                <button type="button" class="court-btn lu-danger" onclick="luDeleteStep()" title="刪除這一步"><i class="far fa-trash-alt"></i></button>` : ''}
+                ${frames.map((f, i) => `<button type="button" class="lu-step${i === luState.step ? ' is-active' : ''}" onclick="luGoStep(${i})" aria-label="第 ${i + 1} 步" aria-pressed="${i === luState.step}">${i + 1}</button>`).join('')}
+                <button type="button" class="lu-step lu-step--add" onclick="luAddStep()" title="從這一步接著排下一步" aria-label="加一步" ${frames.length >= 30 ? 'disabled' : ''}><i class="fas fa-plus"></i></button>
             </div>
-            <textarea class="lu-note" rows="2" maxlength="500" placeholder="講解（第 ${luState.step + 1} 步）：例如 舉球員從 1 號位插上，大砲準備攻擊…" oninput="luSetNote(this.value)">${escapeHtml(luFrame().note || '')}</textarea>
+            <textarea class="lu-note" rows="3" maxlength="500" placeholder="${frames.length > 1 ? `第 ${luState.step + 1} 步的講解` : '寫下講解，例如：舉球從 1 號位插上，大砲準備攻擊'}" aria-label="第 ${luState.step + 1} 步的講解" oninput="luSetNote(this.value)">${escapeHtml(luFrame().note || '')}</textarea>
+            ${frames.length > 1 ? `<button type="button" class="link-btn link-btn--danger" onclick="luDeleteStep()">刪除第 ${luState.step + 1} 步</button>` : ''}
         </div>`;
 }
 
@@ -246,7 +266,7 @@ function luNameControl(player) {
     const opt = (m) => `<option value="${escapeHtml(m.username)}" ${m.username === player.name ? 'selected' : ''}>${escapeHtml(displayName(m.username))}</option>`;
     return `
         <select class="lu-player__name" onchange="luPickName('${player.id}', this.value)" aria-label="球員">
-            <option value="" ${!player.name ? 'selected' : ''}>— 選人 —</option>
+            <option value="" ${!player.name ? 'selected' : ''}>選人</option>
             ${active.length ? `<optgroup label="現役">${active.map(opt).join('')}</optgroup>` : ''}
             ${retired.length ? `<optgroup label="退休">${retired.map(opt).join('')}</optgroup>` : ''}
             <option value="__custom" ${custom ? 'selected' : ''}>自訂名字…</option>
@@ -254,26 +274,26 @@ function luNameControl(player) {
         ${custom || luState.customFor === player.id ? `<input class="lu-player__custom" type="text" maxlength="20" value="${escapeHtml(player.name)}" placeholder="名字" aria-label="自訂名字" oninput="luSetName('${player.id}', this.value)">` : ''}`;
 }
 
+function luPlayerRow(p) {
+    const role = luRole(p.role);
+    return `
+        <li class="lu-player${luState.selected === p.id ? ' is-selected' : ''}" data-id="${p.id}">
+            <button type="button" class="lu-player__dot" style="--role:${role.color}; color:${role.ink}" onclick="luSelect('${p.id}')" title="${p.slot ? `${p.slot} 號位` : '場邊'}" aria-label="在球場上標出${role.label}">${role.short}</button>
+            <select class="lu-player__role" onchange="luSetRole('${p.id}', this.value)" aria-label="角色">
+                ${LU_ROLES.map((r) => `<option value="${r.key}" ${r.key === (p.role || '') ? 'selected' : ''}>${r.label}</option>`).join('')}
+            </select>
+            <div class="lu-player__who">${luNameControl(p)}</div>
+            <button type="button" class="icon-btn icon-btn--plain" onclick="luRemovePlayer('${p.id}')" aria-label="移除" title="移除"><i class="fas fa-times"></i></button>
+        </li>`;
+}
+
 function luPanel() {
     const players = luState.data.players;
-    const rows = players.map((p) => {
-        const role = luRole(p.role);
-        return `
-            <li class="lu-player${luState.selected === p.id ? ' is-selected' : ''}" data-id="${p.id}">
-                <button type="button" class="lu-player__dot" style="--role:${role.color}; color:${role.ink}" onclick="luSelect('${p.id}')" title="${p.slot ? `${p.slot} 號位` : '場邊'}">${role.short}</button>
-                <select class="lu-player__role" onchange="luSetRole('${p.id}', this.value)" aria-label="角色">
-                    ${LU_ROLES.map((r) => `<option value="${r.key}" ${r.key === (p.role || '') ? 'selected' : ''}>${r.label}</option>`).join('')}
-                </select>
-                <div class="lu-player__who">${luNameControl(p)}</div>
-                <button type="button" class="icon-btn" onclick="luRemovePlayer('${p.id}')" aria-label="移除" title="移除"><i class="fas fa-times"></i></button>
-            </li>`;
-    }).join('');
     return `
-        <h4 class="lu-side__title">球員 <small>${players.length} 人</small></h4>
-        <ul class="lu-players">${rows}</ul>
-        <button type="button" class="court-btn lu-add" onclick="luAddPlayer()" ${players.length >= LU_MAX_PLAYERS ? 'disabled' : ''}><i class="fas fa-user-plus"></i> 新增球員（放在場邊）</button>
-        <div class="lu-legend">${LU_ROLES.filter((r) => r.key).map((r) => `<span><i style="background:${r.color}; color:${r.ink}">${r.short}</i>${r.label}</span>`).join('')}</div>
-        <p class="lu-side__hint">前 6 位在場上（1–6 號位），按「輪轉」會順時針換位置；之後加的人先放場邊，可以拖進場（例如自由球員換攔中）。</p>`;
+        <div class="lu-side__title"><span>球員 <small>${players.length} 人</small></span>
+            <button type="button" class="link-btn" onclick="luAddPlayer()" ${players.length >= LU_MAX_PLAYERS ? 'disabled' : ''}>＋ 加一位</button></div>
+        <ul class="lu-players">${players.map(luPlayerRow).join('')}</ul>
+        ${players.length >= 6 ? '<p class="lu-side__hint">第 7 位開始會放在場邊，可以拖進場換人。</p>' : ''}`;
 }
 
 // --- board interaction ---------------------------------------------------------------
@@ -499,7 +519,6 @@ function luSetNote(text) {
 function luSelect(id) {
     luState.selected = luState.selected === id ? null : id;
     luRender();
-    if (luState.selected) document.querySelector(`.lu-player[data-id="${id}"]`)?.scrollIntoView({ block: 'nearest' });
 }
 
 function luSetRole(id, role) {
@@ -588,11 +607,11 @@ async function luNew() {
 
 async function luSave(asNew) {
     if (!isCaptainRole()) return;
-    const name = luState.name.trim();
-    if (!name) {
-        showToast('請先幫隊形取個名字', 'error');
-        document.querySelector('.lu-bar__name')?.focus();
-        return;
+    let name = luState.name.trim();
+    if (!name || asNew) {
+        const typed = await uiPrompt(asNew ? '另存一份隊形' : '幫隊形取個名字', { value: asNew ? `${name} 2` : '', placeholder: '例如：5-1 接發 R1', ok: '存到隊上' });
+        name = (typed || '').trim().slice(0, 40);
+        if (!name) return;
     }
     const updating = luState.id && !asNew;
     try {
@@ -607,6 +626,13 @@ async function luSave(asNew) {
     } catch (error) {
         showToast(error.message, 'error');
     }
+}
+
+async function luRename() {
+    const name = ((await uiPrompt('隊形名稱', { value: luState.name })) || '').trim().slice(0, 40);
+    if (!name || name === luState.name) return;
+    luState.name = name;
+    luSave(false);
 }
 
 async function luDelete() {

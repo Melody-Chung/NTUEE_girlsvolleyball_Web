@@ -1,36 +1,18 @@
 <div id="team-data" class="content-section" data-access="member" style="display:none;">
     <div class="section-heading">
         <h3 class="section-title">資料</h3>
-        <p class="section-subtitle">比賽影片，以及球隊的文件與連結。</p>
+        <p class="section-subtitle">比賽影片、球隊文件和常用連結。</p>
     </div>
-    {% include "sections/team_videos.html" %}
-    <h4 class="subsection-title" id="team-docs">文件與連結</h4>
-
-    <div class="card video-control-card captain-only auth-only">
-        <div class="video-control-grid">
-            <div class="video-control-block">
-                <h4 class="inline-form__title">新增資料分類</h4>
-                <form class="inline-form" onsubmit="event.preventDefault(); createTeamResourceSection()">
-                    <input type="text" id="team-resource-section-title" placeholder="例如：比賽資訊、歷屆資料" class="video-control-input inline-form__md" aria-label="分類名稱">
-                    <select id="team-resource-section-visibility" class="video-control-input inline-form__sm" aria-label="誰看得到">
-                        <option value="captain">只有隊長看得到</option>
-                        <option value="all">所有隊員看得到</option>
-                    </select>
-                    <button type="submit" class="court-btn court-btn--primary">建立</button>
-                </form>
-            </div>
-            <div class="video-control-block">
-                <h4 class="inline-form__title">加入文件連結</h4>
-                <form class="inline-form" onsubmit="event.preventDefault(); addTeamResourceItem()">
-                    <select id="team-resource-section-select" class="video-control-input inline-form__sm" aria-label="分類"></select>
-                    <input type="text" id="team-resource-title" placeholder="文件名稱" class="video-control-input inline-form__sm" aria-label="文件名稱">
-                    <input type="text" id="team-resource-url" placeholder="Google 文件、試算表、表單或 Notion 連結" class="video-control-input inline-form__lg" aria-label="連結">
-                    <button type="submit" class="court-btn court-btn--primary">加入</button>
-                </form>
-            </div>
+    <div class="page-tools">
+        <div class="pc-seg" id="data-tabs">
+            <button type="button" class="pc-seg__btn" data-tab="team-videos" onclick="switchDataTab('team-videos')">影片</button>
+            <button type="button" class="pc-seg__btn" data-tab="team-docs" onclick="switchDataTab('team-docs')">文件與連結</button>
+        </div>
+        <div class="page-tools__end">
+            <button type="button" class="court-btn" data-for="team-videos" onclick="openAddVideo()"><i class="fas fa-plus"></i> 加影片</button>
+            <button type="button" class="court-btn captain-only auth-only" data-for="team-docs" onclick="openAddDoc()"><i class="fas fa-plus"></i> 加連結</button>
         </div>
     </div>
-
-    <div id="team-resource-sections-container" class="video-sections-container"></div>
-
+    <div id="team-videos" class="data-tab"><div id="video-sections-container" class="shelves"></div></div>
+    <div id="team-docs" class="data-tab"><div id="team-resource-sections-container" class="shelves"></div></div>
 </div>

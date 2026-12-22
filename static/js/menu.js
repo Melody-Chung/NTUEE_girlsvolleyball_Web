@@ -1,8 +1,6 @@
 
 const menuState = {
     rows: [],
-    editingId: null,
-    editorOpen: false,
     practiceMenu: {
         first_half: [],
         second_half: [],
@@ -84,10 +82,9 @@ function selectAllMenuFilters() {
 }
 
 function initMenuFilterAutoRefresh() {
-    ['menu-players', 'menu-court-mode', 'menu-plan-size'].forEach((id) => {
+    ['menu-players', 'menu-plan-size'].forEach((id) => {
         const element = document.getElementById(id);
         if (element) {
-            element.addEventListener('change', generateMenu);
             element.addEventListener('input', generateMenu);
         }
     });
@@ -277,6 +274,7 @@ async function autoGeneratePracticeMenu() {
     firstRows.forEach((row) => usedIds.add(row.id));
     const secondRows = selectAutoMenuRows(secondCount, secondMode, filters, usedIds);
 
+    const backup = JSON.parse(JSON.stringify(menuState.practiceMenu));
     menuState.practiceMenu.first_half = firstRows.map((row) => ({
         source_type: 'auto',
         source_id: row.id || null,
@@ -290,6 +288,10 @@ async function autoGeneratePracticeMenu() {
 
     renderPracticeMenuBoard();
     await savePracticeMenu();
+    showMenuUndo('已自動排好', () => {
+        menuState.practiceMenu = backup;
+        commitMenuChange();
+    });
 
     const fixedExcludeLabel = readMenuAutoExcludeItems().join('、');
     if (firstRows.length < firstCount || secondRows.length < secondCount) {
@@ -348,265 +350,146 @@ function getPracticeCourtSummary(dateValue) {
 
 function generateMenu() {
     const filters = getMenuFiltersFromUI();
-    const filteredRows = getFilteredMenuRows();
-    const recommendedRows = pickRecommendedMenuRows(filteredRows, filters);
-    menuState.matchingRows = filteredRows;
-    menuState.generatedRows = recommendedRows;
+    menuState.matchingRows = getFilteredMenuRows();
+    menuState.generatedRows = pickRecommendedMenuRows(menuState.matchingRows, filters);
+    const count = [filters.focuses, filters.complexities, filters.fatigueLevels, filters.difficultyLevels].reduce((sum, list) => sum + list.length, 0)
+        + (filters.maxPlayers !== 12 ? 1 : 0);
+    const badge = document.getElementById('menu-filter-count');
+    if (badge) {
+        badge.textContent = count || '';
+        badge.hidden = !count;
+    }
     renderPlanSources();
 }
 
-function showAllMenuMatches() {
-    const filteredRows = getFilteredMenuRows();
-    menuState.matchingRows = filteredRows;
-    renderPlanSources();
-}
-
-function resetMenuFilters() {
-    const playersInput = document.getElementById('menu-players');
-    const courtModeInput = document.getElementById('menu-court-mode');
-    const planSizeInput = document.getElementById('menu-plan-size');
-
-    if (playersInput) playersInput.value = 6;
-    if (courtModeInput) courtModeInput.value = '';
-    if (planSizeInput) planSizeInput.value = 5;
-
-    document.querySelectorAll('#menu input[type="checkbox"]').forEach((input) => {
-        input.checked = false;
+function setMenuCourtMode(value) {
+    document.getElementById('menu-court-mode').value = value;
+    document.querySelectorAll('#menu-court-seg button').forEach((button) => {
+        button.classList.toggle('is-active', button.dataset.value === value);
+        button.setAttribute('aria-pressed', String(button.dataset.value === value));
     });
-
     generateMenu();
 }
 
-function toggleMenuEditor(forceState) {
-    const nextState = typeof forceState === 'boolean' ? forceState : !menuState.editorOpen;
-    menuState.editorOpen = nextState;
-    const panel = document.getElementById('menu-editor-panel');
-    const icon = document.getElementById('menu-editor-toggle-icon');
-    if (panel) panel.style.display = nextState ? 'block' : 'none';
-    if (icon) icon.textContent = nextState ? '▴' : '▾';
+function stepMenuPlayers(delta) {
+    const input = document.getElementById('menu-players');
+    input.value = Math.max(1, Math.min(12, (Number.parseInt(input.value, 10) || 12) + delta));
+    generateMenu();
+}
+
+function resetMenuFilters() {
+    document.getElementById('menu-players').value = 12;
+    document.querySelectorAll('#menu .menu-chip-grid input[type="checkbox"]').forEach((input) => { input.checked = false; });
+    const search = document.getElementById('menu-search');
+    if (search) search.value = '';
+    menuBoardState.query = '';
+    syncCustomCheckboxState();
+    setMenuCourtMode('');
 }
 
 function getTeamResourceKind(url) {
-    const normalized = String(url || '').toLowerCase();
-    if (normalized.includes('notion.so') || normalized.includes('notion.site')) {
-        return { label: 'Notion', icon: 'fas fa-book-open', accentClass: 'resource-preview--notion' };
-    }
-    if (normalized.includes('/forms/') || normalized.includes('forms.gle/')) {
-        return { label: 'Google 表單', icon: 'fas fa-clipboard-list', accentClass: 'resource-preview--file' };
-    }
-    if (normalized.includes('/spreadsheets/')) {
-        return { label: 'Google 試算表', icon: 'fas fa-table', accentClass: 'resource-preview--sheet' };
-    }
-    if (normalized.includes('/document/')) {
-        return { label: 'Google 文件', icon: 'fas fa-file-alt', accentClass: 'resource-preview--doc' };
-    }
-    return { label: '外部連結', icon: 'fas fa-link', accentClass: 'resource-preview--file' };
+    const text = String(url || '').toLowerCase();
+    const kinds = [
+        [/notion\.(so|site|com)/, 'notion', 'Notion', 'fas fa-book-open'],
+        [/\/forms\/|forms\.gle\//, 'form', 'Google 表單', 'fas fa-clipboard-list'],
+        [/\/spreadsheets\//, 'sheet', 'Google 試算表', 'fas fa-table'],
+        [/\/presentation\//, 'slide', 'Google 簡報', 'fas fa-tv'],
+        [/\/document\//, 'doc', 'Google 文件', 'fas fa-file-alt'],
+        [/drive\.google\.com/, 'drive', 'Google 雲端硬碟', 'fas fa-folder'],
+    ];
+    const [, key, label, icon] = kinds.find(([pattern]) => pattern.test(text)) || [];
+    if (key) return { key, label, icon };
+    return { key: 'link', label: text.replace(/^https?:\/\/(www\.)?/, '').split('/')[0] || '連結', icon: 'fas fa-link' };
 }
 
-function renderTeamResourceCard(item, sectionId) {
-    const resourceKind = getTeamResourceKind(item.url);
-    const title = item.title && item.title.trim() ? item.title.trim() : resourceKind.label;
-    return `
-        <div class="video-card">
-            ${isCaptainRole() ? `<button class="delete-btn" onclick="deleteTeamResourceItem('${item.id}', '${sectionId}')">刪除</button>` : ''}
-            <a href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer" style="text-decoration: none; color: inherit;">
-                <div class="video-preview resource-preview ${resourceKind.accentClass}">
-                    <i class="${resourceKind.icon}"></i>
-                    <span>${resourceKind.label}</span>
-                </div>
-                <div class="video-info">
-                    <h5>${escapeHtml(title)}</h5>
-                    <p>${escapeHtml(item.url.length > 60 ? `${item.url.slice(0, 60)}...` : item.url)}</p>
-                </div>
-            </a>
-        </div>
-    `;
+// ---- 項目庫 editing (captain): one dialog for new and existing items ----
+function menuChipField(label, name, options, selected) {
+    const values = [...new Set([...options, ...selected])];
+    return `<fieldset class="chip-field"><legend>${label}</legend><div class="chip-row">${values.map((value) => `
+        <label class="chip"><input type="checkbox" name="${name}" value="${escapeHtml(value)}" ${selected.includes(value) ? 'checked' : ''}><span>${escapeHtml(value)}</span></label>`).join('')}</div></fieldset>`;
 }
 
-function menuValuesToText(values) {
-    return (values || []).join(', ');
+function editMenuItem(itemId = null) {
+    const row = itemId ? menuState.rows.find((item) => Number(item.id) === Number(itemId)) : null;
+    const known = menuState.filters;
+    const list = (values, fallback) => (values?.length ? values : fallback);
+    uiSheet({
+        title: row ? '編輯項目' : '新增訓練項目',
+        ok: row ? '儲存' : '新增',
+        html: `
+            <label class="sheet-field"><span>名稱</span><input name="name" maxlength="120" value="${escapeHtml(row?.name || '')}" placeholder="例如：隔網三人聯防" autofocus></label>
+            <label class="sheet-field sheet-field--short"><span>最少幾個人</span><input name="people" type="number" min="1" max="12" value="${row?.people_count || 2}"></label>
+            ${menuChipField('場地', 'court_modes', ['有場', '沒場'], row?.court_modes || ['有場'])}
+            ${menuChipField('練什麼', 'focuses', list(known.focuses, ['上手', '下手', '扣球', '發球', '反應', '小球', '配合', '體能']), row?.focuses || [])}
+            <label class="sheet-field"><span>其他重點（用逗號分開，可以不填）</span><input name="more" maxlength="80" placeholder="例如：攔網, 滾翻"></label>
+            ${menuChipField('練法', 'complexities', list(known.complexities, ['拆分', '串接']), row?.complexities || [])}
+            ${menuChipField('多累', 'fatigue_levels', list(known.fatigue_levels, ['輕鬆', '普通', '累', '超累']), row?.fatigue_levels || [])}
+            ${menuChipField('難度', 'difficulty_levels', list(known.difficulty_levels, ['簡單', '普通', '困難']), row?.difficulty_levels || [])}`,
+        extra: row ? { label: '刪除', danger: true, run: () => deleteMenuItem(row) } : null,
+        onSubmit: async (form) => {
+            const checked = (name) => [...form.querySelectorAll(`input[name="${name}"]:checked`)].map((input) => input.value);
+            const name = form.elements.name.value.trim();
+            if (!name) throw new Error('先幫這個項目取個名字。');
+            if (!checked('court_modes').length) throw new Error('選一下有場還是沒場的時候可以練。');
+            const more = form.elements.more.value.split(/[,，、]/).map((text) => text.trim()).filter(Boolean);
+            await apiJson(row ? `/api/menu_data/${row.id}` : '/api/menu_data', {
+                method: row ? 'PUT' : 'POST',
+                body: {
+                    name, people_count: form.elements.people.value || 1,
+                    focuses: [...new Set([...checked('focuses'), ...more])].join(', '), court_modes: checked('court_modes').join(', '),
+                    complexities: checked('complexities').join(', '), fatigue_levels: checked('fatigue_levels').join(', '), difficulty_levels: checked('difficulty_levels').join(', '),
+                },
+            });
+            await refreshMenuData();
+            showToast(row ? '已儲存' : `已新增「${name}」`, 'success');
+        },
+    });
 }
 
-function fillMenuEditor(row) {
-    menuState.editingId = row?.id || null;
-    const setValue = (id, value) => {
-        const el = document.getElementById(id);
-        if (el) el.value = value ?? '';
-    };
-    setValue('menu-edit-id', row?.id || '');
-    setValue('menu-edit-name', row?.name || '');
-    setValue('menu-edit-players', row?.people_count || 2);
-    setValue('menu-edit-focuses', menuValuesToText(row?.focuses));
-    setValue('menu-edit-court-modes', menuValuesToText(row?.court_modes));
-    setValue('menu-edit-complexities', menuValuesToText(row?.complexities));
-    setValue('menu-edit-fatigue', menuValuesToText(row?.fatigue_levels));
-    setValue('menu-edit-difficulty', menuValuesToText(row?.difficulty_levels));
+async function deleteMenuItem(row) {
+    if (!(await uiConfirm(`刪除「${row.name}」？之後排菜單就選不到它，已經排好的菜單不受影響。`))) return false;
+    await apiJson(`/api/menu_data/${row.id}`, { method: 'DELETE' });
+    await refreshMenuData();
+    showToast('已刪除', 'success');
+    return true;
 }
 
-function resetMenuEditor() {
-    fillMenuEditor(null);
+function openMenuImport() {
+    uiSheet({
+        title: '匯入項目庫',
+        lead: '從 Notion 匯出的菜單 CSV 可以直接用。',
+        ok: '匯入',
+        html: `
+            <label class="sheet-field"><span>CSV 檔</span><input type="file" name="file" accept=".csv,text/csv"></label>
+            <label class="switch-row"><span>取代現在的項目庫<small>關著就是把新的加進來</small></span><input type="checkbox" class="switch" name="replace"></label>
+            <p class="muted sheet-note">原始資料：<a href="https://www.notion.so/275a2199cbd48085a7a4c39f9fdcd0ae?v=275a2199cbd4802e9e5d000cd85c37ec" target="_blank" rel="noopener">Notion 菜單資料庫</a></p>`,
+        onSubmit: async (form) => {
+            const file = form.elements.file.files[0];
+            if (!file) throw new Error('先選一個 CSV 檔。');
+            const replace = form.elements.replace.checked;
+            if (replace && !(await uiConfirm(`取代整個項目庫？現在的 ${menuState.rows.length} 個項目會換成 CSV 裡的內容，沒辦法復原。`, { ok: '取代', danger: true }))) return false;
+            const body = new FormData();
+            body.append('file', file);
+            body.append('replace', replace ? 'true' : 'false');
+            const data = await apiJson('/api/menu_data/import', { method: 'POST', body });
+            await refreshMenuData();
+            showToast(`已匯入 ${data.count || 0} 個項目`, 'success');
+            return true;
+        },
+    });
 }
 
-function startCreateMenuItem() {
-    resetMenuEditor();
-    const nameInput = document.getElementById('menu-edit-name');
-    if (nameInput) nameInput.focus();
-}
-
-function renderMenuEditorList() {
-    const list = document.getElementById('menu-editor-list');
-    if (!list) return;
-    if (!menuState.rows.length) {
-        list.innerHTML = '<div class="menu-empty-state" style="margin-top:0;">目前沒有訓練。</div>';
-        return;
-    }
-    list.innerHTML = sortMenuRows(menuState.rows).map((row) => `
-        <button type="button" class="menu-editor-item ${menuState.editingId === row.id ? 'active' : ''}" onclick="fillMenuEditorById(${row.id})">
-            <strong>${escapeHtml(row.name)}</strong>
-            <span>${escapeHtml((row.court_modes || []).join(' / ') || '-')} &middot; ${escapeHtml(String(row.people_count || '-'))} 人 &middot; ${escapeHtml((row.difficulty_levels || []).join(' / ') || '-')}</span>
-        </button>
-    `).join('');
-}
-
-function fillMenuEditorById(itemId) {
-    const row = menuState.rows.find((item) => item.id === itemId);
-    if (!row) return;
-    fillMenuEditor(row);
-    renderMenuEditorList();
-}
-
-function collectMenuEditorPayload() {
-    return {
-        name: document.getElementById('menu-edit-name')?.value || '',
-        people_count: document.getElementById('menu-edit-players')?.value || 0,
-        focuses: document.getElementById('menu-edit-focuses')?.value || '',
-        court_modes: document.getElementById('menu-edit-court-modes')?.value || '',
-        complexities: document.getElementById('menu-edit-complexities')?.value || '',
-        fatigue_levels: document.getElementById('menu-edit-fatigue')?.value || '',
-        difficulty_levels: document.getElementById('menu-edit-difficulty')?.value || ''
-    };
-}
-
-function ensureMenuEditorActionsPlacement() {
-    const actionRow = document.querySelector('#menu-editor-panel .menu-editor-actions');
-    const layout = document.querySelector('#menu-editor-panel .menu-editor-layout');
-    if (!actionRow || !layout) return;
-    if (actionRow.nextElementSibling !== layout) {
-        layout.parentElement.insertBefore(actionRow, layout);
-    }
-}
-
-function setMenuImportStatus(message, type = '') {
-    const status = document.getElementById('menu-import-status');
-    if (!status) return;
-    status.textContent = message || '';
-    status.classList.remove('is-error', 'is-success');
-    if (type === 'error') status.classList.add('is-error');
-    if (type === 'success') status.classList.add('is-success');
-}
-
-async function importMenuCsv() {
-    const fileInput = document.getElementById('menu-import-file');
-    const replaceInput = document.getElementById('menu-import-replace');
-    const file = fileInput?.files?.[0];
-
-    if (!file) {
-        setMenuImportStatus('請先選擇 CSV 檔案。', 'error');
-        return;
-    }
-
-    const formData = new FormData();
-    formData.append('file', file);
-    formData.append('replace', replaceInput?.checked ? 'true' : 'false');
-
-    setMenuImportStatus('CSV 匯入中...');
-
-    try {
-        const response = await fetch('/api/menu_data/import', {
-            method: 'POST',
-            body: formData
-        });
-        const data = await response.json();
-        if (!response.ok) {
-            setMenuImportStatus(data.error || 'CSV 匯入失敗。', 'error');
-            return;
-        }
-
-        if (fileInput) fileInput.value = '';
-        if (replaceInput) replaceInput.checked = false;
-        resetMenuEditor();
-        await refreshMenuData(false);
-        generateMenu();
-        setMenuImportStatus(`已從 ${data.filename || 'CSV'} 匯入 ${data.count || 0} 筆菜單。`, 'success');
-    } catch (error) {
-        console.error('Failed to import menu CSV', error);
-        setMenuImportStatus('CSV 匯入失敗。', 'error');
-    }
-}
-
-async function refreshMenuData(preserveEditor = true) {
-    const response = await fetch('/api/menu_data');
-    const data = await response.json();
+async function refreshMenuData() {
+    const data = await apiJson('/api/menu_data');
     menuState.rows = Array.isArray(data.rows) ? data.rows : [];
+    const checked = new Set([...document.querySelectorAll('#menu .menu-chip-grid input:checked')].map((input) => `${input.name}|${input.value}`));
     menuState.filters = data.filters || menuState.filters;
     renderMenuFilterOptions(menuState.filters);
-    renderMenuEditorList();
-    if (preserveEditor && menuState.editingId) {
-        const current = menuState.rows.find((item) => item.id === menuState.editingId);
-        if (current) fillMenuEditor(current);
-        else resetMenuEditor();
-    }
-    return data;
-}
-
-async function saveMenuItem() {
-    const payload = collectMenuEditorPayload();
-    const itemId = document.getElementById('menu-edit-id')?.value;
-    const method = itemId ? 'PUT' : 'POST';
-    const url = itemId ? `/api/menu_data/${itemId}` : '/api/menu_data';
-
-    try {
-        const response = await fetch(url, {
-            method,
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload)
-        });
-        const data = await response.json();
-        if (!response.ok) {
-            showToast(data.error || '儲存菜單失敗。', 'error');
-            return;
-        }
-        menuState.editingId = data.item?.id || null;
-        await refreshMenuData(true);
-        generateMenu();
-    } catch (error) {
-        console.error('Failed to save menu item', error);
-        showToast('儲存菜單失敗。', 'error');
-    }
-}
-
-async function deleteMenuItem() {
-    const itemId = document.getElementById('menu-edit-id')?.value;
-    if (!itemId) {
-        showToast('請先選擇要刪除的菜單。', 'error');
-        return;
-    }
-    if (!(await uiConfirm('刪除這個項目？之後排菜單就選不到它。'))) return;
-
-    try {
-        const response = await fetch(`/api/menu_data/${itemId}`, { method: 'DELETE' });
-        const data = await response.json();
-        if (!response.ok) {
-            showToast(data.error || '刪除菜單失敗。', 'error');
-            return;
-        }
-        resetMenuEditor();
-        await refreshMenuData(false);
-        generateMenu();
-    } catch (error) {
-        console.error('Failed to delete menu item', error);
-        showToast('刪除菜單失敗。', 'error');
-    }
+    document.querySelectorAll('#menu .menu-chip-grid input').forEach((input) => { input.checked = checked.has(`${input.name}|${input.value}`); });
+    syncCustomCheckboxState();
+    generateMenu();
+    const names = document.getElementById('mb-library-names');
+    if (names) names.innerHTML = menuState.rows.map((row) => `<option value="${escapeHtml(row.name)}"></option>`).join('');
 }
 
 let trainingMenuInitialized = false;
@@ -616,34 +499,14 @@ async function ensureTrainingMenu() {
         await loadPracticeMenu();
         return;
     }
-    trainingMenuInitialized = true;
-    await initTrainingMenu();
-}
-
-async function initTrainingMenu() {
-    const resultContainer = document.getElementById('menu-result');
-    await loadPracticeMenu();
-    ensureMenuEditorActionsPlacement();
-    if (resultContainer) {
-        resultContainer.innerHTML = '<div class="menu-empty-state">菜單資料庫載入中...</div>';
-    }
-
+    const result = document.getElementById('menu-result');
+    result.innerHTML = '<div class="skeleton skeleton--card"></div>';
     try {
-        const data = await refreshMenuData(false);
-        resetMenuEditor();
-        toggleMenuEditor(false);
+        await Promise.all([loadPracticeMenu(), refreshMenuData()]);
         initMenuFilterAutoRefresh();
-
-        if (!menuState.rows.length && resultContainer) {
-            resultContainer.innerHTML = '<div class="menu-empty-state">找不到菜單資料庫，請先匯入 CSV。</div>';
-            return;
-        }
-
-        generateMenu();
+        trainingMenuInitialized = true;
     } catch (error) {
         console.error('Failed to load training menu', error);
-        if (resultContainer) {
-            resultContainer.innerHTML = '<div class="menu-empty-state">菜單資料庫載入失敗。</div>';
-        }
+        result.innerHTML = '<div class="empty-state"><i class="fas fa-cloud"></i><strong>項目庫載入失敗</strong><button type="button" class="court-btn" onclick="ensureTrainingMenu()">再試一次</button></div>';
     }
 }

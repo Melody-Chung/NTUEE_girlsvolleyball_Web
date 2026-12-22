@@ -61,6 +61,59 @@ function uiPrompt(title, options = {}) {
     return uiDialog({ title, ok: '儲存', ...rest, field: { value, placeholder, type, multiline, rows, autocomplete, label } });
 }
 
+// A dialog with its own form. onSubmit(form) may be async; throw to keep it open and show the message.
+// extra: { label, danger, run(form) } adds a button on the left (e.g. 刪除); run returns true to close.
+function uiSheet({ title, lead = '', html, ok = '儲存', extra = null, onSubmit, onOpen }) {
+    const dialog = document.createElement('dialog');
+    dialog.className = 'ui-dialog ui-dialog--wide ui-sheet';
+    dialog.innerHTML = `
+        <form class="ui-dialog__form" novalidate>
+            <div class="ui-sheet__head"><div><h3 class="ui-dialog__title">${escapeHtml(title)}</h3>${lead ? `<p class="ui-dialog__body">${escapeHtml(lead)}</p>` : ''}</div>
+                <button type="button" class="ui-close" data-cancel aria-label="關閉"><i class="fas fa-times"></i></button></div>
+            <div class="ui-sheet__body">${html}</div>
+            <p class="form-error" hidden></p>
+            <div class="ui-dialog__actions">
+                ${extra ? `<button type="button" class="court-btn ui-sheet__extra${extra.danger ? ' is-danger' : ''}" data-extra>${escapeHtml(extra.label)}</button>` : ''}
+                <button type="button" class="court-btn" data-cancel>${ok ? '取消' : '關閉'}</button>
+                ${ok ? `<button type="submit" class="court-btn court-btn--primary">${escapeHtml(ok)}</button>` : ''}
+            </div>
+        </form>`;
+    document.body.appendChild(dialog);
+    const form = dialog.querySelector('form');
+    const error = dialog.querySelector('.form-error');
+    let edited = false;
+    form.addEventListener('input', () => { edited = true; error.hidden = true; });
+    const dismiss = async () => {
+        if (edited && !(await uiConfirm('捨棄剛剛的修改？', { ok: '捨棄', cancel: '繼續編輯' }))) return;
+        dialog.close();
+    };
+    dialog.querySelectorAll('[data-cancel]').forEach((button) => button.addEventListener('click', dismiss));
+    dialog.addEventListener('cancel', (event) => { event.preventDefault(); dismiss(); });
+    const run = async (button, task) => {
+        button.disabled = true;
+        try {
+            if ((await task()) !== false) dialog.close();
+        } catch (problem) {
+            error.textContent = problem.message || '沒有成功，請再試一次。';
+            error.hidden = false;
+        } finally {
+            button.disabled = false;
+        }
+    };
+    form.addEventListener('submit', (event) => { event.preventDefault(); run(form.querySelector('[type="submit"]'), () => onSubmit(form)); });
+    dialog.querySelector('[data-extra]')?.addEventListener('click', (event) => run(event.currentTarget, async () => (await extra.run(form)) === true));
+    dialog.addEventListener('close', () => dialog.remove(), { once: true });
+    dialog.showModal();
+    onOpen?.(form);
+    form.querySelector('.ui-sheet__body [autofocus]')?.focus();
+    return dialog;
+}
+
+// A pop-up panel that opens near the bottom of the screen scrolls into view.
+document.addEventListener('toggle', (event) => {
+    if (event.target.matches?.('details.ui-pop') && event.target.open) event.target.querySelector('.ui-pop__panel')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}, true);
+
 // ---- overlays: Escape, click outside, focus --------------------------------
 // The older dialogs are plain <div>s shown with an inline display. Watch them instead of touching
 // every open/close function: focus moves in, Tab stays inside, Escape closes, focus goes back.
@@ -70,8 +123,6 @@ const UI_OVERLAYS = [
     { id: 'edit-announcement-overlay', close: () => closeEditAnnouncement(), outside: true },
     { id: 'lightbox-overlay', close: () => closeLightbox(), outside: false },
     { id: 'showcase-crop-modal', close: () => closeShowcaseCropModal(), outside: false },
-    { id: 'video-notes-modal', close: () => closeVideoNotesModal(), outside: true },
-    { id: 'frame-analysis-notes-modal', close: () => closeFrameAnalysisNotesModal(), outside: true },
 ];
 const UI_FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 

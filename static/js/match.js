@@ -130,80 +130,136 @@ async function loadMatchList() {
     const root = document.getElementById('match-root');
     if (!root) return;
     matchState.current = null;
-    root.innerHTML = '<p class="panel-placeholder">比賽列表載入中...</p>';
+    if (!matchState.list.length) root.innerHTML = '<div class="skeleton skeleton--card"></div>';
     try {
         matchState.list = await apiJson('/api/matches');
     } catch (error) {
-        root.innerHTML = `<p class="panel-placeholder panel-placeholder--error">${escapeHtml(error.message)}</p>`;
+        root.innerHTML = `<div class="empty-state"><i class="fas fa-cloud"></i><strong>比賽載入失敗</strong><p>${escapeHtml(error.message)}</p><button type="button" class="court-btn" onclick="loadMatchList()">再試一次</button></div>`;
         return;
     }
-    const drafts = Object.keys(localStorage).filter((key) => key.startsWith(MATCH_DRAFT_PREFIX));
-    const rows = matchState.list.map((match) => {
-        const unsynced = drafts.includes(`${MATCH_DRAFT_PREFIX}${match.id}`);
-        const setScores = (match.set_scores || []).filter(([a, b]) => a || b).map(([a, b]) => `${a}-${b}`).join('、');
-        return `
-            <li class="match-list__item">
-                <button type="button" class="match-list__main" onclick="openMatch(${match.id})">
-                    <span class="match-list__date">${escapeHtml(match.match_date || '')}</span>
-                    <strong class="match-list__title">vs ${escapeHtml(match.opponent || '未命名對手')}</strong>
-                    <span class="match-list__meta">${escapeHtml(match.title || '')}${unsynced ? ' ・ <em>尚未同步</em>' : ''}</span>
-                </button>
-                <span class="match-list__score ${match.sets_won > match.sets_lost ? 'is-win' : (match.sets_won < match.sets_lost ? 'is-loss' : '')}">
-                    ${match.sets_won} : ${match.sets_lost}
-                    <small>${escapeHtml(setScores)}</small>
-                </span>
-                <span class="status-pill status-pill--${match.status === 'live' ? 'running' : 'success'}">${match.status === 'live' ? '進行中' : '已結束'}</span>
-            </li>
-        `;
-    }).join('');
+    if (matchState.current) return; // a match was opened while the list was loading
+    const list = matchState.list;
+    const ended = list.filter((match) => match.status !== 'live');
+    const wins = ended.filter((match) => match.sets_won > match.sets_lost).length;
+    const losses = ended.filter((match) => match.sets_won < match.sets_lost).length;
     root.innerHTML = `
-        <div class="match-toolbar">
-            <button type="button" class="court-btn court-btn--primary" onclick="openNewMatchForm()">＋ 新比賽</button>
+        <div class="page-tools">
+            ${ended.length ? `<div class="match-record"><strong>${wins}</strong> 勝 <strong>${losses}</strong> 敗</div>` : ''}
+            <div class="page-tools__end"><button type="button" class="court-btn court-btn--primary" onclick="openNewMatchForm()"><i class="fas fa-plus"></i> 開始記分</button></div>
         </div>
-        <div id="match-new-form"></div>
-        ${rows ? `<ul class="match-list">${rows}</ul>` : '<div class="empty-state"><strong>還沒有比賽紀錄</strong><p>按「新比賽」開始記分。手機橫放也能用，每一球點球員、再點動作即可。</p></div>'}
+        ${list.length ? `<ul class="card match-list">${list.map(renderMatchRow).join('')}</ul>` : `
+        <div class="card empty-state"><i class="fas fa-trophy"></i><strong>還沒有比賽紀錄</strong><p>比賽時點球員、再點動作，比分和每個人的統計會自動算好。</p>
+            <button type="button" class="court-btn" onclick="openNewMatchForm()">記第一場</button></div>`}
     `;
 }
 
-function rosterToText(roster) {
-    return (roster || []).map((p) => `${p.number || ''} ${p.name || ''}${p.position ? ` ${p.position}` : ''}`.trim()).join('\n');
+function renderMatchRow(match) {
+    const live = match.status === 'live';
+    const unsynced = localStorage.getItem(`${MATCH_DRAFT_PREFIX}${match.id}`) !== null;
+    const setScores = (match.set_scores || []).filter(([a, b]) => a || b).map(([a, b]) => `${a}-${b}`).join('　');
+    const result = live ? 'live' : (match.sets_won > match.sets_lost ? 'win' : (match.sets_won < match.sets_lost ? 'loss' : 'even'));
+    const day = /^\d{4}-\d\d-\d\d$/.test(match.match_date || '') ? shortDateLabel(match.match_date) : (match.match_date || '');
+    return `
+        <li><button type="button" class="match-row" onclick="openMatch(${match.id})">
+            <span class="match-row__mark match-row__mark--${result}">${{ live: '進行中', win: '勝', loss: '敗', even: '平' }[result]}</span>
+            <span class="match-row__main"><strong>${escapeHtml(match.opponent || '未命名對手')}</strong>
+                <small>${[day, match.title].filter(Boolean).map(escapeHtml).join('・')}${unsynced ? '・<em>有紀錄還沒上傳，點進來就會傳</em>' : ''}</small></span>
+            <span class="match-row__score"><strong>${match.sets_won} : ${match.sets_lost}</strong><small>${escapeHtml(setScores)}</small></span>
+            <i class="fas fa-chevron-right match-row__go"></i>
+        </button></li>`;
 }
 
-function parseRosterText(text, previous = []) {
-    const byKey = new Map(previous.map((p) => [`${p.number}|${p.name}`, p]));
-    return String(text || '').split('\n').map((line) => line.trim()).filter(Boolean).slice(0, 30).map((line) => {
-        const parts = line.split(/\s+/);
-        const number = /^\d{1,3}$/.test(parts[0]) ? parts.shift() : '';
-        const position = parts.length > 1 && /^(OH|MB|OP|S|L|主攻|副攻|攔中|舉球|自由|L1|L2)$/i.test(parts[parts.length - 1]) ? parts.pop() : '';
-        const name = parts.join(' ').slice(0, 20);
-        const existing = byKey.get(`${number}|${name}`);
-        return { id: existing?.id || matchUid(), number, name: name || `#${number}`, position };
-    });
+// ---- 名單 editor: one row per player, used by the new-match and roster dialogs ----
+// Rows carry the player's id, so a corrected name or number keeps the points already recorded.
+const MATCH_POSITIONS = [['', '位置'], ['S', '舉球'], ['OH', '大砲'], ['MB', '攔中'], ['OP', '對角'], ['BK', '背'], ['L', '自由']];
+
+function matchRosterRow(player = {}) {
+    const known = MATCH_POSITIONS.some(([key]) => key === (player.position || ''));
+    return `
+        <li class="roster-row" data-id="${escapeHtml(player.id || '')}">
+            <input class="roster-row__no" inputmode="numeric" maxlength="3" value="${escapeHtml(player.number || '')}" placeholder="背號" aria-label="背號">
+            <input class="roster-row__name" maxlength="20" value="${escapeHtml(player.name || '')}" placeholder="名字" aria-label="名字" list="match-member-names">
+            <select class="roster-row__pos" aria-label="位置">${MATCH_POSITIONS.map(([key, label]) => `<option value="${key}" ${key === (player.position || '') ? 'selected' : ''}>${label}</option>`).join('')}${known ? '' : `<option selected>${escapeHtml(player.position)}</option>`}</select>
+            <button type="button" class="icon-btn icon-btn--plain" aria-label="移除" onclick="removeMatchRosterRow(this)"><i class="fas fa-times"></i></button>
+        </li>`;
+}
+
+function matchTeamPlayers() {
+    return teamState.members.filter((member) => member.member_type === 'active')
+        .map((member) => ({ number: '', name: teamDisplayName(member.username), position: member.positions?.[0] || '' }));
+}
+
+function matchRosterField(roster) {
+    return `
+        <fieldset class="chip-field roster-field"><legend>名單</legend>
+            <ul class="roster-rows">${roster.map(matchRosterRow).join('')}</ul>
+            <div class="roster-field__tools">
+                <button type="button" class="link-btn" onclick="addMatchRosterRow(this)">＋ 加一位</button>
+                <button type="button" class="link-btn" onclick="addTeamToMatchRoster(this)">帶入現役隊員</button>
+            </div>
+            <datalist id="match-member-names">${matchTeamPlayers().map((player) => `<option value="${escapeHtml(player.name)}"></option>`).join('')}</datalist>
+        </fieldset>`;
+}
+
+function markSheetEdited(el) {
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+function removeMatchRosterRow(button) {
+    const rows = button.closest('.roster-rows');
+    button.closest('li').remove();
+    markSheetEdited(rows);
+}
+
+function addMatchRosterRow(button) {
+    const rows = button.closest('.roster-field').querySelector('.roster-rows');
+    rows.insertAdjacentHTML('beforeend', matchRosterRow());
+    rows.lastElementChild.querySelector('.roster-row__no').focus();
+}
+
+function addTeamToMatchRoster(button) {
+    const rows = button.closest('.roster-field').querySelector('.roster-rows');
+    const have = new Set([...rows.querySelectorAll('.roster-row__name')].map((input) => input.value.trim()));
+    const missing = matchTeamPlayers().filter((player) => !have.has(player.name));
+    if (!missing.length) return showToast('現役隊員都在名單上了', 'info');
+    rows.insertAdjacentHTML('beforeend', missing.map(matchRosterRow).join(''));
+    markSheetEdited(rows);
+}
+
+function readMatchRoster(form) {
+    return [...form.querySelectorAll('.roster-row')].map((row) => {
+        const number = row.querySelector('.roster-row__no').value.trim();
+        const name = row.querySelector('.roster-row__name').value.trim();
+        return { id: row.dataset.id || matchUid(), number, name: name || (number ? `#${number}` : ''), position: row.querySelector('.roster-row__pos').value };
+    }).filter((player) => player.name).slice(0, 30);
+}
+
+function matchChoice(label, name, options, value) {
+    return `<fieldset class="chip-field"><legend>${label}</legend><div class="chip-row">${options.map(([key, text]) => `
+        <label class="chip"><input type="radio" name="${name}" value="${key}" ${key === value ? 'checked' : ''}><span>${text}</span></label>`).join('')}</div></fieldset>`;
+}
+
+function matchInfoFields(match = {}) {
+    return `
+        <label class="sheet-field"><span>對手</span><input name="opponent" maxlength="80" value="${escapeHtml(match.opponent || '')}" placeholder="例如：資工女排" autofocus></label>
+        <div class="sheet-pair">
+            <label class="sheet-field"><span>比賽名稱（可以不填）</span><input name="title" maxlength="80" value="${escapeHtml(match.title || '')}" placeholder="例如：大電盃 預賽"></label>
+            <label class="sheet-field"><span>日期</span><input name="match_date" type="date" value="${escapeHtml(match.match_date || getBaseAppDateString())}"></label>
+        </div>`;
 }
 
 function openNewMatchForm() {
-    const target = document.getElementById('match-new-form');
-    if (!target) return;
-    const roster = JSON.parse(localStorage.getItem(MATCH_ROSTER_KEY) || '[]');
-    target.innerHTML = `
-        <form class="settings-card match-form" onsubmit="createMatch(event)">
-            <div class="settings-grid">
-                <label class="settings-field"><span class="settings-field__label">對手</span><input name="opponent" required maxlength="80" placeholder="例如：資工女排"></label>
-                <label class="settings-field"><span class="settings-field__label">比賽名稱</span><input name="title" maxlength="80" placeholder="例如：大電盃 預賽"></label>
-                <label class="settings-field"><span class="settings-field__label">日期</span><input name="match_date" type="date" value="${escapeHtml(getBaseAppDateString())}"></label>
-                <label class="settings-field"><span class="settings-field__label">賽制</span>
-                    <select name="best_of"><option value="3">三戰兩勝（第三局 15 分）</option><option value="5">五戰三勝（第五局 15 分）</option><option value="1">一局決勝</option></select></label>
-                <label class="settings-field"><span class="settings-field__label">先發球</span>
-                    <select name="first_serve"><option value="us">我方</option><option value="them">對方</option></select></label>
-            </div>
-            <label class="settings-field"><span class="settings-field__label">名單（一行一位：背號 名字 位置）</span>
-                <textarea name="roster" rows="6" placeholder="7 小明 OH&#10;12 小華 S&#10;3 小美 L">${escapeHtml(rosterToText(roster))}</textarea></label>
-            <div class="settings-actions">
-                <button type="button" class="court-btn court-btn--ghost" onclick="document.getElementById('match-new-form').innerHTML=''">取消</button>
-                <button type="submit" class="court-btn court-btn--primary">開始記錄</button>
-            </div>
-        </form>
-    `;
+    const saved = JSON.parse(localStorage.getItem(MATCH_ROSTER_KEY) || '[]');
+    uiSheet({
+        title: '新比賽',
+        ok: '開始記分',
+        html: `
+            ${matchInfoFields()}
+            ${matchChoice('賽制', 'best_of', [['3', '三戰兩勝'], ['5', '五戰三勝'], ['1', '一局']], '3')}
+            ${matchChoice('先發球', 'first_serve', [['us', '我們'], ['them', '對手']], 'us')}
+            ${matchRosterField(saved.length ? saved.map((player) => ({ ...player, id: '' })) : matchTeamPlayers())}`,
+        onSubmit: createMatch,
+    });
 }
 
 function getBaseAppDateString() {
@@ -211,36 +267,32 @@ function getBaseAppDateString() {
     return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
 
-async function createMatch(event) {
-    event.preventDefault();
-    const form = event.target;
-    const roster = parseRosterText(form.roster.value);
-    if (roster.length === 0) return showToast('請至少輸入一位球員', 'error');
+async function createMatch(form) {
+    const roster = readMatchRoster(form);
+    if (!form.opponent.value.trim()) throw new Error('先填對手是誰。');
+    if (!roster.length) throw new Error('名單至少要有一位球員。');
     localStorage.setItem(MATCH_ROSTER_KEY, JSON.stringify(roster));
     const content = defaultMatchContent(roster, Number(form.best_of.value) || 3);
     content.first_serve = form.first_serve.value === 'them' ? 'them' : 'us';
-    try {
-        const match = await apiJson('/api/matches', {
-            method: 'POST',
-            body: {
-                opponent: form.opponent.value,
-                title: form.title.value,
-                match_date: form.match_date.value,
-                status: 'live',
-                content,
-            },
-        });
-        matchState.current = match;
-        matchState.selectedPlayer = null;
-        matchState.view = 'record';
-        renderMatchLive();
-    } catch (error) {
-        showToast(error.message, 'error');
-    }
+    const match = await apiJson('/api/matches', {
+        method: 'POST',
+        body: { opponent: form.opponent.value.trim(), title: form.title.value.trim(), match_date: form.match_date.value, status: 'live', content },
+    });
+    showMatch(match);
+}
+
+function showMatch(match) {
+    matchState.current = match;
+    matchState.selectedPlayer = null;
+    matchState.statsSet = null;
+    matchState.view = match.status === 'live' ? 'record' : 'stats';
+    renderMatchLive();
+    document.querySelector('.content-wrapper')?.scrollTo({ top: 0 });
 }
 
 async function openMatch(id) {
     try {
+        matchState.unsynced = false;
         const match = await apiJson(`/api/matches/${id}`);
         const draft = JSON.parse(localStorage.getItem(`${MATCH_DRAFT_PREFIX}${id}`) || 'null');
         if (draft && draft.base_updated_at === match.updated_at) {
@@ -258,10 +310,7 @@ async function openMatch(id) {
             }
         }
         match.content = { ...defaultMatchContent([], 3), ...(match.content || {}) };
-        matchState.current = match;
-        matchState.selectedPlayer = null;
-        matchState.view = 'record';
-        renderMatchLive();
+        showMatch(match);
         if (matchState.unsynced) scheduleMatchSync();
     } catch (error) {
         showToast(error.message, 'error');
@@ -290,42 +339,54 @@ function renderMatchLive() {
     const summary = computeMatch(content);
     const setIndex = content.set_index || 0;
     const current = summary.sets[setIndex] || { us: 0, them: 0 };
+    const ended = match.status !== 'live';
     const setChips = summary.sets.map((set, index) => `
-        <button type="button" class="set-chip${index === setIndex ? ' active' : ''} ${set.winner ? `set-chip--${set.winner}` : ''}" onclick="switchMatchSet(${index})">
-            第${index + 1}局 <strong>${set.us}-${set.them}</strong>
-        </button>
-    `).join('');
-    const canAddSet = !summary.finished && summary.sets[summary.sets.length - 1]?.winner;
-    const views = [['record', '記錄'], ['stats', '統計'], ['log', '紀錄明細']].map(([key, label]) => `
-        <button type="button" class="segmented__btn${matchState.view === key ? ' active' : ''}" onclick="switchMatchView('${key}')">${label}</button>
-    `).join('');
+        <button type="button" class="set-chip${index === setIndex ? ' active' : ''} ${set.winner ? `set-chip--${set.winner}` : ''}" aria-pressed="${index === setIndex}" onclick="switchMatchSet(${index})">
+            第 ${index + 1} 局 <strong>${set.us}-${set.them}</strong>
+        </button>`).join('');
+    const canAddSet = !ended && !summary.finished && summary.sets[summary.sets.length - 1]?.winner;
+    const tabs = [...(ended ? [] : [['record', '記分']]), ['stats', '統計'], ['log', '每一球']];
+    if (!tabs.some(([key]) => key === matchState.view)) matchState.view = tabs[0][0];
+    const views = tabs.map(([key, label]) => `
+        <button type="button" class="pc-seg__btn${matchState.view === key ? ' is-active' : ''}" aria-pressed="${matchState.view === key}" onclick="switchMatchView('${key}')">${label}</button>`).join('');
+    const day = /^\d{4}-\d\d-\d\d$/.test(match.match_date || '') ? shortDateLabel(match.match_date) : '';
+    const serve = (side) => (!ended && summary.serving === side ? '<i class="scoreboard__serve" title="發球" aria-label="發球"></i>' : '');
 
     root.innerHTML = `
         <div class="match-live">
             <div class="match-live__top">
-                <button type="button" class="link-btn" onclick="leaveMatch()">← 比賽列表</button>
-                <span class="match-sync ${matchState.unsynced ? 'is-pending' : ''}" id="match-sync-indicator">${matchState.unsynced ? '同步中…' : '已同步'}</span>
+                <button type="button" class="link-btn" onclick="leaveMatch()"><i class="fas fa-chevron-left"></i> 所有比賽</button>
+                <span class="match-live__info">${[match.title, day].filter(Boolean).map(escapeHtml).join('・')}</span>
+                <span class="match-sync ${matchState.unsynced ? 'is-pending' : ''}" id="match-sync-indicator">${matchState.unsynced ? '儲存中…' : '已儲存'}</span>
+                <details class="ui-pop">
+                    <summary class="court-btn court-btn--icon" aria-label="更多" title="更多"><i class="fas fa-ellipsis-h"></i></summary>
+                    <div class="ui-pop__panel ui-pop__panel--menu" onclick="this.closest('details').open = false">
+                        <button type="button" onclick="editMatchInfo()"><i class="fas fa-pen"></i><span>編輯比賽資料</span></button>
+                        <button type="button" onclick="editMatchRoster()"><i class="fas fa-users"></i><span>編輯名單</span></button>
+                        <button type="button" onclick="exportMatchCsv()"><i class="fas fa-download"></i><span>匯出 CSV</span></button>
+                        ${ended ? '<button type="button" onclick="setMatchStatus(\'live\')"><i class="fas fa-undo"></i><span>繼續記分</span></button>' : '<button type="button" onclick="setMatchStatus(\'finished\')"><i class="fas fa-flag-checkered"></i><span>結束比賽</span></button>'}
+                        ${isCaptainRole() || match.created_by === getCurrentUsername() ? '<button type="button" class="is-danger" onclick="deleteCurrentMatch()"><i class="far fa-trash-alt"></i><span>刪除比賽</span></button>' : ''}
+                    </div>
+                </details>
             </div>
-            <div class="scoreboard">
-                <div class="scoreboard__team scoreboard__team--us ${summary.serving === 'us' ? 'is-serving' : ''}">
-                    <span class="scoreboard__name">${escapeHtml(APP_CONFIG.team?.short_name || '我方')}</span>
-                    <span class="scoreboard__points">${current.us}</span>
-                    <span class="scoreboard__sets">局 ${summary.won}</span>
+            <div class="scoreboard${ended ? ' is-ended' : ''}">
+                <div class="scoreboard__team scoreboard__team--us">
+                    <span class="scoreboard__name">${escapeHtml(APP_CONFIG.team?.short_name || '我們')}${serve('us')}</span>
+                    <span class="scoreboard__points">${ended ? summary.won : current.us}</span>
                 </div>
                 <div class="scoreboard__mid">
-                    <span>第 ${setIndex + 1} 局</span>
-                    <small>${matchSetTarget(content, setIndex)} 分制</small>
-                    <small>${summary.serving === 'us' ? '◀ 我方發球' : '對方發球 ▶'}</small>
+                    ${ended ? '<span>比賽結束</span>' : `<span>第 ${setIndex + 1} 局</span><strong>${summary.won} : ${summary.lost}</strong><small>先到 ${matchSetTarget(content, setIndex)} 分</small>`}
                 </div>
-                <div class="scoreboard__team scoreboard__team--them ${summary.serving === 'them' ? 'is-serving' : ''}">
-                    <span class="scoreboard__name">${escapeHtml(match.opponent || '對手')}</span>
-                    <span class="scoreboard__points">${current.them}</span>
-                    <span class="scoreboard__sets">局 ${summary.lost}</span>
+                <div class="scoreboard__team scoreboard__team--them">
+                    <span class="scoreboard__name">${escapeHtml(match.opponent || '對手')}${serve('them')}</span>
+                    <span class="scoreboard__points">${ended ? summary.lost : current.them}</span>
                 </div>
             </div>
-            <div class="set-chips">${setChips}${canAddSet ? '<button type="button" class="set-chip set-chip--add" onclick="startNextSet()">＋ 下一局</button>' : ''}</div>
-            ${summary.finished && match.status !== 'finished' ? `<div class="match-banner">比賽結束：${summary.won} : ${summary.lost} <button type="button" class="court-btn court-btn--primary" onclick="finishMatch()">標記為已結束</button></div>` : ''}
-            <div class="segmented">${views}</div>
+            <div class="match-bar">
+                <div class="pc-seg">${views}</div>
+                ${ended || (summary.sets.length < 2 && !canAddSet) ? '' : `<div class="set-chips">${setChips}${canAddSet ? '<button type="button" class="court-btn court-btn--primary" onclick="startNextSet()">開始下一局</button>' : ''}</div>`}
+            </div>
+            ${summary.finished && !ended ? `<div class="match-banner"><span>${summary.won > summary.lost ? '贏了！' : '比賽打完了，'}${summary.won} : ${summary.lost}</span><button type="button" class="court-btn court-btn--primary" onclick="setMatchStatus('finished')">結束比賽</button></div>` : ''}
             <div id="match-view">${renderMatchView(summary)}</div>
         </div>
     `;
@@ -337,12 +398,17 @@ function renderMatchView(summary) {
     return renderMatchRecorder(summary);
 }
 
+// Inside its group the button doesn't repeat the group's name: 攻擊 → 得分 / 沒得分 / 失誤
+function matchActionLabel(action) {
+    return { attack: '沒得分', serve: '發進', block_touch: '碰到球', dig: '起球', assist: '助攻', fault: '犯規' }[action.type] || action.label.replace(action.group, '');
+}
+
 function renderMatchRecorder(summary) {
     const content = matchState.current.content;
     const players = (content.roster || []).filter((player) => !player.hidden).map((player) => `
-        <button type="button" class="player-btn${matchState.selectedPlayer === player.id ? ' active' : ''}" onclick="selectMatchPlayer('${player.id}')">
-            <span class="player-btn__number">${escapeHtml(player.number || '–')}</span>
-            <span class="player-btn__name">${escapeHtml(player.name)}</span>
+        <button type="button" class="player-btn${matchState.selectedPlayer === player.id ? ' active' : ''}" aria-pressed="${matchState.selectedPlayer === player.id}" onclick="selectMatchPlayer('${player.id}')">
+            ${player.number ? `<span class="player-btn__number">${escapeHtml(player.number)}</span>` : ''}
+            <span class="player-btn__name${player.number ? '' : ' player-btn__name--only'}">${escapeHtml(player.name)}</span>
         </button>
     `).join('');
     const selected = (content.roster || []).find((p) => p.id === matchState.selectedPlayer);
@@ -352,20 +418,20 @@ function renderMatchRecorder(summary) {
             <span class="action-group__label">${group}</span>
             <div class="action-group__buttons">
                 ${MATCH_ACTIONS.filter((a) => a.group === group).map((a) => `
-                    <button type="button" class="action-btn action-btn--${a.tone}" ${selected ? '' : 'disabled'} onclick="recordMatchEvent('${a.type}')">${a.label}</button>
+                    <button type="button" class="action-btn action-btn--${a.tone}" ${selected ? '' : 'disabled'} onclick="recordMatchEvent('${a.type}')">${matchActionLabel(a)}</button>
                 `).join('')}
             </div>
         </div>
     `).join('');
     const locked = summary.sets[content.set_index || 0]?.winner;
     return `
-        ${locked ? '<p class="match-hint">這一局已經結束，按上方「＋ 下一局」繼續，或按「復原」修正。</p>' : ''}
+        ${locked && !summary.finished ? '<p class="match-hint">這一局打完了。按「開始下一局」繼續，記錯了就按「復原」。</p>' : ''}
         <div class="team-actions">
             ${MATCH_TEAM_ACTIONS.map((a) => `<button type="button" class="action-btn action-btn--${a.tone} action-btn--big" onclick="recordMatchEvent('${a.type}')">${a.label}</button>`).join('')}
-            <button type="button" class="action-btn action-btn--ghost action-btn--big" onclick="undoMatchEvent()" ${(content.events || []).length ? '' : 'disabled'}>↶ 復原</button>
+            <button type="button" class="action-btn action-btn--ghost action-btn--big" onclick="undoMatchEvent()" ${(content.events || []).length ? '' : 'disabled'}><i class="fas fa-undo"></i> 復原</button>
         </div>
-        <div class="player-grid">${players}<button type="button" class="player-btn player-btn--edit" onclick="editMatchRoster()">✎ 名單</button></div>
-        <p class="match-hint">${selected ? `記錄 <strong>#${escapeHtml(selected.number)} ${escapeHtml(selected.name)}</strong> 的動作：` : '先點選球員，再點動作。得分 / 失誤會自動計入比分。'}</p>
+        <div class="player-grid">${players}<button type="button" class="player-btn player-btn--edit" onclick="editMatchRoster()"><i class="fas fa-pen"></i><span class="player-btn__name">名單</span></button></div>
+        <p class="match-hint match-hint--step">${selected ? `<strong>${selected.number ? `${escapeHtml(selected.number)} 號 ` : ''}${escapeHtml(selected.name)}</strong> 做了什麼？` : '點一位球員，再點動作，比分會自動加。'}</p>
         <div class="action-pad">${actionPad}</div>
     `;
 }
@@ -374,13 +440,16 @@ function renderMatchStats() {
     const content = matchState.current.content;
     const setIndex = matchState.statsSet ?? null;
     const sets = computeMatch(content).sets;
-    const filter = `
-        <div class="chip-row">
-            <button type="button" class="set-chip${setIndex === null ? ' active' : ''}" onclick="setMatchStatsFilter(null)">全部</button>
-            ${sets.map((_, i) => `<button type="button" class="set-chip${setIndex === i ? ' active' : ''}" onclick="setMatchStatsFilter(${i})">第${i + 1}局</button>`).join('')}
-        </div>
-    `;
-    const rows = computePlayerStats(content, setIndex);
+    const filter = sets.length < 2 ? '' : `
+        <div class="set-chips">
+            <button type="button" class="set-chip${setIndex === null ? ' active' : ''}" onclick="setMatchStatsFilter(null)">整場</button>
+            ${sets.map((set, i) => `<button type="button" class="set-chip${setIndex === i ? ' active' : ''}" onclick="setMatchStatsFilter(${i})">第 ${i + 1} 局 <strong>${set.us}-${set.them}</strong></button>`).join('')}
+        </div>`;
+    if (!(content.events || []).length) return '<div class="empty-state"><i class="fas fa-chart-bar"></i><strong>還沒有紀錄</strong><p>開始記分後，每個人的得分、攻擊和接發會出現在這裡。</p></div>';
+    const rows = computePlayerStats(content, setIndex)
+        .filter((entry) => !entry.player.hidden || Object.keys(entry.counts).length)
+        .sort((a, b) => b.points - a.points || a.errors - b.errors);
+    const best = rows[0]?.points ? rows[0].player.name : '';
     const c = (entry, type) => entry.counts[type] || 0;
     const pct = (num, den) => (den ? `${Math.round((num / den) * 100)}%` : '–');
     const totals = { points: 0, errors: 0 };
@@ -392,7 +461,7 @@ function renderMatchStats() {
         const hitting = attacks ? ((c(entry, 'kill') - c(entry, 'attack_error')) / attacks).toFixed(3) : '–';
         return `
             <tr>
-                <td class="sticky-col"><strong>${escapeHtml(entry.player.number)}</strong> ${escapeHtml(entry.player.name)}</td>
+                <td class="sticky-col"><strong>${escapeHtml(entry.player.name)}</strong>${entry.player.number ? ` <small>${escapeHtml(entry.player.number)}</small>` : ''}</td>
                 <td class="num good">${entry.points}</td>
                 <td class="num bad">${entry.errors}</td>
                 <td class="num">${c(entry, 'kill')}/${attacks}</td>
@@ -416,25 +485,22 @@ function renderMatchStats() {
     return `
         ${filter}
         <div class="stat-tiles">
-            <div class="stat-tile"><span>我方自己得分</span><strong>${totals.points}</strong></div>
-            <div class="stat-tile"><span>我方失誤送分</span><strong>${totals.errors}</strong></div>
-            <div class="stat-tile"><span>對手失誤</span><strong>${oppErrors}</strong></div>
-            <div class="stat-tile"><span>對手得分</span><strong>${oppPoints}</strong></div>
+            <div class="stat-tile"><span>自己打下的分</span><strong>${totals.points}</strong></div>
+            <div class="stat-tile"><span>對手失誤送的分</span><strong>${oppErrors}</strong></div>
+            <div class="stat-tile"><span>我們的失誤</span><strong>${totals.errors}</strong></div>
+            <div class="stat-tile"><span>對手打下的分</span><strong>${oppPoints}</strong></div>
+            ${best ? `<div class="stat-tile"><span>得分最多</span><strong class="stat-tile__name">${escapeHtml(best)}</strong></div>` : ''}
         </div>
         <div class="table-scroll">
             <table class="court-table stats-table">
-                <thead><tr>
-                    <th class="sticky-col">球員</th><th>得分</th><th>失誤</th><th>攻擊得分/次數</th><th>攻擊失誤</th><th>攻擊效率</th>
-                    <th>ACE/發球</th><th>發球失誤</th><th>攔網得分</th><th>攔網觸球</th><th>防守起球</th><th>接發平均(0-3)</th><th>接發到位率</th><th>助攻</th><th>其他失誤</th>
-                </tr></thead>
+                <thead>
+                    <tr class="stats-groups"><th class="sticky-col" rowspan="2">球員</th><th colspan="2">合計</th><th colspan="3">攻擊</th><th colspan="2">發球</th><th colspan="2">攔網</th><th>防守</th><th colspan="2">接發</th><th>舉球</th><th>其他</th></tr>
+                    <tr><th>得分</th><th>失誤</th><th>得分／次數</th><th>失誤</th><th>效率</th><th>得分／次數</th><th>失誤</th><th>得分</th><th>碰到球</th><th>起球</th><th>平均（次數）</th><th>到位率</th><th>助攻</th><th>失誤</th></tr>
+                </thead>
                 <tbody>${body}</tbody>
             </table>
         </div>
-        <p class="match-hint">攻擊效率 = (攻擊得分 − 攻擊失誤) ÷ 攻擊次數；接發 3 = 到位、2 = 普通、1 = 不到位、0 = 失誤。</p>
-        <div class="settings-actions">
-            <button type="button" class="court-btn" onclick="exportMatchCsv()">匯出 CSV</button>
-            <button type="button" class="court-btn court-btn--danger" onclick="deleteCurrentMatch()">刪除這場比賽</button>
-        </div>
+        <p class="match-hint">攻擊效率 =（得分 − 失誤）÷ 次數。接發平均：到位 3、普通 2、不到位 1、失誤 0。</p>
     `;
 }
 
@@ -448,9 +514,9 @@ function renderMatchLog() {
         if (action?.point) score[action.point]++;
         running.set(event.set, { ...score });
         const player = roster.get(event.player);
-        return `<li class="log-item log-item--${action?.tone || 'neutral'}"><span class="log-item__score">${event.set + 1}局 ${score.us}-${score.them}</span><span>${player ? `#${escapeHtml(player.number)} ${escapeHtml(player.name)}` : '團隊'}</span><strong>${escapeHtml(action?.label || event.type)}</strong><button type="button" class="icon-btn" title="刪除這筆" onclick="removeMatchEvent('${event.id}')">✕</button></li>`;
+        return `<li class="log-item log-item--${action?.tone || 'neutral'}"><span class="log-item__score">${(content.events || []).some((e) => e.set) ? `第 ${event.set + 1} 局 ` : ''}${score.us}-${score.them}</span><span>${player ? escapeHtml(player.name) : '—'}</span><strong>${escapeHtml(action?.label || event.type)}</strong><button type="button" class="icon-btn icon-btn--plain" title="刪除這筆" aria-label="刪除這筆" onclick="removeMatchEvent('${event.id}')"><i class="fas fa-times"></i></button></li>`;
     }).reverse().join('');
-    return rows ? `<ol class="match-log">${rows}</ol>` : '<p class="panel-placeholder">還沒有紀錄。</p>';
+    return rows ? `<ol class="match-log">${rows}</ol>` : '<div class="empty-state"><i class="fas fa-list"></i><strong>還沒有紀錄</strong><p>記錯的那一球可以在這裡刪掉。</p></div>';
 }
 
 // --- interactions -----------------------------------------------------------------
@@ -481,11 +547,11 @@ function recordMatchEvent(type) {
     const action = MATCH_ACTION_MAP[type];
     if (!action) return;
     const isTeam = MATCH_TEAM_ACTIONS.some((a) => a.type === type);
-    if (!isTeam && !matchState.selectedPlayer) return showToast('請先選球員', 'error');
+    if (!isTeam && !matchState.selectedPlayer) return showToast('先點一位球員', 'error');
     const setIndex = content.set_index || 0;
     const summary = computeMatch(content);
     if (summary.sets[setIndex]?.winner && action.point) {
-        return showToast('這一局已經結束，請先開始下一局', 'error');
+        return showToast(summary.finished ? '比賽已經打完了' : '這一局打完了，先按「開始下一局」', 'error');
     }
     content.events.push({
         id: matchUid(),
@@ -517,9 +583,12 @@ function undoMatchEvent() {
 
 function removeMatchEvent(id) {
     const content = matchState.current.content;
-    content.events = content.events.filter((event) => event.id !== id);
+    const index = content.events.findIndex((event) => event.id === id);
+    if (index < 0) return;
+    const [removed] = content.events.splice(index, 1);
     persistMatch();
     renderMatchLive();
+    showToast(`已刪除：${MATCH_ACTION_MAP[removed.type]?.label || removed.type}，比分已重算`, 'info');
 }
 
 function startNextSet() {
@@ -530,30 +599,63 @@ function startNextSet() {
     renderMatchLive();
 }
 
-function finishMatch() {
-    matchState.current.status = 'finished';
+function setMatchStatus(status) {
+    matchState.current.status = status;
+    matchState.view = status === 'live' ? 'record' : 'stats';
     persistMatch();
     renderMatchLive();
+    if (status !== 'live') showToast('比賽已結束，統計在下面', 'success');
 }
 
-async function editMatchRoster() {
-    const content = matchState.current.content;
-    const text = await uiPrompt('修改名單', { body: '一行一位：背號 名字 位置。已經有紀錄的球員，背號和名字請不要改。', multiline: true, rows: 12, value: rosterToText(content.roster) });
-    if (text === null) return;
-    const roster = parseRosterText(text, content.roster);
-    const kept = new Set(roster.map((p) => p.id));
-    // keep players who already have events, even if removed from the visible list
-    (content.roster || []).forEach((p) => {
-        if (!kept.has(p.id) && content.events.some((e) => e.player === p.id)) roster.push({ ...p, hidden: true });
+function editMatchInfo() {
+    const match = matchState.current;
+    uiSheet({
+        title: '比賽資料',
+        html: `${matchInfoFields(match)}
+            ${matchChoice('賽制', 'best_of', [['3', '三戰兩勝'], ['5', '五戰三勝'], ['1', '一局']], String(match.content.rules?.best_of || 3))}
+            ${matchChoice('先發球', 'first_serve', [['us', '我們'], ['them', '對手']], match.content.first_serve || 'us')}`,
+        onSubmit: (form) => {
+            if (!form.opponent.value.trim()) throw new Error('先填對手是誰。');
+            Object.assign(match, { opponent: form.opponent.value.trim(), title: form.title.value.trim(), match_date: form.match_date.value });
+            match.content.rules = { ...match.content.rules, best_of: Number(form.best_of.value) || 3 };
+            match.content.first_serve = form.first_serve.value;
+            persistMatch();
+            renderMatchLive();
+        },
     });
-    content.roster = roster;
-    localStorage.setItem(MATCH_ROSTER_KEY, JSON.stringify(roster.filter((p) => !p.hidden)));
-    persistMatch();
-    renderMatchLive();
 }
 
-function leaveMatch() {
-    if (matchState.unsynced) flushMatchSync();
+function editMatchRoster() {
+    const content = matchState.current.content;
+    uiSheet({
+        title: '名單',
+        lead: '改名字或背號，已經記的分不會跑掉。',
+        html: matchRosterField((content.roster || []).filter((player) => !player.hidden)),
+        onSubmit: (form) => {
+            const roster = readMatchRoster(form);
+            if (!roster.length) throw new Error('名單至少要有一位球員。');
+            const kept = new Set(roster.map((p) => p.id));
+            // keep players who already have events, even if removed from the visible list
+            (content.roster || []).forEach((p) => {
+                if (!kept.has(p.id) && content.events.some((e) => e.player === p.id)) roster.push({ ...p, hidden: true });
+            });
+            content.roster = roster;
+            if (!roster.some((p) => p.id === matchState.selectedPlayer && !p.hidden)) matchState.selectedPlayer = null;
+            localStorage.setItem(MATCH_ROSTER_KEY, JSON.stringify(roster.filter((p) => !p.hidden)));
+            persistMatch();
+            renderMatchLive();
+        },
+    });
+}
+
+async function leaveMatch() {
+    // wait for the last points to be saved, so the list shows the right score
+    const deadline = Date.now() + 2500;
+    while (matchState.unsynced && Date.now() < deadline) {
+        if ((await Promise.race([flushMatchSync(), new Promise((resolve) => setTimeout(resolve, 2500))])) === false) break;
+        if (matchState.unsynced) await new Promise((resolve) => setTimeout(resolve, 120));
+    }
+    clearTimeout(matchState.syncTimer);
     matchState.current = null;
     loadMatchList();
 }
@@ -588,6 +690,7 @@ function persistMatch() {
         content: match.content,
     }));
     matchState.unsynced = true;
+    match.version = (match.version || 0) + 1;
     scheduleMatchSync();
 }
 
@@ -601,6 +704,7 @@ async function flushMatchSync() {
     if (!match || matchState.syncing) return;
     clearTimeout(matchState.syncTimer);
     matchState.syncing = true;
+    const version = match.version;
     const indicator = document.getElementById('match-sync-indicator');
     try {
         const updated = await apiJson(`/api/matches/${match.id}`, {
@@ -617,9 +721,16 @@ async function flushMatchSync() {
         });
         matchState.forceNext = false;
         match.updated_at = updated.updated_at;
+        if (match.version !== version) {
+            // points were added while this was on its way: keep the draft and send again
+            localStorage.setItem(`${MATCH_DRAFT_PREFIX}${match.id}`, JSON.stringify({ base_updated_at: match.updated_at, status: match.status, content: match.content }));
+            if (matchState.current === match) matchState.syncTimer = setTimeout(flushMatchSync, 300);
+            return;
+        }
         localStorage.removeItem(`${MATCH_DRAFT_PREFIX}${match.id}`);
-        matchState.unsynced = false;
-        if (indicator) { indicator.textContent = '已同步'; indicator.classList.remove('is-pending'); }
+        if (matchState.current === match) matchState.unsynced = false;
+        const label = document.getElementById('match-sync-indicator');
+        if (label) { label.textContent = '已儲存'; label.classList.remove('is-pending'); }
     } catch (error) {
         if (error.status === 409) {
             const overwrite = (await uiConfirm('要用哪一份紀錄？另一台裝置也更新了這場比賽。沒選的那一份會被換掉。', { ok: '用這台的', cancel: '用另一台的' }));
@@ -633,9 +744,10 @@ async function flushMatchSync() {
             matchState.unsynced = false;
             renderMatchLive();
         } else if (indicator) {
-            indicator.textContent = '離線，稍後同步';
+            indicator.textContent = '離線，先存在這台裝置';
             indicator.classList.add('is-pending');
             matchState.syncTimer = setTimeout(flushMatchSync, 10000);
+            return false;
         }
     } finally {
         matchState.syncing = false;

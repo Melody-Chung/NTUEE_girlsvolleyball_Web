@@ -229,7 +229,7 @@ function renderPracticeMenuBoard() {
                 </ol>
                 ${captain ? `<form class="mb-add" onsubmit="submitMenuAdd(event, '${half.key}')" data-html2canvas-ignore="true">
                     <i class="fas fa-plus"></i>
-                    <input type="text" list="mb-library-names" maxlength="80" placeholder="新增項目（可打字搜尋項目庫）" aria-label="新增到${half.name}">
+                    <input type="text" list="mb-library-names" maxlength="80" placeholder="加一項，可以打字搜尋" aria-label="新增到${half.name}">
                 </form>` : ''}
             </section>`;
     }).join('');
@@ -239,22 +239,27 @@ function renderPracticeMenuBoard() {
             <div class="mb-head">
                 <div>
                     <h4 class="mb-title">本週菜單${title ? ` <span>${escapeHtml(title)}</span>` : ''}${next.start_min != null ? `<small>${fmt(next.start_min)}–${fmt(next.end_min)}</small>` : ''}</h4>
-                    <p class="mb-sub">${menuState.practiceMenu.updated_at ? `更新於 ${escapeHtml(menuState.practiceMenu.updated_at)}` : (captain ? '把項目拖進前半、後半，或按「自動排」。' : '隊長還沒排菜單。')}
-                        ${captain ? '<span id="mb-save-status" class="mb-save" aria-live="polite"></span>' : ''}</p>
+                    <p class="mb-sub">${/^\d{4}-\d\d-\d\d/.test(menuState.practiceMenu.updated_at) ? `${shortDateLabel(menuState.practiceMenu.updated_at.slice(0, 10))}更新` : (captain ? '把項目拖進前半、後半，或按「自動排」。' : '隊長還沒排菜單。')}
+                        ${captain ? '<span id="mb-save-status" class="mb-save" aria-live="polite" data-html2canvas-ignore="true"></span>' : ''}</p>
                 </div>
                 <div class="mb-head__actions" data-html2canvas-ignore="true">
                     ${captain ? `
-                        <details class="mb-auto">
+                        <details class="ui-pop">
                             <summary class="court-btn"><i class="fas fa-magic"></i> 自動排</summary>
-                            <div class="mb-auto__panel">
-                                <label>前半 <input type="number" id="menu-auto-first-count" min="0" max="12" value="3"> 項</label>
-                                <label>後半 <input type="number" id="menu-auto-second-count" min="0" max="12" value="3"> 項</label>
-                                <p>依「項目庫」的篩選條件和場單（有場／沒場）挑選，會取代目前的菜單。</p>
-                                <button type="button" class="court-btn court-btn--primary" onclick="this.closest('details').open = false; autoGeneratePracticeMenu()">產生</button>
+                            <div class="ui-pop__panel mb-auto__panel">
+                                <label class="switch-row"><span>前半幾項</span><input type="number" id="menu-auto-first-count" min="0" max="12" value="3"></label>
+                                <label class="switch-row"><span>後半幾項</span><input type="number" id="menu-auto-second-count" min="0" max="12" value="3"></label>
+                                <p>看那天有沒有場，從下面項目庫篩選出來的項目裡挑。會取代現在的菜單，可以復原。</p>
+                                <button type="button" class="court-btn court-btn--primary" onclick="this.closest('details').open = false; autoGeneratePracticeMenu()">排出來</button>
                             </div>
-                        </details>
-                        <button type="button" class="court-btn" onclick="clearPracticeMenu()"><i class="far fa-trash-alt"></i> 清空</button>` : ''}
-                    <button type="button" class="court-btn" onclick="downloadPracticeMenuBoardAsPng()"><i class="fas fa-download"></i> PNG</button>
+                        </details>` : ''}
+                    <details class="ui-pop">
+                        <summary class="court-btn court-btn--icon" aria-label="更多" title="更多"><i class="fas fa-ellipsis-h"></i></summary>
+                        <div class="ui-pop__panel ui-pop__panel--menu">
+                            <button type="button" onclick="this.closest('details').open = false; downloadPracticeMenuBoardAsPng()"><i class="fas fa-download"></i><span>下載圖片</span></button>
+                            ${captain ? `<button type="button" class="is-danger" onclick="this.closest('details').open = false; clearPracticeMenu()"><i class="far fa-trash-alt"></i><span>清空菜單</span></button>` : ''}
+                        </div>
+                    </details>
                 </div>
             </div>
             <div class="mb-cols">${columns}</div>
@@ -267,6 +272,7 @@ function renderPracticeMenuBoard() {
 
 function setMenuLibraryQuery(value) {
     menuBoardState.query = value.trim().toLowerCase();
+    menuBoardState.showAll = false;
     renderPlanSources();
 }
 
@@ -286,33 +292,32 @@ function renderLibraryItem(row) {
                 <span class="mb-lib-item__meta">${escapeHtml(meta || '—')}</span>
                 ${(row.focuses || []).length ? `<span class="mb-tags">${row.focuses.slice(0, 4).map((f) => `<span>${escapeHtml(f)}</span>`).join('')}</span>` : ''}
             </div>
-            ${captain ? `<span class="mb-lib-item__add">
+            ${captain ? `<button type="button" class="mb-lib-item__edit" title="編輯項目" aria-label="編輯「${escapeHtml(row.name)}」" onclick="editMenuItem(${Number(row.id)})"><i class="fas fa-pen"></i></button>
+            <span class="mb-lib-item__add">
                 <button type="button" onclick="addPracticeMenuFromLibrary(${Number(row.id)}, 'first_half')">+ 前半</button>
                 <button type="button" onclick="addPracticeMenuFromLibrary(${Number(row.id)}, 'second_half')">+ 後半</button>
             </span>` : ''}
         </li>`;
 }
 
+const LIBRARY_SHOWN = 18;
+
 function renderPlanSources() {
     const root = document.getElementById('menu-result');
     if (!root) return;
     if (!menuState.rows.length) {
-        root.innerHTML = '<div class="menu-empty-state">項目庫是空的。隊長可以在上方「編輯項目庫」匯入 CSV 或新增。</div>';
+        root.innerHTML = `<div class="empty-state"><i class="fas fa-dumbbell"></i><strong>項目庫是空的</strong><p>${isCaptainRole() ? '新增幾個常練的項目，或從 Notion 匯入 CSV。' : '隊長還沒有加項目。'}</p></div>`;
         return;
     }
     const q = menuBoardState.query;
     const rows = sortMenuRows(menuState.matchingRows || []).filter((row) => !q || [row.name, ...(row.focuses || [])].join(' ').toLowerCase().includes(q));
-    root.innerHTML = `
-        <div class="mb-lib-head">
-            <span>${rows.length} / ${menuState.rows.length} 項符合</span>
-            <input type="search" class="mb-lib-search" placeholder="搜尋項目" value="${escapeHtml(menuBoardState.query)}" oninput="setMenuLibraryQuery(this.value)" aria-label="搜尋項目庫">
-        </div>
-        ${rows.length ? `<ul class="mb-lib">${rows.map(renderLibraryItem).join('')}</ul>` : '<div class="menu-empty-state">沒有符合的項目，放寬篩選試試。</div>'}`;
-    const search = root.querySelector('.mb-lib-search');
-    if (q && search) {
-        search.focus();
-        search.setSelectionRange(search.value.length, search.value.length);
-    }
+    const shown = menuBoardState.showAll ? rows : rows.slice(0, LIBRARY_SHOWN);
+    const count = document.getElementById('menu-library-count');
+    if (count) count.textContent = rows.length === menuState.rows.length ? `${rows.length} 項` : `${rows.length} / ${menuState.rows.length} 項`;
+    root.innerHTML = rows.length
+        ? `<ul class="mb-lib">${shown.map(renderLibraryItem).join('')}</ul>
+           ${rows.length > shown.length ? `<div class="mb-lib-more"><button type="button" class="court-btn" onclick="menuBoardState.showAll = true; renderPlanSources()">顯示全部 ${rows.length} 項</button></div>` : ''}`
+        : '<div class="empty-state"><i class="fas fa-search"></i><strong>找不到符合的項目</strong><p>換個關鍵字，或放寬篩選。</p><button type="button" class="court-btn" onclick="resetMenuFilters()">清除篩選</button></div>';
 }
 
 // --- pointer drag (mouse + touch + pen) ------------------------------------------------
