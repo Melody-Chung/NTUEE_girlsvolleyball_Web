@@ -32,7 +32,7 @@ const context = vm.createContext({
         setItem: (key, value) => storage.set(key, value),
         removeItem: key => storage.delete(key),
     },
-    document: { getElementById: () => null, querySelectorAll: () => [] },
+    document: { addEventListener() {}, getElementById: () => null, querySelectorAll: () => [] },
     getMonthData: () => ({ id: '2026-10' }),
     normalizeCourtDateValue: value => value.split(' ')[0],
     normalizeMonthString: value => value,
