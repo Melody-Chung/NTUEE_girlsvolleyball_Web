@@ -96,7 +96,9 @@ async function loadShowcaseSlider() {
         });
 
         dotsHtml += '</div>';
-        container.innerHTML = slidesHtml + (photos.length > 1 ? dotsHtml : '');
+        const arrows = '<button type="button" class="slider-arrow slider-arrow--prev" aria-label="上一張" onclick="prevSlide()"><i class="fas fa-chevron-left" aria-hidden="true"></i></button>'
+            + '<button type="button" class="slider-arrow slider-arrow--next" aria-label="下一張" onclick="nextSlide()"><i class="fas fa-chevron-right" aria-hidden="true"></i></button>';
+        container.innerHTML = slidesHtml + (photos.length > 1 ? arrows + dotsHtml : '');
         initShowcaseSwipe();
 
         startSliderTimer();
@@ -173,13 +175,24 @@ function initShowcaseSwipe() {
 
     container.addEventListener('pointerdown', (event) => {
         if (event.pointerType !== 'mouse' || !event.isPrimary || event.button !== 0) return;
+        if (event.target.closest('button')) return;
         showcaseSwipeState.isPointerDown = true;
         showcaseSwipeState.pointerId = event.pointerId;
         showcaseSwipeState.startX = event.clientX;
         showcaseSwipeState.startY = event.clientY;
         container.classList.add('is-pointer-down');
-        container.setPointerCapture(event.pointerId);
         event.preventDefault();
+    });
+
+    // Only a real drag takes the pointer: taking it on press would swallow the click that opens the photo.
+    container.addEventListener('pointermove', (event) => {
+        if (!showcaseSwipeState.isPointerDown || event.pointerId !== showcaseSwipeState.pointerId) return;
+        if (!(event.buttons & 1)) { // let go outside the photo
+            showcaseSwipeState.isPointerDown = false;
+            container.classList.remove('is-pointer-down');
+            return;
+        }
+        if (Math.abs(event.clientX - showcaseSwipeState.startX) > 8 && !container.hasPointerCapture(event.pointerId)) container.setPointerCapture(event.pointerId);
     });
 
     container.addEventListener('pointerup', (event) => {

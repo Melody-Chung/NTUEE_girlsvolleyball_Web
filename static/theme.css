@@ -2773,3 +2773,30 @@ body:not(.role-guest) #posts-compose:empty { display: block; min-height: 66px; b
 .post-dialog .fb-post__body.is-clamped { display: block; overflow: visible; -webkit-line-clamp: none; }
 .post-dialog .fb-post__more { display: none; }
 .fb-pin, .fb-badge { white-space: nowrap; flex-shrink: 0; }
+
+/* the photo wall: first on the home page for everyone, from edge to edge under the top bar */
+.content-wrapper { --page-x: clamp(18px, 3vw, 40px); --page-top: var(--page-x); }
+@media (min-width: 641px) and (max-width: 1000px) { .content-wrapper { --page-x: 26px; --page-top: 24px; } }
+@media (max-width: 640px) { .content-wrapper { --page-x: 14px; --page-top: 16px; } }
+.content-wrapper:has(#home:not([style*="none"])) { max-width: none; }
+.content-section#home { max-width: none; }
+#home > .home-grid, #home > .album { max-width: 1240px; margin-inline: auto; }
+#home > .showcase-slider-container {
+    width: auto; aspect-ratio: auto; height: min(72vh, 100vw / 2.2); max-height: none; margin: calc(-1 * var(--page-top)) calc(-1 * var(--page-x)) 28px;
+    border-radius: 0 !important; box-shadow: none;
+}
+#home .slider-dots { bottom: 18px; }
+.slider-arrow {
+    position: absolute; z-index: 10; top: 50%; width: 44px; height: 44px; margin-top: -22px; padding: 0; border: 0; border-radius: 50%;
+    display: grid; place-items: center; color: #fff; background: rgba(10, 16, 28, 0.36); backdrop-filter: blur(6px); cursor: pointer;
+    opacity: 0; transition: opacity 0.2s, background 0.2s;
+}
+.slider-arrow--prev { left: 20px; }
+.slider-arrow--next { right: 20px; }
+.slider-arrow:hover { background: rgba(10, 16, 28, 0.6); }
+.slider-arrow:focus-visible, .showcase-slider-container:hover .slider-arrow { opacity: 1; }
+@media (hover: none) { .slider-arrow { display: none; } }
+@media (max-width: 640px) { #home > .showcase-slider-container { height: calc(100vw / 1.8); margin-bottom: 18px; } #home .slider-dots { bottom: 10px; } }
+@media (orientation: landscape) and (max-height: 520px) {
+    #home > .showcase-slider-container { margin-inline: calc(-1 * max(26px, env(safe-area-inset-left, 0px))) calc(-1 * max(26px, env(safe-area-inset-right, 0px))); }
+}

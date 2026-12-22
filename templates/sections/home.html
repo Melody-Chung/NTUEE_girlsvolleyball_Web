@@ -1,4 +1,5 @@
 <div id="home" class="content-section">
+    <div class="showcase-slider-container" id="showcase-slider-container"{% if not has_showcase %} style="display: none;"{% endif %}></div>
     <div class="home-grid">
         <section id="member-home" class="member-home auth-only" aria-label="我的練球">
             <div id="mh-greeting" class="mh-greeting"></div>
@@ -6,7 +7,6 @@
             <div id="mh-feed" class="fb-feed"><div class="skeleton skeleton--card"></div><div class="skeleton skeleton--card"></div></div>
         </section>
         <aside class="home-side">
-            <div class="showcase-slider-container" id="showcase-slider-container"{% if not has_showcase %} style="display: none;"{% endif %}></div>
             <section class="card home-news" aria-label="公告">
                 <div class="home-news__head">
                     <h3><i class="fas fa-bullhorn" aria-hidden="true"></i> 公告</h3>
