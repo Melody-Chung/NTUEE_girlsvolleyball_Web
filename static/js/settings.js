@@ -513,7 +513,7 @@ function renderAutomationSettings() {
                 <li>在日曆把某天改成不練，那天的練球文會自動刪掉（有人請假或留言的會保留）。</li>
                 <li>練球文發了之後隊員才能請假；請假會變成練球文底下的留言。</li>
             </ul>
-            <p class="settings-note">${schedule.practice_post?.next_run ? `下一篇：<strong>${escapeHtml(schedule.practice_post.next_run.slice(0, 10))}</strong> 發` : '排好的練球都已經發了練球文'}。練球文在首頁置頂，也會出現在「資料 → 貼文」，隊長之後可以再編輯。</p>
+            <p class="settings-note">${schedule.practice_post?.next_run ? `下一篇：<strong>${escapeHtml(schedule.practice_post.next_run.slice(0, 10))}</strong> 發` : '排好的練球都已經發了練球文'}。練球文在首頁置頂，也會出現在「貼文」頁，隊長之後可以再編輯。</p>
             <div class="settings-actions">
                 <input type="date" id="settings-practice-date" aria-label="哪一天的練球文" value="${escapeHtml(todayIso())}">
                 <button type="button" class="court-btn" onclick="runPracticePostNow(this)">立即產生這天的練球文</button>

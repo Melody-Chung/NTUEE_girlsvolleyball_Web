@@ -114,7 +114,9 @@ def fetch_schedule(start_date: str, end_date: str, cfg=None, polite_delay=0.3):
             response = session.post(SCHEDULE_API_URL, data=payload, verify=False, timeout=REQUEST_TIMEOUT)
             data = response.json()
         except (requests.RequestException, ValueError) as error:
-            raise RentSystemError("api_error", f"{day:%Y-%m-%d} 的場地資料讀取失敗：{error}") from error
+            why = ("場地系統回的不是場地資料，可能在維護" if isinstance(error, ValueError)  # a requests JSON error is both kinds
+                   else "連不上台大場地系統")
+            raise RentSystemError("api_error", f"讀不到 {day.month}/{day.day} 的場地：{why}，晚點再試一次。") from error
         results.extend(parse_schedule_html(data.get("ScheduleList", ""), sn_to_name, venue_cfg))
         day += timedelta(days=1)
         if polite_delay:
