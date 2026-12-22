@@ -597,11 +597,7 @@ function showPastCourtDays(button) {
     button.remove();
 }
 
-function practiceCoversSlot(day, slot) {
-    return Boolean(day) && day.start_min < slot.end_hour * 60 && day.end_min > slot.start_hour * 60;
-}
-
-// What is still to come: practices, those without a court, and courts on days nobody planned a practice.
+// What is still to come: practices, and courts on days nobody planned a practice.
 function courtSummaryHtml(month, rows, today) {
     const days = rows.map((row) => {
         const date = normalizeCourtDateValue(row.date);
@@ -610,10 +606,9 @@ function courtSummaryHtml(month, rows, today) {
     const practices = days.filter((d) => d.practice);
     const next = days.filter((d) => d.date >= today);
     const nextPractices = next.filter((d) => d.practice);
-    const waiting = nextPractices.filter((d) => !d.court).length;
     const spare = next.filter((d) => d.court && !d.practice).length;
     const parts = [];
-    if (nextPractices.length) parts.push(`${nextPractices.length < practices.length ? '接下來還要練' : `${month} 月練球`} <b>${nextPractices.length}</b> 天${waiting ? `，其中 <b>${waiting}</b> 天還沒有場` : '，都有場'}`);
+    if (nextPractices.length) parts.push(`${nextPractices.length < practices.length ? '接下來還要練' : `${month} 月練球`} <b>${nextPractices.length}</b> 天`);
     else if (practices.length) parts.push(`${month} 月練了 <b>${practices.length}</b> 天`);
     if (spare) parts.push(`另外 <b>${spare}</b> 天有場但沒排練球`);
     return parts.join('；');
@@ -625,9 +620,8 @@ function renderCourtTeam(text) {
     return match && match[1] ? `${escapeHtml(match[1])}<i>${escapeHtml(match[2])}</i>` : escapeHtml(text);
 }
 
-function renderCourtSlotCell(slotData, showTeam, wanted = false) {
+function renderCourtSlotCell(slotData, showTeam) {
     const slots = courtSlots(slotData);
-    if (!slots.length && wanted) return '<div class="court-day__slot court-day__slot--wanted" role="cell"><span>還沒有場</span></div>';
     if (!slots.length) return '<div class="court-day__slot court-day__slot--none" role="cell"><span aria-label="沒場">—</span></div>';
     return `<div class="court-day__slot" role="cell">${slots.map((slot) => `
         <span class="court-chip${slot.color === 'blue' ? ' court-chip--blue' : ''}"><b>${escapeHtml(slot.line1 || '場地')}</b>${showTeam && slot.line2 ? `<small class="slot-line2">${renderCourtTeam(slot.line2)}</small>` : ''}</span>`).join('')}</div>`;
@@ -676,7 +670,7 @@ function renderCourtTable(monthId, containerId) {
                 const practice = practiceOnDate(date);
                 return `<div class="court-day${practice ? ' is-practice' : ''}${date < today ? ' is-past' : ''}${date === today ? ' is-today' : ''}" role="row">
                     <div class="court-day__date" role="rowheader"><b>${d.getMonth() + 1}/${d.getDate()}</b><small>${date === today ? '今天' : `週${COURT_WEEKDAY_NAMES[d.getDay()]}`}</small>${practice ? `<span class="court-day__practice">練球 ${pcShort(practice.start_min)}–${pcShort(practice.end_min)}</span>` : ''}${friendliesOnDate(date).map((m) => `<span class="court-day__friendly" title="${escapeHtml(`友誼賽 ${matchTimeText(m)}${isAuth && m.opponent ? ` vs ${m.opponent}` : ''}`)}">友誼賽 ${escapeHtml(matchTimeShort(m))}</span>`).join('')}</div>
-                    ${configSlots().map((slot) => (isEditing ? renderCourtSlotEditor(row[slot.key], row.date, slot.key) : renderCourtSlotCell(row[slot.key], isAuth, date >= today && practiceCoversSlot(practice, slot)))).join('')}
+                    ${configSlots().map((slot) => (isEditing ? renderCourtSlotEditor(row[slot.key], row.date, slot.key) : renderCourtSlotCell(row[slot.key], isAuth))).join('')}
                 </div>`;
             }).join('')}
         </div>`;

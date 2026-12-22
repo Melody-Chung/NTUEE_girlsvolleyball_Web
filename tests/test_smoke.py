@@ -97,8 +97,10 @@ class SmokeTest(unittest.TestCase):
         r = c.post("/api/update_member_type", json={"user_id": pending["retired1"], "member_type": "retired"},
                    headers=csrf())
         self.assertEqual(r.status_code, 200)
-        day = (date.today() + timedelta(days=3)).isoformat()
-        off_day = (date.today() + timedelta(days=4)).isoformat()
+        to_saturday = (5 - date.today().weekday()) % 7
+        ahead = to_saturday if to_saturday in (1, 2) else 3  # leave is open for this week only, until Saturday
+        day = (date.today() + timedelta(days=ahead)).isoformat()
+        off_day = (date.today() + timedelta(days=ahead + 1)).isoformat()
         # practice calendar: captain marks the days; everyone (even logged out) can read it
         r = c.put(f"/api/practice_calendar/{day}", json={"practice": True}, headers=csrf())
         self.assertEqual((r.status_code, r.json["start_min"], r.json["end_min"]), (200, 18 * 60, 22 * 60))
@@ -861,7 +863,10 @@ class SmokeTest(unittest.TestCase):
         def set_start(day):
             c.put("/api/practice_calendar/semester_start", json={"date": day.isoformat()}, headers=csrf())
 
-        taken = practice_posts()  # earlier tests left 練球文 (with leaves) on some days
+        # earlier tests left 練球文 (with leaves) on some days; late in the week no free day would be left
+        for post in posts_svc.db.select("posts", "id", [("eq", "category", "practice"), ("gte", "event_date", today.isoformat())]):
+            c.delete(f"/api/posts/{post['id']}", headers=csrf())
+        taken = practice_posts()
         # a day whose week goes out on or before today: this week, or next week on a Saturday
         near = next(d for d in (today + timedelta(days=n) for n in range(1, 8))
                     if d.isoformat() not in taken and (d <= sunday + timedelta(days=6) or saturday))
@@ -907,7 +912,7 @@ class SmokeTest(unittest.TestCase):
         # taking a day off the calendar removes its 練球文, unless someone commented on it
         kept = c.get(f"/api/posts/next_practice?date={near.isoformat()}").json["post"]
         c.post(f"/api/posts/{kept['id']}/comments", json={"body": "那天可以"}, headers=csrf())
-        gone = next(d for d in (today + timedelta(days=n) for n in range(1, 8))
+        gone = next(d for d in (today + timedelta(days=n) for n in range(0, 8))
                     if d != near and d.isoformat() not in taken and (d <= sunday + timedelta(days=6) or saturday))
         set_day(gone, True)
         self.assertIn(gone.isoformat(), practice_posts())

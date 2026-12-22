@@ -119,7 +119,6 @@ function renderPracticeCalendar() {
     const first = new Date(`${data.month}-01T00:00:00`);
     const blanks = Array.from({ length: first.getDay() }, () => '<span class="pc-day pc-day--blank" aria-hidden="true"></span>').join('');
     const practiceCount = data.days.filter((d) => d.practice).length;
-    const mismatch = data.days.filter((d) => d.date >= data.today && d.practice && !Object.keys(d.courts).length).length;
 
     const cells = data.days.map((day) => {
         const dayNum = Number(day.date.slice(8));
@@ -159,7 +158,7 @@ function renderPracticeCalendar() {
         <div class="pc-head">
             <div>
                 <h3 class="pc-title">練球日曆</h3>
-                <p class="pc-sub">${practiceCount ? `這個月練 ${practiceCount} 次` : '這個月還沒排練球'}${data.configured ? '' : '（依每週固定練球日）'}${mismatch && !visitor ? `・<strong>${mismatch} 天還沒有場</strong>` : ''}</p>
+                <p class="pc-sub">${practiceCount ? `這個月練 ${practiceCount} 次` : '這個月還沒排練球'}${data.configured ? '' : '（依每週固定練球日）'}</p>
                 ${visitor ? '' : renderSemesterLine(data)}
             </div>
             <div class="pc-tabs" role="tablist" aria-label="月份">${tabs}</div>
