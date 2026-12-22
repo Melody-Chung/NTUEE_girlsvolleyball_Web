@@ -123,7 +123,7 @@ def run_job():
 def fb_post_preview(month_id):
     month = ld.normalize_month_id(month_id)
     if not month:
-        return jsonify({"error": "Invalid month_id"}), 400
+        return jsonify({"error": "月份格式不對。"}), 400
     post = facebook.build_post(month)
     post["last_post"] = facebook.last_post(month)
     return jsonify(post)

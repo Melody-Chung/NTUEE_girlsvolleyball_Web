@@ -590,32 +590,29 @@ async function toggleShowcasePhoto(filename, btnElement) {
  * Handle deleting a photo from the gallery
  */
 async function deletePhoto(filename, btnElement) {
-    if (!(await uiConfirm('刪除這張照片？'))) return;
+    if (!(await uiConfirm('刪除這張照片？刪掉就找不回來了。', { ok: '刪除', danger: true }))) return;
     
-    // Remove from UI immediately for better user experience
+    // The card goes at once; if the server says no, it goes back where it was.
     const card = btnElement.closest('.photo-card');
     const gallery = card?.parentElement;
+    const next = card?.nextElementSibling;
     card?.remove();
+    const left = gallery?.querySelectorAll('.photo-card').length || 0;
+    const count = document.getElementById('album-count');
+    const oldCount = count?.textContent || '';
+    if (count) count.textContent = left ? `${left} 張` : '';
+    if (gallery && !left) gallery.innerHTML = galleryEmptyHtml();
 
     try {
-        const response = await fetch('/api/delete-photo', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ filename: filename })
-        });
-
-        if (!response.ok) {
-            showToast('從伺服器刪除照片失敗。', 'error');
-            loadGallery(); // Reload from DB to sync UI if deletion failed
-            return;
-        }
-        if (gallery && gallery.children.length === 0) {
-            gallery.innerHTML = galleryEmptyHtml();
-        }
+        await apiJson('/api/delete-photo', { method: 'POST', body: { filename } });
+        showToast('照片已刪除', 'success');
         await loadShowcaseSlider();
     } catch (error) {
-        console.error('Error deleting photo:', error);
-        loadGallery();
+        showToast(`照片沒有刪掉：${error.message}`, 'error');
+        if (!gallery || !card) return;
+        if (!left) gallery.innerHTML = '';
+        gallery.insertBefore(card, next?.parentElement === gallery ? next : null);
+        if (count) count.textContent = oldCount;
     }
 }
 

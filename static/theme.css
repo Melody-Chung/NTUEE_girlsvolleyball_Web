@@ -2674,3 +2674,11 @@ body:not(.role-guest) #posts-compose:empty { display: block; min-height: 66px; b
 
 .plan-editor > .court-dashboard-container { width: auto !important; max-width: none; }
 @media (max-width: 640px) { .plan-editor .court-weekday-filter { gap: 5px; } .plan-editor .court-weekday-option { padding: 0 9px !important; } }
+
+.frame-time { white-space: nowrap; }
+@media (max-width: 420px) { .frame-time { flex: 1 0 100%; text-align: center; padding: 0; } }
+
+.ui-dialog .court-btn.ui-dialog__danger:hover, .ui-dialog .court-btn.ui-dialog__danger:focus-visible { color: #fff !important; }
+.photo-gallery > .empty-state { grid-column: 1 / -1; }
+.app-footer a.footer-contact:hover, .app-footer .footer-contact:hover { color: var(--accent-ink) !important; }
+.mb-lib-item__add button:hover { color: var(--accent-ink); }

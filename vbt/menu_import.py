@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import csv
 import json
+import re
 from io import StringIO
 from pathlib import Path
 
@@ -114,8 +115,7 @@ def resolve_header_map(fieldnames: list[str]) -> dict[str, str]:
                 break
     if "name" not in resolved:
         raise ValueError(
-            "CSV is missing a name column. Use one of: "
-            "name, menu_name, 名稱, 菜單名稱, 訓練項目."
+            "這個 CSV 沒有名稱欄。第一列要有「名稱」、「菜單名稱」或「訓練項目」其中一個。"
         )
     return resolved
 
@@ -124,8 +124,8 @@ def parse_people_count(value: str) -> int:
     try:
         return max(0, int(str(value or "").strip()))
     except ValueError:
-        digits = "".join(ch for ch in str(value or "") if ch.isdigit())
-        return int(digits) if digits else 0
+        found = re.search(r"\d+", str(value or ""))  # "2-4 人" means at least 2
+        return int(found.group()) if found else 0
 
 
 def build_payload(row: dict[str, str], header_map: dict[str, str]) -> dict[str, object]:
@@ -143,7 +143,7 @@ def build_payload(row: dict[str, str], header_map: dict[str, str]) -> dict[str, 
         "difficulty_levels": split_values(get_text("difficulty_levels")) or list(DEFAULT_DIFFICULTIES),
     }
     if not payload["name"]:
-        raise ValueError("Blank menu name cannot be imported.")
+        raise ValueError("沒有填名稱")
     return payload
 
 
@@ -162,7 +162,7 @@ def serialize_payload(payload: dict[str, object]) -> dict[str, object]:
 def load_rows_from_text(csv_text: str) -> list[dict[str, object]]:
     reader = csv.DictReader(StringIO(csv_text))
     if not reader.fieldnames:
-        raise ValueError("CSV file has no header row.")
+        raise ValueError("這個 CSV 是空的，沒有標題列。")
 
     header_map = resolve_header_map(reader.fieldnames)
     rows: list[dict[str, object]] = []
@@ -172,7 +172,7 @@ def load_rows_from_text(csv_text: str) -> list[dict[str, object]]:
         try:
             rows.append(build_payload(raw_row, header_map))
         except ValueError as error:
-            raise ValueError(f"Row {index} import failed: {error}") from error
+            raise ValueError(f"第 {index} 列沒辦法匯入：{error}") from error
     return rows
 
 
@@ -184,13 +184,13 @@ def decode_csv_bytes(file_bytes: bytes, encodings: tuple[str, ...] = CSV_DECODE_
         except UnicodeDecodeError as error:
             last_error = error
     if last_error:
-        raise ValueError("CSV encoding is not supported. Please save as UTF-8 or Big5.") from last_error
-    raise ValueError("CSV file is empty or unreadable.")
+        raise ValueError("看不懂這個檔案的文字編碼，請存成 UTF-8 或 Big5 再試。") from last_error
+    raise ValueError("這個檔案是空的或讀不出來。")
 
 
 def load_rows_from_bytes(file_bytes: bytes) -> list[dict[str, object]]:
     if not file_bytes:
-        raise ValueError("CSV file is empty.")
+        raise ValueError("這個檔案是空的。")
     return load_rows_from_text(decode_csv_bytes(file_bytes))
 
 

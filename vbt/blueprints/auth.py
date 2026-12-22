@@ -170,7 +170,7 @@ def approve_user():
     data = request.json or {}
     user_id, action = data.get("user_id"), data.get("action")
     if not user_id or action not in {"approve", "reject"}:
-        return jsonify({"error": "Invalid data."}), 400
+        return jsonify({"error": "資料格式不對，重新整理再試一次。"}), 400
     db.update("users", {"status": "approved" if action == "approve" else "rejected"}, [("eq", "id", user_id)])
     audit(f"user_{action}", str(user_id))
     return jsonify({"status": "success"})
@@ -198,7 +198,7 @@ def update_role():
     data = request.json or {}
     user_id, new_role = data.get("user_id"), data.get("new_role")
     if not user_id or new_role not in {"member", "captain"}:
-        return jsonify({"error": "Invalid data."}), 400
+        return jsonify({"error": "資料格式不對，重新整理再試一次。"}), 400
     if new_role == "member" and _would_remove_last_captain(user_id):
         return jsonify({"error": "至少需要保留一位隊長。"}), 400
     db.update("users", {"role": new_role}, [("eq", "id", user_id)])
@@ -212,7 +212,7 @@ def update_member_type():
     data = request.json or {}
     user_id, member_type = data.get("user_id"), data.get("member_type")
     if not user_id or member_type not in {"active", "retired"}:
-        return jsonify({"error": "Invalid data."}), 400
+        return jsonify({"error": "資料格式不對，重新整理再試一次。"}), 400
     db.update("users", {"member_type": member_type}, [("eq", "id", user_id)])
     audit("update_member_type", f"{user_id}->{member_type}")
     return jsonify({"status": "success"})
@@ -223,7 +223,7 @@ def update_member_type():
 def delete_user():
     user_id = (request.json or {}).get("user_id")
     if not user_id:
-        return jsonify({"error": "Invalid data."}), 400
+        return jsonify({"error": "資料格式不對，重新整理再試一次。"}), 400
     if _would_remove_last_captain(user_id):
         return jsonify({"error": "至少需要保留一位隊長。"}), 400
     db.delete("users", [("eq", "id", user_id)])

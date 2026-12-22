@@ -279,7 +279,7 @@ def delete_photo():
     filename = data.get("filename")
 
     if not filename:
-        return jsonify({"error": "No filename provided"}), 400
+        return jsonify({"error": "沒有指定照片。"}), 400
     owner = db.select_one("gallery", "*", [("eq", "filename", filename)])
     if not is_captain() and (not owner or owner.get("uploaded_by") != current_username()):
         return jsonify({"error": "只有隊長或上傳者可以刪除照片。"}), 403
@@ -348,7 +348,7 @@ def save_showcase_photo_crop():
     filename = request.form.get("filename", "").strip()
     file = request.files.get("crop")
     if not filename or file is None:
-        return jsonify({"error": "Missing filename or crop file"}), 400
+        return jsonify({"error": "沒有指定照片。"}), 400
 
     safe_name = secure_filename(filename)
     base_name, _ = os.path.splitext(safe_name)

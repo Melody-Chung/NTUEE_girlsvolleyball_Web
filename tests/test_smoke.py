@@ -270,6 +270,39 @@ class SmokeTest(unittest.TestCase):
         self.assertNotIn("Content-Encoding", me.headers)
         self.assertEqual(me.headers["Cache-Control"], "no-store")
 
+    def test_zz_menu_import_keeps_the_library_when_it_fails(self):
+        import io
+        import logging
+        from unittest import mock
+        from vbt import db
+        c = self.client
+        c.post("/api/login", json={"username": "cap", "password": "Captain123"}, headers=self.csrf())
+
+        def send(text, replace):
+            return c.post("/api/menu_data/import", headers=self.csrf(), data={
+                "file": (io.BytesIO(text.encode("utf-8-sig")), "m.csv"), "replace": replace})
+
+        def names():
+            return [row["name"] for row in db.select("menu_drills", "*", order_by="id")]
+
+        self.assertEqual(send("name,people_count\n舊的,2-4 人\n", "true").status_code, 200)
+        self.assertEqual(names(), ["舊的"])
+        self.assertEqual(db.select_one("menu_drills")["people_count"], 2)
+        # a file that cannot be read, or a write that breaks, leaves the library alone
+        self.assertEqual(send("foo,bar\n1,2\n", "true").status_code, 400)
+        logging.disable(logging.CRITICAL)  # the broken write below is on purpose
+        self.addCleanup(logging.disable, logging.NOTSET)
+        with mock.patch("vbt.blueprints.content.db.insert", side_effect=RuntimeError("disk")):
+            try:
+                self.assertEqual(send("name\n新的\n", "true").status_code, 500)
+            except RuntimeError:
+                pass
+        self.assertEqual(names(), ["舊的"])
+        self.assertEqual(send("name\n新的\n", "true").status_code, 200)
+        self.assertEqual(names(), ["新的"])
+        self.assertEqual(send("name\n再一個\n", "false").status_code, 200)
+        self.assertEqual(names(), ["新的", "再一個"])
+
     def test_model_recovers_competition(self):
         """Simulated pools with a known number of competing tickets."""
         import random

@@ -40,7 +40,7 @@ def display_court_status(month):
 def court_status(month_id):
     month = ld.normalize_month_id(month_id)
     if not month:
-        return jsonify({"error": "Invalid month_id"}), 400
+        return jsonify({"error": "月份格式不對。"}), 400
     if request.method == "DELETE":
         return _delete_month(month)
     return jsonify({
@@ -75,7 +75,7 @@ def save_court_status():
     month = ld.normalize_month_id(data.get("month_id"))
     content = data.get("content")
     if not month or content is None:
-        return jsonify({"error": "Missing month_id or content"}), 400
+        return jsonify({"error": "缺少月份或內容。"}), 400
     overrides = _overrides()
     overrides[month] = content
     db.set_json(OVERRIDE_KEY, overrides)
@@ -91,7 +91,7 @@ def save_court_status():
 def lottery_bids(month_id):
     month = ld.normalize_month_id(month_id)
     if not month:
-        return jsonify({"error": "Invalid month_id"}), 400
+        return jsonify({"error": "月份格式不對。"}), 400
     if request.method == "DELETE":
         deleted = bool(db.delete("lottery_bids", [("eq", "month_id", month)]))
         deleted = bool(db.delete("lottery_bids_history", [("eq", "month_id", month)])) or deleted
@@ -108,7 +108,7 @@ def save_lottery_bids():
     data = request.json or {}
     month = ld.normalize_month_id(data.get("month_id"))
     if not month or data.get("content") is None:
-        return jsonify({"error": "Missing month_id or content"}), 400
+        return jsonify({"error": "缺少月份或內容。"}), 400
     rows = ld.build_month_bid_rows(month, ld.parse_json_array(data.get("content")))
     content = json.dumps(rows, ensure_ascii=False)
     db.upsert("lottery_bids", {"month_id": month, "content": content}, on_conflict="month_id")
@@ -174,7 +174,7 @@ def get_account_plan(month):
 def account_plan(month_id):
     month = ld.normalize_month_id(month_id)
     if not month:
-        return jsonify({"error": "Invalid month_id"}), 400
+        return jsonify({"error": "月份格式不對。"}), 400
     if request.method == "GET":
         return jsonify({"month_id": month, "plan": get_account_plan(month)})
     data = request.json or {}
@@ -198,7 +198,7 @@ def account_plan(month_id):
 def submission_plan(month_id):
     month = ld.normalize_month_id(month_id)
     if not month:
-        return jsonify({"error": "Invalid month_id"}), 400
+        return jsonify({"error": "月份格式不對。"}), 400
     plan = ntu_rent.submission_plan(month)
     for account in plan["accounts"]:
         account["helper_script"] = "javascript:" + quote(ntu_rent.submission_helper_script(account), safe="(){}[];,.:=+-*/!?'\"_$<>|&")

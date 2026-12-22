@@ -439,7 +439,7 @@ def video_sections_api():
         data = request.json or {}
         title = (data.get("title") or "").strip()
         if not title:
-            return jsonify({"error": "Missing title"}), 400
+            return jsonify({"error": "還沒有填名稱。"}), 400
         inserted = db.insert("video_sections", {"title": title, "notes_content": "[]"})
         section_id = inserted[0]["id"]
         return jsonify({"status": "success", "id": section_id, "title": title})
@@ -491,7 +491,7 @@ def update_or_delete_video_section(section_id):
         data = request.json or {}
         title = (data.get("title") or "").strip()
         if not title:
-            return jsonify({"error": "Missing title"}), 400
+            return jsonify({"error": "還沒有填名稱。"}), 400
         updated = db.update("video_sections", {"title": title}, [("eq", "id", section_id)])
         return jsonify({"status": "success", "updated": bool(updated)})
 
@@ -507,7 +507,7 @@ def save_video_section_notes(section_id):
     data = request.json or {}
     notes = data.get("notes", [])
     if not isinstance(notes, list):
-        return jsonify({"error": "Invalid notes format"}), 400
+        return jsonify({"error": "筆記格式不對，重新整理再試一次。"}), 400
 
     updated = db.update(
         "video_sections",
@@ -559,7 +559,7 @@ def reorder_video_sections():
     data = request.json or {}
     order = data.get("order", [])
     if not isinstance(order, list):
-        return jsonify({"error": "Invalid order format"}), 400
+        return jsonify({"error": "順序格式不對，重新整理再試一次。"}), 400
     save_video_section_order(order)
     return jsonify({"status": "success"})
 
@@ -570,7 +570,7 @@ def reorder_video_items(section_id):
     data = request.json or {}
     order = data.get("order", [])
     if not isinstance(order, list):
-        return jsonify({"error": "Invalid order format"}), 400
+        return jsonify({"error": "順序格式不對，重新整理再試一次。"}), 400
 
     valid_video_rows = db.select("videos", columns="id", filters=[("eq", "section_id", section_id)])
     valid_video_ids = {int(row["id"]) for row in valid_video_rows if str(row.get("id", "")).isdigit()}
@@ -592,7 +592,7 @@ def video_improvement_goals_api():
         viewer_role = "captain" if is_captain() else "member"
         requested_username = (request.args.get("username") or viewer_username).strip()
         if not requested_username:
-            return jsonify({"error": "Missing username"}), 400
+            return jsonify({"error": "沒有指定帳號。"}), 400
         if viewer_role != "captain":
             requested_username = viewer_username
         values = payload["users"].get(
@@ -630,9 +630,9 @@ def create_team_resource_section():
     title = (data.get("title") or "").strip()
     visibility = (data.get("visibility") or "captain").strip().lower()
     if not title:
-        return jsonify({"error": "Missing title"}), 400
+        return jsonify({"error": "還沒有填名稱。"}), 400
     if visibility not in TEAM_RESOURCE_VISIBILITIES:
-        return jsonify({"error": "Invalid visibility"}), 400
+        return jsonify({"error": "沒有這種公開範圍。"}), 400
 
     payload = get_team_resources_payload()
     section = {
@@ -656,7 +656,7 @@ def update_or_delete_team_resource_section(section_id):
         data = request.json or {}
         title = (data.get("title") or "").strip()
         if not title:
-            return jsonify({"error": "Missing title"}), 400
+            return jsonify({"error": "還沒有填名稱。"}), 400
         updated = False
         for section in payload.get("sections") or []:
             if section.get("id") == section_id:
@@ -683,7 +683,7 @@ def save_team_resource_notes(section_id):
     data = request.json or {}
     notes = data.get("notes", [])
     if not isinstance(notes, list):
-        return jsonify({"error": "Invalid notes format"}), 400
+        return jsonify({"error": "筆記格式不對，重新整理再試一次。"}), 400
 
     payload = get_team_resources_payload()
     updated = False
@@ -706,7 +706,7 @@ def add_team_resource_item():
     title = (data.get("title") or "").strip()
     section_id = (data.get("section_id") or "").strip()
     if not section_id or not url:
-        return jsonify({"error": "Missing section_id or url"}), 400
+        return jsonify({"error": "還沒有選分類或貼上連結。"}), 400
     if not is_allowed_team_resource_url(url):
         return jsonify({"error": "請貼 https:// 開頭的連結。"}), 400
 
@@ -724,7 +724,7 @@ def add_team_resource_item():
             break
 
     if created_item is None:
-        return jsonify({"error": "Section not found"}), 404
+        return jsonify({"error": "找不到這個分類，可能已經刪除了。"}), 404
 
     save_team_resources_payload(payload)
     return jsonify({"status": "success", "item": created_item})
@@ -754,7 +754,7 @@ def reorder_team_resource_sections():
     data = request.json or {}
     order = data.get("order", [])
     if not isinstance(order, list):
-        return jsonify({"error": "Invalid order format"}), 400
+        return jsonify({"error": "順序格式不對，重新整理再試一次。"}), 400
 
     payload = get_team_resources_payload()
     sections = payload.get("sections") or []
@@ -809,7 +809,7 @@ def create_menu_item():
 def import_menu_data():
     uploaded_file = request.files.get("file")
     if not uploaded_file or not uploaded_file.filename:
-        return jsonify({"error": "Please upload a CSV file."}), 400
+        return jsonify({"error": "先選一個 CSV 檔。"}), 400
 
     replace_existing = str(request.form.get("replace", "")).strip().lower() in {"1", "true", "yes", "on"}
 
@@ -819,10 +819,10 @@ def import_menu_data():
         return jsonify({"error": str(error)}), 400
 
     if not rows:
-        return jsonify({"error": "The CSV does not contain any valid rows to import."}), 400
+        return jsonify({"error": "這個 CSV 裡沒有可以匯入的項目。"}), 400
 
-    if replace_existing:
-        db.delete("menu_drills", [("neq", "id", 0)])
+    # The old library goes only after the new one is in, so a failed import loses nothing.
+    old_ids = [row["id"] for row in db.select("menu_drills", "id")] if replace_existing else []
 
     timestamp = datetime.now().isoformat()
     payload = []
@@ -837,6 +837,9 @@ def import_menu_data():
         chunk = payload[start : start + batch_size]
         db.insert("menu_drills", chunk)
         inserted_count += len(chunk)
+
+    if old_ids:
+        db.delete("menu_drills", [("lte", "id", max(old_ids))])
 
     return jsonify(
         {
@@ -875,7 +878,7 @@ def update_or_delete_menu_item(item_id):
         [("eq", "id", item_id)],
     )
     if not updated:
-        return jsonify({"error": "Menu item not found."}), 404
+        return jsonify({"error": "找不到這個項目，可能已經刪除了。"}), 404
     return jsonify({"status": "success", "item": row})
 
 
