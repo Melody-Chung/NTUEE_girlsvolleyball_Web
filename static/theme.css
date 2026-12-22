@@ -2105,7 +2105,7 @@ input.switch:focus-visible { outline: 3px solid var(--ring); outline-offset: 2px
 .court-edit__add { justify-self: start; padding: 6px 10px; border: 0; border-radius: 8px; background: none; color: var(--text-muted); font-size: 0.85rem; font-weight: 600; cursor: pointer; }
 .court-edit__add:hover { background: var(--surface-2); color: var(--ink); }
 @media (max-width: 640px) {
-    .court-day { grid-template-columns: 52px repeat(var(--slots, 2), minmax(0, 1fr)); gap: 8px; }
+    .court-day { grid-template-columns: 3.4rem repeat(var(--slots, 2), minmax(0, 1fr)); gap: 8px; }
     .court-chip { padding: 6px 10px; min-width: 0; }
     .court-edit { grid-template-columns: minmax(0, 1fr) 28px; }
     .court-edit input + input { grid-row: 2; }
@@ -2772,3 +2772,4 @@ body:not(.role-guest) #posts-compose:empty { display: block; min-height: 66px; b
 .post-dialog .fb-post__head { padding-right: 58px; }
 .post-dialog .fb-post__body.is-clamped { display: block; overflow: visible; -webkit-line-clamp: none; }
 .post-dialog .fb-post__more { display: none; }
+.fb-pin, .fb-badge { white-space: nowrap; flex-shrink: 0; }
