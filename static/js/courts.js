@@ -139,90 +139,78 @@ function setCourtExcludedDates(monthId, values) {
     saveCourtExcludedDateFilterMap(savedMap);
 }
 
-function getCourtDatePickerId(monthId) {
-    return `court-date-picker-${monthId}`;
+const COURT_ONLY_KEY = 'vbt_court_only';
+
+function courtOnlyBooked() {
+    return localStorage.getItem(COURT_ONLY_KEY) !== '0';
 }
 
-function renderCourtIncludedDateTags(monthId) {
-    const includedValues = getCourtIncludedDates(monthId);
-    const excludedValues = getCourtExcludedDates(monthId);
-    if (includedValues.length === 0 && excludedValues.length === 0) return '';
-    return `
-        <div class="court-date-tags">
-            ${includedValues.map((dateValue) => `
-                <span class="court-date-tag">
-                    <span>${escapeHtml(dateValue)}</span>
-                    <button type="button" onclick="removeCourtIncludedDate('${monthId}', '${dateValue}')">&times;</button>
-                </span>
-            `).join('')}
-            ${excludedValues.map((dateValue) => `
-                <span class="court-date-tag court-date-tag--exclude">
-                    <span>${escapeHtml(dateValue)}</span>
-                    <button type="button" onclick="removeCourtExcludedDate('${monthId}', '${dateValue}')">&times;</button>
-                </span>
-            `).join('')}
-        </div>
-    `;
+function setCourtOnlyBooked(on) {
+    localStorage.setItem(COURT_ONLY_KEY, on ? '1' : '0');
+    refreshCourtTableByMonth(getActiveCourtMonthId());
 }
 
-function renderCourtDateFilterControls(monthId) {
-    const [year, month] = monthId.split('-').map(Number);
-    const lastDay = new Date(year, month, 0).getDate();
-    return `
-        <div class="court-date-panel">
-            <div class="court-date-tools">
-                <input type="date" id="${getCourtDatePickerId(monthId)}" class="court-date-picker" min="${monthId}-01" max="${monthId}-${String(lastDay).padStart(2, '0')}">
-                <button type="button" class="court-btn" onclick="addCourtIncludedDate('${monthId}')">加入日期</button>
-                <button type="button" class="court-btn" onclick="addCourtExcludedDate('${monthId}')">刪除日期</button>
-            </div>
-            ${renderCourtIncludedDateTags(monthId)}
-        </div>
-    `;
+function shortDateLabel(dateValue) {
+    const d = new Date(`${dateValue}T00:00:00`);
+    return `${d.getMonth() + 1}/${d.getDate()}（${COURT_WEEKDAY_NAMES[d.getDay()]}）`;
 }
 
-function addCourtIncludedDate(monthId) {
-    const picker = document.getElementById(getCourtDatePickerId(monthId));
-    const normalizedDate = normalizeCourtDateValue(picker ? picker.value : '');
-    if (!normalizedDate) {
-        showToast('請先選擇日期。', 'error');
-        return;
+// The dates added or hidden by hand, and how many filters are on (shown on the 篩選 button).
+function renderCourtFilterState() {
+    const monthId = getActiveCourtMonthId();
+    const included = getCourtIncludedDates(monthId);
+    const excluded = getCourtExcludedDates(monthId);
+    const tag = (date, fn, cls, label) => `<button type="button" class="court-tag ${cls}" title="取消" onclick="${fn}('${monthId}', '${date}')">${label} ${shortDateLabel(date)} <i class="fas fa-times"></i></button>`;
+    const tags = document.getElementById('court-date-tags');
+    if (tags) {
+        tags.innerHTML = included.map((d) => tag(d, 'removeCourtIncludedDate', '', '顯示')).join('')
+            + excluded.map((d) => tag(d, 'removeCourtExcludedDate', 'court-tag--off', '隱藏')).join('');
     }
-    if (!normalizedDate.startsWith(`${monthId}-`)) {
-        showToast(`請選擇 ${monthId} 的日期。`, 'error');
-        return;
+    const picker = document.getElementById('court-date-picker');
+    if (picker) {
+        const [year, month] = monthId.split('-').map(Number);
+        picker.min = `${monthId}-01`;
+        picker.max = `${monthId}-${String(new Date(year, month, 0).getDate()).padStart(2, '0')}`;
+        if (picker.value && !picker.value.startsWith(monthId)) picker.value = '';
     }
-    const nextValues = Array.from(new Set([...getCourtIncludedDates(monthId), normalizedDate])).sort();
-    setCourtIncludedDates(monthId, nextValues);
-    setCourtExcludedDates(monthId, getCourtExcludedDates(monthId).filter((value) => value !== normalizedDate));
+    const count = included.length + excluded.length + (getSelectedCourtWeekdays().length < 7 ? 1 : 0);
+    const badge = document.getElementById('court-filter-count');
+    if (badge) {
+        badge.textContent = count || '';
+        badge.hidden = !count;
+    }
+}
+
+function pickedCourtDate(monthId) {
+    const value = normalizeCourtDateValue(document.getElementById('court-date-picker')?.value);
+    if (value && value.startsWith(`${monthId}-`)) return value;
+    showToast(value ? `請選 ${Number(monthId.slice(5))} 月的日期。` : '請先選日期。', 'error');
+    return '';
+}
+
+function addCourtIncludedDate(monthId = getActiveCourtMonthId()) {
+    const date = pickedCourtDate(monthId);
+    if (!date) return;
+    setCourtIncludedDates(monthId, [...getCourtIncludedDates(monthId), date]);
+    setCourtExcludedDates(monthId, getCourtExcludedDates(monthId).filter((value) => value !== date));
     refreshCourtTableByMonth(monthId);
 }
 
 function removeCourtIncludedDate(monthId, dateValue) {
-    const nextValues = getCourtIncludedDates(monthId).filter((value) => value !== dateValue);
-    setCourtIncludedDates(monthId, nextValues);
+    setCourtIncludedDates(monthId, getCourtIncludedDates(monthId).filter((value) => value !== dateValue));
     refreshCourtTableByMonth(monthId);
 }
 
-function addCourtExcludedDate(monthId) {
-    const picker = document.getElementById(getCourtDatePickerId(monthId));
-    const normalizedDate = normalizeCourtDateValue(picker ? picker.value : '');
-    if (!normalizedDate) {
-        showToast('請先選擇日期。', 'error');
-        return;
-    }
-    if (!normalizedDate.startsWith(`${monthId}-`)) {
-        showToast(`請選擇 ${monthId} 的日期。`, 'error');
-        return;
-    }
-    const nextValues = Array.from(new Set([...getCourtExcludedDates(monthId), normalizedDate])).sort();
-    setCourtExcludedDates(monthId, nextValues);
-    setCourtIncludedDates(monthId, getCourtIncludedDates(monthId).filter((value) => value !== normalizedDate));
+function addCourtExcludedDate(monthId = getActiveCourtMonthId()) {
+    const date = pickedCourtDate(monthId);
+    if (!date) return;
+    setCourtExcludedDates(monthId, [...getCourtExcludedDates(monthId), date]);
+    setCourtIncludedDates(monthId, getCourtIncludedDates(monthId).filter((value) => value !== date));
     refreshCourtTableByMonth(monthId);
 }
 
 function removeCourtExcludedDate(monthId, dateValue) {
-    const nextValues = getCourtExcludedDates(monthId).filter((value) => value !== dateValue);
-    setCourtExcludedDates(monthId, nextValues);
+    setCourtExcludedDates(monthId, getCourtExcludedDates(monthId).filter((value) => value !== dateValue));
     refreshCourtTableByMonth(monthId);
 }
 
@@ -395,21 +383,6 @@ function getActiveCourtMonthId() {
     return activeCourtTab === 'next' ? getMonthData(1).id : getMonthData(0).id;
 }
 
-function updateCourtEditButton() {
-    const editBtn = document.getElementById('edit-table-btn');
-    if (!editBtn) return;
-    if (activeCourtTab === 'saved') {
-        editBtn.style.display = 'none';
-        return;
-    }
-    editBtn.style.display = 'inline-flex';
-
-    const isEditingActiveTab = courtEditState.active && courtEditState.monthId === getActiveCourtMonthId();
-    editBtn.innerHTML = isEditingActiveTab
-        ? '<i class="fas fa-times"></i> 取消編輯'
-        : '<i class="fas fa-edit"></i> 編輯表格';
-}
-
 function getCourtRowsForMonth(monthId, visibleOnly = true) {
     const cache = courtStatusCache[monthId];
     if (!cache) return [];
@@ -432,7 +405,7 @@ function getCourtDraftRows(monthId, visibleOnly = true) {
         const matchesWeekday = selectedWeekdays.has(new Date(`${dateValue}T00:00:00`).getDay());
         const matchesIncludedDate = includedDates.has(dateValue);
         if (excludedDates.has(dateValue)) return false;
-        if (includedDates.size > 0) return matchesWeekday || matchesIncludedDate;
+        if (matchesIncludedDate) return true;
         return matchesWeekday;
     });
 }
@@ -456,60 +429,21 @@ function refreshCourtTableByMonth(monthId) {
     }
 }
 
-function getCourtCellClass(slotData) {
-    const slots = normalizeCourtSlotList(slotData);
-    if (slots.length === 0) {
-        const single = normalizeCourtSlot(slotData);
-        if (!single) return 'court-empty';
-        if (single.color === 'blue') return 'court-booked court-booked--blue';
-        if (single.color === 'yellow') return 'court-booked court-booked--yellow';
-        return 'court-empty';
-    }
-    if (slots.some((slot) => slot.color === 'blue')) return 'court-booked court-booked--blue';
-    if (slots.some((slot) => slot.color === 'yellow')) return 'court-booked court-booked--yellow';
-    return 'court-empty';
-}
-
-function renderCourtSlotDisplay(slotData, isAuth) {
-    const normalizedList = normalizeCourtSlotList(slotData);
-    if (normalizedList.length === 0) {
-        const normalized = normalizeCourtSlot(slotData);
-        if (!normalized) return `<td class="court-empty">-</td>`;
-        let content = `<div class="slot-line1">${escapeHtml(normalized.line1)}</div>`;
-        if (isAuth && normalized.line2) {
-            content += `<div class="dept-name slot-line2">${escapeHtml(normalized.line2)}</div>`;
-        }
-        return `<td class="${getCourtCellClass(normalized)}">${content}</td>`;
-    }
-
-    const content = normalizedList.map((normalized) => {
-        let block = `<div class="slot-line1">${escapeHtml(normalized.line1)}</div>`;
-        if (isAuth && normalized.line2) {
-            block += `<div class="dept-name slot-line2">${escapeHtml(normalized.line2)}</div>`;
-        }
-        return `<div class="court-slot-entry">${block}</div>`;
-    }).join('');
-
-    return `<td class="${getCourtCellClass(normalizedList)}">${content}</td>`;
-}
-
 async function loadCourtStatus() {
     const current = getMonthData(0);
     const next = getMonthData(1);
-
     const labelCur = document.getElementById('label-current-month');
     const labelNext = document.getElementById('label-next-month');
-    if (labelCur) labelCur.innerText = current.label;
-    if (labelNext) labelNext.innerText = next.label;
+    if (labelCur) labelCur.innerText = `${current.displayNumber} 月`;
+    if (labelNext) labelNext.innerText = `${next.displayNumber} 月`;
+    const onlyBooked = document.getElementById('court-only-booked');
+    if (onlyBooked) onlyBooked.checked = courtOnlyBooked();
 
-    await fetchAndDisplayCourt(current.id, 'display-current');
-    await fetchAndDisplayCourt(next.id, 'display-next');
-    
-    // 恢復該 Session 記住的子分頁
-    const savedTab = sessionStorage.getItem('vbt_court_tab') || 'current';
-    switchCourtTab(savedTab);
-    
-    updateCourtEditButton();
+    await Promise.all([
+        fetchAndDisplayCourt(current.id, 'display-current'),
+        fetchAndDisplayCourt(next.id, 'display-next'),
+    ]);
+    switchCourtTab(sessionStorage.getItem('vbt_court_tab') || 'current');
     renderPracticeMenuBoard();
 }
 
@@ -632,86 +566,117 @@ async function fetchAndDisplayCourt(monthId, elementId) {
     } catch (error) {
         console.error(`Failed to load court status for ${monthId}`, error);
         const displayDiv = document.getElementById(elementId);
-        if (displayDiv) displayDiv.innerHTML = '<p style="color:red; text-align:center;">載入資料失敗。</p>';
+        if (displayDiv) displayDiv.innerHTML = '<div class="empty-state"><i class="fas fa-cloud"></i><strong>場地載入失敗</strong><p>可能是網路不穩。</p><button type="button" class="court-btn" onclick="loadCourtStatus()">再試一次</button></div>';
     }
+}
+
+function courtSlots(slotData) {
+    return normalizeCourtSlotList(slotData).filter((slot) => slot.line1 || slot.line2);
+}
+
+function rowHasCourt(row) {
+    return configSlotKeys().some((key) => courtSlots(row[key]).length > 0);
+}
+
+// "光電所女排 ( 抽籤 )" -> the team, with how it was booked in lighter text
+function renderCourtTeam(text) {
+    const match = /^(.*?)\s*[(（]\s*([^()（）]+?)\s*[)）]\s*$/.exec(text);
+    return match && match[1] ? `${escapeHtml(match[1])}<i>${escapeHtml(match[2])}</i>` : escapeHtml(text);
+}
+
+function renderCourtSlotCell(slotData, showTeam) {
+    const slots = courtSlots(slotData);
+    if (!slots.length) return '<div class="court-day__slot court-day__slot--none" role="cell"><span aria-label="沒場">—</span></div>';
+    return `<div class="court-day__slot" role="cell">${slots.map((slot) => `
+        <span class="court-chip${slot.color === 'blue' ? ' court-chip--blue' : ''}"><b>${escapeHtml(slot.line1 || '場地')}</b>${showTeam && slot.line2 ? `<small class="slot-line2">${renderCourtTeam(slot.line2)}</small>` : ''}</span>`).join('')}</div>`;
 }
 
 function renderCourtTable(monthId, containerId) {
-    const role = currentRole();
-    const isAuth = role === 'member' || role === 'captain';
+    const container = document.getElementById(containerId);
+    if (!container) return;
+    const isAuth = Boolean(currentRole());
     const isEditing = courtEditState.active && courtEditState.monthId === monthId;
-    const tableData = getCourtDraftRows(monthId, true);
-    const monthData = getCourtMonthDataById(monthId);
+    const month = getCourtMonthDataById(monthId).displayNumber;
+    const allRows = getCourtDraftRows(monthId, false);
+    const included = getCourtIncludedDates(monthId);
+    const rows = getCourtDraftRows(monthId, true).filter((row) => isEditing || !courtOnlyBooked()
+        || rowHasCourt(row) || included.includes(normalizeCourtDateValue(row.date)));
+    renderCourtFilterState();
 
-    let html = '';
+    const booked = allRows.filter(rowHasCourt);
+    const now = getBaseAppDate();
+    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const left = booked.filter((row) => normalizeCourtDateValue(row.date) >= today).length;
+    const summary = booked.length ? `${month} 月有 <b>${booked.length}</b> 天有場${left < booked.length ? `，接下來還有 <b>${left}</b> 天` : ''}` : '';
 
-    html += `
-        <div class="court-controls court-controls--wrap">
-            <div class="court-controls__actions">
-                ${isAuth && isEditing ? `
-                    <button class="court-btn" onclick="saveCourtStatus()">儲存表格</button>
-                    <button class="court-btn" onclick="toggleEditMode(false)">取消編輯</button>
-                ` : `
-                    ${isAuth ? '<button class="court-btn" onclick="toggleNames()">隱藏 / 顯示名稱</button>' : ''}
-                    <button class="court-btn" onclick="downloadCourtTableAsPng('${monthId}')">下載 PNG</button>
-                `}
-            </div>
-            ${!isEditing ? renderCourtDateFilterControls(monthId) : ''}
-        </div>
-    `;
-
-    html += `
-        <div class="court-dashboard-container" data-court-month="${monthId}">
-            <div class="court-export-title">場地狀態 ${monthData.id}</div>
-            <table class="court-table">
-                <thead>
-                    <tr>
-                        <th>日期</th>
-                        ${configSlots().map((slot) => `<th>${escapeHtml(slot.label)}</th>`).join('')}
-                    </tr>
-                </thead>
-                <tbody>
-    `;
-
-    if (tableData.length === 0) {
-        const emptyMessage = getCourtIncludedDates(monthId).length > 0 ? '目前沒有符合指定日期的場地資料。' : '目前沒有場地資料。';
-        html += `<tr><td colspan="${configSlots().length + 1}" class="panel-placeholder">${emptyMessage}</td></tr>`;
-    } else {
-        tableData.forEach((row) => {
-            html += `<tr><td><strong>${row.date}</strong></td>`;
-            configSlotKeys().forEach((key) => {
-                html += isEditing
-                    ? renderCourtSlotEditor(row[key], row.date, key)
-                    : renderCourtSlotDisplay(row[key], isAuth);
-            });
-            html += `</tr>`;
-        });
+    if (!isEditing && !rows.length) {
+        container.innerHTML = booked.length
+            ? `<div class="empty-state"><i class="fas fa-filter"></i><strong>篩選後沒有符合的日子</strong><p>${month} 月有 ${booked.length} 天有場，但都被篩選條件藏起來了。</p><button type="button" class="court-btn" onclick="resetCourtFilters()">清除篩選</button></div>`
+            : `<div class="empty-state"><i class="far fa-calendar"></i><strong>${month} 月還沒有場地</strong><p>抽籤結果公布、同步之後就會出現在這裡。</p>${isCaptainRole() ? '<button type="button" class="court-btn" onclick="toggleCourtSync(true)"><i class="fas fa-sync-alt"></i> 同步場地</button>' : ''}</div>`;
+        return;
     }
 
-    html += `</tbody></table></div>`;
-
-    const displayDiv = document.getElementById(containerId);
-    if (displayDiv) displayDiv.innerHTML = html;
+    container.innerHTML = `
+        ${isEditing ? `<div class="court-editbar"><span><b>編輯 ${month} 月場地</b>改完記得儲存</span>
+            <button type="button" class="court-btn" onclick="toggleEditMode(false)">取消</button>
+            <button type="button" class="court-btn court-btn--primary" onclick="saveCourtStatus(this)">儲存</button></div>`
+        : `<p class="court-summary">${summary}</p>`}
+        <div class="court-list${isEditing ? ' is-editing' : ''}" data-court-month="${monthId}" role="table" aria-label="${month} 月場地" style="--slots:${configSlotKeys().length}">
+            <div class="court-export-title">${month} 月場地</div>
+            <div class="court-day court-day--head" role="row"><span role="columnheader">日期</span>${configSlots().map((slot) => `<span role="columnheader">${escapeHtml(slot.label.replace(/\s*-\s*/, '–'))}</span>`).join('')}</div>
+            ${rows.map((row) => {
+                const date = normalizeCourtDateValue(row.date);
+                const d = new Date(`${date}T00:00:00`);
+                return `<div class="court-day${date < today ? ' is-past' : ''}${date === today ? ' is-today' : ''}" role="row">
+                    <div class="court-day__date" role="rowheader"><b>${d.getMonth() + 1}/${d.getDate()}</b><small>${date === today ? '今天' : `週${COURT_WEEKDAY_NAMES[d.getDay()]}`}</small></div>
+                    ${configSlotKeys().map((key) => (isEditing ? renderCourtSlotEditor(row[key], row.date, key) : renderCourtSlotCell(row[key], isAuth))).join('')}
+                </div>`;
+            }).join('')}
+        </div>`;
 }
 
-function toggleNames() {
-    const names = document.querySelectorAll('.slot-line2');
-    names.forEach(name => {
-        name.style.display = name.style.display === 'none' ? 'block' : 'none';
+function resetCourtFilters() {
+    const monthId = getActiveCourtMonthId();
+    setCourtIncludedDates(monthId, []);
+    setCourtExcludedDates(monthId, []);
+    localStorage.removeItem(COURT_WEEKDAY_KEY);
+    document.querySelectorAll('[data-court-weekday]').forEach((box) => { box.checked = true; });
+    refreshCourtTableByMonth(getMonthData(0).id);
+    refreshCourtTableByMonth(getMonthData(1).id);
+}
+
+// Hide the team names, e.g. before sharing the picture outside the team.
+function toggleNames(button) {
+    const hidden = document.getElementById('schedule').classList.toggle('hide-teams');
+    if (button) button.querySelector('span').textContent = hidden ? '顯示單位名稱' : '隱藏單位名稱';
+    button?.closest('details')?.removeAttribute('open');
+}
+
+function toggleCourtSync(open) {
+    const panel = document.getElementById('court-sync');
+    if (!panel) return;
+    panel.hidden = typeof open === 'boolean' ? !open : !panel.hidden;
+    if (panel.hidden) return;
+    fillScrapeDateRange(activeCourtTab === 'next' ? 1 : 0);
+    panel.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+
+async function switchCourtTab(tabType) {
+    const target = tabType === 'next' ? 'next' : 'current';
+    if (courtEditState.active && target !== activeCourtTab) {
+        if (!(await uiConfirm('捨棄還沒儲存的場地修改？', { ok: '捨棄' }))) return;
+        toggleEditMode(false);
+    }
+    activeCourtTab = target;
+    sessionStorage.setItem('vbt_court_tab', target);
+    ['current', 'next'].forEach((name) => {
+        const on = name === target;
+        const tab = document.getElementById(`tab-${name}`);
+        tab.classList.toggle('active', on);
+        tab.setAttribute('aria-selected', String(on));
+        document.getElementById(`display-${name}`).style.display = on ? 'block' : 'none';
     });
-}
-
-function switchCourtTab(tabType) {
-    activeCourtTab = tabType;
-    sessionStorage.setItem('vbt_court_tab', tabType);
-    
-    document.getElementById('tab-current').classList.remove('active');
-    document.getElementById('tab-next').classList.remove('active');
-    document.getElementById(`tab-${tabType}`).classList.add('active');
-
-    document.getElementById('display-current').style.display = tabType === 'current' ? 'block' : 'none';
-    document.getElementById('display-next').style.display = tabType === 'next' ? 'block' : 'none';
-    updateCourtEditButton();
+    renderCourtFilterState();
 }
 
 function toggleEditMode(forceState) {
@@ -731,54 +696,30 @@ function toggleEditMode(forceState) {
     }
 
     refreshCourtTableByMonth(monthId);
-    updateCourtEditButton();
 }
 
-async function saveCourtStatus() {
+async function saveCourtStatus(button) {
     if (!courtEditState.active || !courtEditState.monthId) return;
 
     const monthId = courtEditState.monthId;
-    const sanitizedRows = courtEditState.draftRows.map(normalizeCourtRow);
-
-    try {
-        const response = await fetch('/api/court_status', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                month_id: monthId,
-                content: JSON.stringify(sanitizedRows)
-            })
-        });
-
-        if (response.ok) {
-            setCourtCache(monthId, sanitizedRows);
-            courtEditState.active = false;
-            courtEditState.monthId = null;
-            courtEditState.draftRows = [];
-            refreshCourtTableByMonth(monthId);
-            updateCourtEditButton();
-            showToast(`${monthId} 的場地狀態已成功儲存。`, 'success');
+    // "7" is short for "場 7"; an entry with nothing in it is dropped
+    const rows = courtEditState.draftRows.map((row) => ({
+        date: row.date,
+        ...Object.fromEntries(configSlotKeys().map((key) => [key, courtSlots(row[key]).map((slot) => ({
+            ...slot, line1: /^\d+$/.test(slot.line1) ? `場 ${slot.line1}` : slot.line1, color: slot.color === 'none' ? 'yellow' : slot.color,
+        }))])),
+    }));
+    await withButtonLoading(button, '儲存中', async () => {
+        try {
+            await apiJson('/api/court_status', { method: 'POST', body: { month_id: monthId, content: JSON.stringify(rows) } });
+            setCourtCache(monthId, rows);
+            toggleEditMode(false);
+            showToast(`${Number(monthId.slice(5))} 月場地已儲存`, 'success');
+            if (practiceCalState?.month) loadPracticeCalendar(practiceCalState.month);
+        } catch (error) {
+            showToast(error.message || '場地儲存失敗，請再試一次。', 'error');
         }
-    } catch (error) {
-        console.error('Error saving court status', error);
-    }
-}
-
-function updateCourtCell(rowDate, slotKey, field, value) {
-    if (!courtEditState.active) return;
-
-    const row = courtEditState.draftRows.find(item => item.date === rowDate);
-    if (!row) return;
-
-    const currentSlotSource = Array.isArray(row[slotKey]) ? row[slotKey][0] : row[slotKey];
-    const currentSlot = normalizeCourtSlot(currentSlotSource) || {
-        line1: '',
-        line2: '',
-        color: 'none'
-    };
-
-    currentSlot[field] = value;
-    row[slotKey] = normalizeCourtSlot(currentSlot);
+    });
 }
 
 function updateCourtSlotEntry(rowDate, slotKey, index, field, value) {
@@ -798,19 +739,28 @@ function updateCourtSlotEntry(rowDate, slotKey, index, field, value) {
     row[slotKey] = slotList;
 }
 
-function addCourtSlotEntry(rowDate, slotKey) {
+function addCourtSlotEntry(rowDate, slotKey, button) {
     if (!courtEditState.active) return;
 
     const row = courtEditState.draftRows.find((item) => item.date === rowDate);
     if (!row) return;
 
     const slotList = getEditableCourtSlotList(row[slotKey]);
+    if (slotList.some((slot) => !slot.line1 && !slot.line2)) return; // an empty one is already there
     slotList.push({ line1: '', line2: '', color: 'none' });
     row[slotKey] = slotList;
-    refreshCourtTableByMonth(courtEditState.monthId);
+    redrawCourtSlot(row, slotKey, button.closest('.court-day__slot'))?.querySelector('.court-edit:last-of-type .court-edit__court')?.focus();
 }
 
-function removeCourtSlotEntry(rowDate, slotKey, index) {
+// Redraw only the edited cell, so the page doesn't jump while editing a long month.
+function redrawCourtSlot(row, slotKey, cell) {
+    cell.insertAdjacentHTML('afterend', renderCourtSlotEditor(row[slotKey], row.date, slotKey));
+    const next = cell.nextElementSibling;
+    cell.remove();
+    return next;
+}
+
+function removeCourtSlotEntry(rowDate, slotKey, index, button) {
     if (!courtEditState.active) return;
 
     const row = courtEditState.draftRows.find((item) => item.date === rowDate);
@@ -820,55 +770,26 @@ function removeCourtSlotEntry(rowDate, slotKey, index) {
     if (index < 0 || index >= slotList.length) return;
     slotList.splice(index, 1);
     row[slotKey] = slotList;
-    refreshCourtTableByMonth(courtEditState.monthId);
+    redrawCourtSlot(row, slotKey, button.closest('.court-day__slot'));
 }
 
 function renderCourtSlotEditor(slotData, rowDate, slotKey) {
-    const slotList = getEditableCourtSlotList(slotData);
-    const editableSlots = slotList.length > 0 ? slotList : [{ line1: '', line2: '', color: 'none' }];
-    const editorRows = editableSlots.map((slot, index) => {
-        const normalized = normalizeCourtSlot(slot) || { line1: '', line2: '', color: 'none' };
-        return `
-            <div class="court-edit-slot-row">
-                <div class="court-edit-slot-row__header">
-                    <strong>場次 ${index + 1}</strong>
-                    <button class="court-btn court-btn--ghost court-btn--sm" type="button" onclick="removeCourtSlotEntry('${rowDate}', '${slotKey}', ${index})">刪除</button>
-                </div>
-                <div class="court-edit-field">
-                    <label>顏色</label>
-                    <select onchange="updateCourtSlotEntry('${rowDate}', '${slotKey}', ${index}, 'color', this.value)">
-                        <option value="none" ${normalized.color === 'none' ? 'selected' : ''}>無色</option>
-                        <option value="yellow" ${normalized.color === 'yellow' ? 'selected' : ''}>黃色</option>
-                        <option value="blue" ${normalized.color === 'blue' ? 'selected' : ''}>藍色</option>
-                    </select>
-                </div>
-                <div class="court-edit-field">
-                    <label>第一行</label>
-                    <input type="text" value="${escapeHtml(normalized.line1)}" placeholder="場 4, 5, 6, 7" oninput="updateCourtSlotEntry('${rowDate}', '${slotKey}', ${index}, 'line1', this.value)">
-                </div>
-                <div class="court-edit-field">
-                    <label>第二行</label>
-                    <input type="text" value="${escapeHtml(normalized.line2)}" placeholder="預約系所或紀錄" oninput="updateCourtSlotEntry('${rowDate}', '${slotKey}', ${index}, 'line2', this.value)">
-                </div>
-            </div>
-        `;
-    }).join('');
-
-    return `
-        <td class="${getCourtCellClass(slotList)} court-edit-cell">
-            <div class="court-edit-slot-list">
-                ${editorRows}
-            </div>
-            <div class="court-edit-actions">
-                <button class="court-btn court-btn--ghost court-btn--sm" type="button" onclick="addCourtSlotEntry('${rowDate}', '${slotKey}')">+ 新增場</button>
-            </div>
-        </td>
-    `;
+    const slots = getEditableCourtSlotList(slotData);
+    const change = (index, field) => `updateCourtSlotEntry('${rowDate}', '${slotKey}', ${index}, '${field}', this.value)`;
+    return `<div class="court-day__slot court-day__slot--edit" role="cell">
+        ${slots.map((slot, index) => `
+        <div class="court-edit">
+            <input type="text" class="court-edit__court" value="${escapeHtml(slot.line1)}" placeholder="場 4" aria-label="場地" oninput="${change(index, 'line1')}">
+            <input type="text" value="${escapeHtml(slot.line2)}" placeholder="單位" aria-label="單位" oninput="${change(index, 'line2')}">
+            <button type="button" class="icon-btn icon-btn--plain" title="拿掉這個場" aria-label="拿掉這個場" onclick="removeCourtSlotEntry('${rowDate}', '${slotKey}', ${index}, this)"><i class="fas fa-times"></i></button>
+        </div>`).join('')}
+        <button type="button" class="court-edit__add" onclick="addCourtSlotEntry('${rowDate}', '${slotKey}', this)"><i class="fas fa-plus"></i> 加場地</button>
+    </div>`;
 }
 
-async function downloadCourtTableAsPng(monthId) {
-    const target = document.querySelector(`.court-dashboard-container[data-court-month="${monthId}"]`);
-    if (!target) return;
+async function downloadCourtTableAsPng(monthId = getActiveCourtMonthId()) {
+    const target = document.querySelector(`.court-list[data-court-month="${monthId}"]`);
+    if (!target) return showToast('這個月還沒有場地可以下載。', 'error');
 
     if (typeof html2canvas !== 'function') {
         showToast('下載為 PNG 需要載入 html2canvas。', 'error');
@@ -876,10 +797,7 @@ async function downloadCourtTableAsPng(monthId) {
     }
 
     try {
-        const canvas = await captureFixedSizePngCanvas(target, {
-            width: 1000,
-            backgroundColor: null,
-        });
+        const canvas = await captureFixedSizePngCanvas(target, { width: 760, cloneClassName: 'is-export' });
 
         const link = document.createElement('a');
         link.href = canvas.toDataURL('image/png');
@@ -888,6 +806,28 @@ async function downloadCourtTableAsPng(monthId) {
     } catch (error) {
         console.error('Failed to export court table as PNG', error);
         showToast('匯出 PNG 失敗，請再試一次。', 'error');
+    }
+}
+
+// html2canvas can't read color(srgb …), which is what browsers report for color-mix(). While it
+// draws, hand it the same colours written as rgba().
+async function withPlainColors(draw) {
+    const original = window.getComputedStyle;
+    const plain = (value) => (typeof value === 'string' && value.includes('color(srgb')
+        ? value.replace(/color\(srgb ([^)]+)\)/g, (_, parts) => {
+            const [rgb, alpha = '1'] = parts.split('/').map((part) => part.trim());
+            return `rgba(${rgb.split(/\s+/).map((n) => Math.round(Number(n) * 255)).join(', ')}, ${alpha})`;
+        }) : value);
+    window.getComputedStyle = (...args) => new Proxy(original.apply(window, args), {
+        get(target, key) {
+            const value = target[key];
+            return typeof value === 'function' ? (...rest) => plain(value.apply(target, rest)) : plain(value);
+        },
+    });
+    try {
+        return await draw();
+    } finally {
+        window.getComputedStyle = original;
     }
 }
 
@@ -929,7 +869,7 @@ async function captureFixedSizePngCanvas(target, options = {}) {
     document.body.appendChild(cloneWrapper);
 
     try {
-        return await html2canvas(clone, {
+        return await withPlainColors(() => html2canvas(clone, {
             backgroundColor,
             scale: 2,
             useCORS: true,
@@ -937,7 +877,7 @@ async function captureFixedSizePngCanvas(target, options = {}) {
             windowWidth: exportWidth,
             scrollX: 0,
             scrollY: 0,
-        });
+        }));
     } finally {
         cloneWrapper.remove();
     }
@@ -975,46 +915,29 @@ async function executeScraper(buttonEl) {
     const startEl = document.getElementById('config-start');
     const endEl = document.getElementById('config-end');
     const ignoreEl = document.getElementById('config-ignore-res');
-    const swapInEl = document.getElementById('config-swap-in');
-    const swapOutEl = document.getElementById('config-swap-out');
 
     const startDate = startEl ? startEl.value : '';
     const endDate = endEl ? endEl.value : '';
     const ignoreRes = ignoreEl ? ignoreEl.checked : false;
     const monthId = startDate ? startDate.substring(0, 7) : '';
 
-    const swapInRaw = swapInEl ? swapInEl.value : '';
-    const swapOutRaw = swapOutEl ? swapOutEl.value : '';
-    const swapIn = swapInRaw ? swapInRaw.split(',').map(s => s.trim()) : [];
-    const swapOut = swapOutRaw ? swapOutRaw.split(',').map(s => s.trim()) : [];
-
     if (!startDate || !endDate) {
-        showToast('\u8acb\u5148\u8a2d\u5b9a\u958b\u59cb\u8207\u7d50\u675f\u65e5\u671f\u3002', 'error');
+        showToast('請先選開始和結束日期。', 'error');
         return;
     }
 
     if (!(await uiConfirm(`同步 ${startDate} 到 ${endDate} 的場地？會從台大場地系統抓最新的中籤結果，大約要一分鐘。`, { ok: '開始同步' }))) return;
 
-    await withButtonLoading(buttonEl, '\u722c\u53d6\u4e2d', async () => {
+    await withButtonLoading(buttonEl, '同步中', async () => {
         try {
-            const response = await fetch('/api/trigger_scrape', {
+            await apiJson('/api/trigger_scrape', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    month_id: monthId,
-                    start_date: startDate,
-                    end_date: endDate,
-                    ignore_reservation: ignoreRes,
-                    swap_in: swapIn,
-                    swap_out: swapOut
-                })
+                body: { month_id: monthId, start_date: startDate, end_date: endDate, ignore_reservation: ignoreRes, swap_in: [], swap_out: [] },
             });
-
-            await response.json();
             await pollScrapeStatus(monthId);
         } catch (error) {
             console.error('Error triggering scraper', error);
-            showToast('同步失敗，請稍後再試。', 'error');
+            showToast(error.message || '同步失敗，請稍後再試。', 'error');
         }
     });
 }
@@ -1044,6 +967,8 @@ async function pollScrapeStatus(targetMonth, maxAttempts = 20) {
 
             if (data.status === 'success') {
                 await loadCourtStatus();
+                toggleCourtSync(false);
+                showToast('場地已同步', 'success');
                 return;
             }
         } catch (error) {
@@ -1070,12 +995,4 @@ function fillScrapeDateRange(monthOffset) {
 
     document.getElementById('config-start').value = formatDate(rangeStart);
     document.getElementById('config-end').value = formatDate(rangeEnd);
-}
-
-function scrapeThisMonth() {
-    fillScrapeDateRange(0);
-}
-
-function scrapeNextMonth() {
-    fillScrapeDateRange(1);
 }

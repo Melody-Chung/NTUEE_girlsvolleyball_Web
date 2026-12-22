@@ -365,6 +365,7 @@ function openStrategyFold() {
     const fold = document.getElementById('strategy');
     if (!fold) return;
     fold.open = true;
+    onStrategyFoldToggle(fold); // already open (opened by the address itself): no toggle event comes
     setTimeout(() => fold.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
 }
 

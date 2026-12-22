@@ -58,9 +58,9 @@ function scopeSummaryLabel(tabKey) {
     const key = getStrategyDraftKey(tabKey);
     const bundle = scopeData(key) || {};
     const target = latestLotteryDashboardData?.strategy?.target_month || getMonthData(1).id;
-    const months = (bundle.months_used || []).join(', ') || '無';
+    const months = (bundle.months_used || []).map((m) => m.replace('-', '/')).join('、') || '無';
     const prefix = key === 'semester' ? `本學期（${bundle.term_label || ''}）` : (key === 'all' ? '長期歷史' : '自訂區間');
-    return `目標月份：${target} ｜ ${prefix}：${months}`;
+    return `要投 ${Number(target.slice(5))} 月・參考${prefix} ${months}`;
 }
 
 function createStrategyPoolKey(pool) {
@@ -298,8 +298,8 @@ function renderStrategyDateTags(containerId, values, mode) {
 
     container.innerHTML = values.map((dateValue) => `
         <span class="strategy-date-tag${mode === 'exclude' ? ' strategy-date-tag--exclude' : ''}">
-            <span>${escapeHtml(dateValue)}</span>
-            <button type="button" onclick="removeStrategyDate('${mode}', '${dateValue}')">&times;</button>
+            <span>${mode === 'exclude' ? '不投' : '加投'} ${shortDateLabel(dateValue)}</span>
+            <button type="button" aria-label="取消" onclick="removeStrategyDate('${mode}', '${dateValue}')">&times;</button>
         </span>
     `).join('');
 }
@@ -435,11 +435,39 @@ function updateAccountPlanCell(monthId, rowDate, slotKey, court, value) {
 function resetAccountAssignments(monthId) {
     localStorage.removeItem(accountAssignmentStorageKey(monthId));
     renderIndependentAccountPlanSection();
+    showToast('已重新自動分配', 'success');
 }
 
-function clearAccountPlanRows(monthId) {
+async function clearAccountPlanRows(monthId) {
+    if (!(await uiConfirm(`清空 ${Number(monthId.slice(5))} 月的帳號分配？所有張數都會歸零。`, { ok: '清空', danger: true }))) return;
     saveAccountPlanRows(monthId, buildZeroLotteryRows(monthId));
     renderIndependentAccountPlanSection();
+}
+
+function countPlanTickets(rows) {
+    return rows.map(normalizeLotteryRow).reduce((sum, row) => sum + configSlotKeys().reduce((slotSum, key) => slotSum
+        + LOTTERY_COURTS.reduce((acc, court) => acc + (row[key]?.[court] || 0), 0), 0), 0);
+}
+
+// ---- 算策略 → 分到帳號 → 送出 → 紀錄: one step on screen at a time ----
+function switchLotteryStep(step) {
+    document.querySelectorAll('#lottery-steps [data-step]').forEach((button) => {
+        const on = button.dataset.step === step;
+        button.classList.toggle('is-active', on);
+        button.setAttribute('aria-selected', String(on));
+    });
+    document.querySelectorAll('#strategy [data-step-panel]').forEach((panel) => { panel.hidden = panel.dataset.stepPanel !== step; });
+    sessionStorage.setItem('vbt_lottery_step', step);
+    if (step === 'submit') loadSubmissionHelper(getSelectedAccountPlanMonth());
+}
+
+function goLotteryStep(step) {
+    switchLotteryStep(step);
+    document.getElementById('lottery-steps')?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+}
+
+async function useStrategyForAccounts() {
+    if (await importStrategyToAccountPlan()) goLotteryStep('accounts');
 }
 
 function buildRowsFromStrategyPlan(strategyPlan, monthId) {
@@ -455,20 +483,47 @@ function buildRowsFromStrategyPlan(strategyPlan, monthId) {
     return rows;
 }
 
-function importStrategyToAccountPlan() {
+async function importStrategyToAccountPlan() {
     const monthId = latestLotteryDashboardData?.strategy?.target_month || getMonthData(1).id;
     const strategyPlan = getStrategyPlanDraft(activeStrategyTab);
     if (!strategyPlan || !Array.isArray(strategyPlan.candidate_pools)) {
-        showToast('目前還沒有可帶入的策略分析結果。', 'error');
-        return;
+        showToast('還沒有算出策略，請稍等或調整條件。', 'error');
+        return false;
     }
+    const next = buildRowsFromStrategyPlan(strategyPlan, monthId).map(normalizeLotteryRow);
+    const current = getStoredAccountPlanRows(monthId).map(normalizeLotteryRow);
     setSelectedAccountPlanMonth(monthId);
-    saveAccountPlanRows(monthId, buildRowsFromStrategyPlan(strategyPlan, monthId));
+    if (JSON.stringify(next) !== JSON.stringify(current)) {
+        if (countPlanTickets(current) && !(await uiConfirm(`用新的策略取代 ${Number(monthId.slice(5))} 月的帳號分配？之前手動調整的會不見。`, { ok: '取代' }))) {
+            renderIndependentAccountPlanSection();
+            return true; // keep the old one, but still go on
+        }
+        saveAccountPlanRows(monthId, next);
+    }
     renderIndependentAccountPlanSection();
+    return true;
 }
 
 function slotOrderIndex(time) {
     return Math.max(0, slotIndexOf(time));
+}
+
+// The accounts with room all hold this pool already: a full account that doesn't hold it takes it and
+// passes one of its own tickets to one of them. While there is room, such a swap always exists.
+function swapInTicket(bins, request, poolKey) {
+    const holds = (bin, item) => bin.some((other) => poolKey(other) === poolKey(item));
+    const roomy = bins.filter((bin) => bin.length < ACCOUNT_CAPACITY);
+    for (const full of bins.filter((bin) => bin.length >= ACCOUNT_CAPACITY && !holds(bin, request))) {
+        for (const target of roomy) {
+            const movable = full.filter((item) => !holds(target, item));
+            const index = full.indexOf(movable.find((item) => target.some((other) => other.court === item.court)) || movable[0]);
+            if (index < 0) continue;
+            target.push(full[index]);
+            full[index] = request;
+            return true;
+        }
+    }
+    return false;
 }
 
 function buildAccountAssignmentsFromRows(rows) {
@@ -554,7 +609,7 @@ function buildAccountAssignmentsFromRows(rows) {
                 .sort((a, b) => Number(b.some((item) => item.court === request.court)) - Number(a.some((item) => item.court === request.court))
                     || room(b) - room(a))[0];
             if (target) target.push(request);
-            else unassignedCounts.set(request, (unassignedCounts.get(request) || 0) + 1);
+            else if (!swapInTicket(bins, request, poolKey)) unassignedCounts.set(request, (unassignedCounts.get(request) || 0) + 1);
         });
     });
 
@@ -816,9 +871,13 @@ function updateLotteryMonthLabels() {
     const labelCur = document.getElementById('label-lottery-current-month');
     const labelNext = document.getElementById('label-lottery-next-month');
     const labelSelected = document.getElementById('label-lottery-selected-month');
-    if (labelCur) labelCur.innerText = current.label;
-    if (labelNext) labelNext.innerText = next.label;
-    if (labelSelected) labelSelected.innerText = selected.id;
+    if (labelCur) labelCur.innerText = `${current.displayNumber} 月`;
+    if (labelNext) labelNext.innerText = `${next.displayNumber} 月`;
+    if (labelSelected) {
+        labelSelected.innerText = selected.id.replace('-', '/');
+        // "other month" only when it is another month
+        labelSelected.parentElement.hidden = [current.id, next.id].includes(selected.id) && activeLotteryTab !== 'selected';
+    }
 }
 
 function updateLotteryEditButton() {
@@ -827,7 +886,7 @@ function updateLotteryEditButton() {
     const isEditing = lotteryEditState.active && lotteryEditState.monthId === getActiveLotteryMonthId();
     editBtn.innerHTML = isEditing
         ? '<i class="fas fa-times"></i> 取消編輯'
-        : '<i class="fas fa-edit"></i> 編輯投籤';
+        : '<i class="fas fa-pen"></i> 編輯';
 }
 
 function refreshLotteryTableByMonth(monthId) {
@@ -841,7 +900,7 @@ function refreshLotteryTableByMonth(monthId) {
 function renderLotterySlotDisplay(slotData) {
     const slot = normalizeLotterySlot(slotData || {});
     const activeCourts = LOTTERY_COURTS.filter((court) => slot[court] > 0);
-    if (activeCourts.length === 0) return '<td class="court-empty">-</td>';
+    if (activeCourts.length === 0) return '<td class="court-empty">—</td>';
     const lines = activeCourts.map((court) => `
         <div class="lottery-slot-line">
             <span>${courtShortLabel(court)}</span>
@@ -872,16 +931,15 @@ function renderLotteryTable(monthId, containerId) {
 
     if (isEditing) {
         html += `
-            <div class="court-controls">
-                <button class="court-btn" onclick="saveLotteryBids()">儲存投籤</button>
-                <button class="court-btn" onclick="toggleLotteryEditMode(false)">取消編輯</button>
-            </div>
+            <div class="court-editbar"><span><b>編輯 ${monthData.displayNumber} 月投籤</b>改完記得儲存</span>
+                <button type="button" class="court-btn" onclick="toggleLotteryEditMode(false)">取消</button>
+                <button type="button" class="court-btn court-btn--primary" onclick="saveLotteryBids(this)">儲存</button></div>
         `;
     }
 
     html += `
         <div class="court-dashboard-container" data-lottery-month="${monthId}">
-            <div class="court-export-title">投籤紀錄 ${monthData.id}</div>
+            <div class="court-export-title">${monthData.displayNumber} 月投籤紀錄</div>
             <table class="court-table lottery-table">
                 <thead>
                     <tr>
@@ -893,10 +951,10 @@ function renderLotteryTable(monthId, containerId) {
     `;
 
     if (tableData.length === 0) {
-        html += '<tr><td colspan="${configSlots().length + 1}" class="table-empty">目前沒有投籤資料。</td></tr>';
+        html += `<tr><td colspan="${configSlots().length + 1}" class="table-empty">目前沒有投籤資料。</td></tr>`;
     } else {
         tableData.forEach((row) => {
-            html += `<tr><td><strong>${row.date} (${row.weekday})</strong></td>`;
+            html += `<tr><td><strong>${shortDateLabel(row.date)}</strong></td>`;
             configSlotKeys().forEach((key) => {
                 html += isEditing ? renderLotterySlotEditor(row[key], row.date, key) : renderLotterySlotDisplay(row[key]);
             });
@@ -919,7 +977,7 @@ async function fetchAndDisplayLotteryBids(monthId, elementId) {
     } catch (error) {
         console.error(`Failed to load lottery bids for ${monthId}`, error);
         const container = document.getElementById(elementId);
-        if (container) container.innerHTML = '<p style="color:red; text-align:center;">投籤資料載入失敗。</p>';
+        if (container) container.innerHTML = '<p class="panel-placeholder panel-placeholder--error">投籤資料載入失敗。</p>';
     }
 }
 
@@ -932,33 +990,18 @@ async function loadLotteryMonthHistory() {
         const months = Array.isArray(data.months) ? data.months : [];
         const isCaptain = currentRole() === 'captain';
         if (months.length === 0) {
-            container.innerHTML = '<p style="text-align:center; color:#999; margin:0; padding:20px;">目前還沒有已儲存的投籤紀錄。</p>';
+            container.innerHTML = '<p class="panel-placeholder">還沒有存過的投籤紀錄。</p>';
             return;
         }
-        container.innerHTML = `
-            <div class="court-dashboard-container">
-                <table class="court-table probability-table">
-                    <thead>
-                        <tr>
-                            <th>已儲存月份</th>
-                            ${isCaptain ? '<th>刪除場地</th>' : ''}
-                            <th>總投籤數</th>
-                            ${isCaptain ? '<th>刪除投籤</th>' : ''}
-                        </tr>
-                    </thead>
-                    <tbody>
-                        ${months.map((item) => `
-                            <tr>
-                                <td><strong class="${item.has_court_data ? '' : 'missing-data-text'}">${escapeHtml(item.month_id)}</strong></td>
-                                ${isCaptain ? `<td>${item.has_court_data ? `<button type="button" class="court-btn" style="padding:6px 14px; font-size:0.8rem;" onclick="deleteCourtOnlyMonth('${item.month_id}')">刪除場地</button>` : '<span class="missing-data-text">缺少資料</span>'}</td>` : ''}
-                                <td><span class="${item.has_bid_data ? '' : 'missing-data-text'}">${item.has_bid_data ? item.total_bids : '缺少資料'}</span></td>
-                                ${isCaptain ? `<td>${item.has_bid_data ? `<button type="button" class="court-btn" style="padding:6px 14px; font-size:0.8rem;" onclick="deleteBidOnlyMonth('${item.month_id}')">刪除投籤</button>` : '<span class="missing-data-text">缺少資料</span>'}</td>` : ''}
-                            </tr>
-                        `).join('')}
-                    </tbody>
-                </table>
-            </div>
-        `;
+        const cell = (has, text, remove) => (has
+            ? `<span class="month-row__data">${text}${isCaptain ? `<button type="button" class="link-btn link-btn--danger" onclick="${remove}">刪除</button>` : ''}</span>`
+            : '<span class="month-row__data muted">沒有資料</span>');
+        container.innerHTML = `<div class="month-rows">${months.map((item) => `
+            <div class="month-row">
+                <button type="button" class="link-btn month-row__name" onclick="openLotteryMonth('${escapeHtml(item.month_id)}')">${escapeHtml(item.month_id.replace('-', ' 年 ').replace(/ 0?(\d+)$/, ' $1 月'))}</button>
+                ${cell(item.has_court_data, '場地結果', `deleteCourtOnlyMonth('${item.month_id}')`)}
+                ${cell(item.has_bid_data, `投了 ${item.total_bids} 張`, `deleteBidOnlyMonth('${item.month_id}')`)}
+            </div>`).join('')}</div>`;
     } catch (error) {
         console.error('Failed to load lottery month history', error);
     }
@@ -980,6 +1023,14 @@ async function loadLotteryBids() {
     updateLotteryEditButton();
 }
 
+function openLotteryMonth(monthId) {
+    const picker = document.getElementById('lottery-month-picker');
+    if (monthId === getMonthData(0).id) return switchLotteryTab('current');
+    if (monthId === getMonthData(1).id) return switchLotteryTab('next');
+    if (picker) picker.value = monthId;
+    loadSelectedLotteryMonth(null);
+}
+
 function switchLotteryTab(tabType) {
     activeLotteryTab = tabType;
     sessionStorage.setItem('vbt_lottery_tab', tabType);
@@ -993,7 +1044,6 @@ function switchLotteryTab(tabType) {
     document.getElementById('lottery-display-selected').style.display = tabType === 'selected' ? 'block' : 'none';
     document.getElementById('lottery-display-saved').style.display = tabType === 'saved' ? 'block' : 'none';
     updateLotteryEditButton();
-    loadLotteryDashboard();
 }
 
 async function loadSelectedLotteryMonth(trigger) {
@@ -1031,10 +1081,11 @@ function updateLotteryCell(rowDate, slotKey, court, value) {
     row[slotKey][court] = Math.max(0, Math.min(POOL_CAP, Number.parseInt(value, 10) || 0));
 }
 
-async function saveLotteryBids() {
+async function saveLotteryBids(button) {
     if (!lotteryEditState.active || !lotteryEditState.monthId) return;
     const monthId = lotteryEditState.monthId;
     const sanitizedRows = lotteryEditState.draftRows.map(normalizeLotteryRow);
+    if (button) button.disabled = true;
     try {
         const response = await fetch('/api/lottery_bids', {
             method: 'POST',
@@ -1050,9 +1101,10 @@ async function saveLotteryBids() {
             await loadLotteryMonthHistory();
             await loadLotteryDashboard();
             updateLotteryEditButton();
-            showToast(`${monthId} 的投籤紀錄已成功儲存。`, 'success');
+            showToast(`${Number(monthId.slice(5))} 月的投籤紀錄已儲存`, 'success');
         } else {
             showToast('儲存投籤紀錄失敗。', 'error');
+            if (button) button.disabled = false;
         }
     } catch (error) {
         console.error('Error saving lottery bids', error);
@@ -1267,15 +1319,9 @@ function renderStrategyMetricChip(label, value, modifier) {
 
 function renderStrategyRecommendedEditor(pool, tabKey) {
     const selectedValue = Math.max(0, Math.min(POOL_CAP, Number.parseInt(pool?.recommended_tickets || 0, 10) || 0));
-    const poolKey = createStrategyPoolKey(pool);
-    return `
-        <span class="strategy-metric-chip strategy-metric-chip--recommended strategy-metric-chip--editable">
-            <strong>投</strong>
-            <select class="strategy-rec-select" onchange="updateStrategyRecommendedTickets('${escapeHtml(tabKey)}', '${escapeHtml(poolKey)}', this.value)">
-                ${TICKET_OPTIONS.map((value) => `<option value="${value}" ${selectedValue === value ? 'selected' : ''}>${value}</option>`).join('')}
-            </select>
-        </span>
-    `;
+    return `<select class="plan-select" aria-label="${escapeHtml(`${pool.date} ${pool.time} ${courtShortLabel(pool.court)} 張數`)}" onchange="updateStrategyRecommendedTickets('${escapeHtml(tabKey)}', '${escapeHtml(createStrategyPoolKey(pool))}', this.value)">
+        ${TICKET_OPTIONS.map((value) => `<option value="${value}" ${selectedValue === value ? 'selected' : ''}>${value} 張</option>`).join('')}
+    </select>`;
 }
 
 function getStrategyManualAllocationSummary(candidatePools) {
@@ -1293,113 +1339,66 @@ function getStrategyManualAllocationSummary(candidatePools) {
 
 function renderStrategyPoolMatrix(candidatePools, tabKey) {
     if (!Array.isArray(candidatePools) || candidatePools.length === 0) {
-        return '<p style="text-align:center; color:#999; padding: 20px;">沒有符合條件的 pool。</p>';
+        return '<p class="panel-placeholder">沒有符合條件的時段，試試放寬場地或星期。</p>';
     }
-
     const grouped = new Map();
     candidatePools.forEach((pool) => {
         const rowKey = `${pool.date}|${pool.time}`;
-        if (!grouped.has(rowKey)) {
-            grouped.set(rowKey, {
-                date: pool.date,
-                weekday: pool.weekday,
-                time: pool.time,
-                courts: new Map(),
-            });
-        }
+        if (!grouped.has(rowKey)) grouped.set(rowKey, { date: pool.date, time: pool.time, courts: new Map() });
         grouped.get(rowKey).courts.set(pool.court, pool);
     });
+    const courts = LOTTERY_COURTS.filter((court) => candidatePools.some((pool) => pool.court === court));
+    const rows = [...grouped.values()].sort((a, b) => `${a.date}|${a.time}`.localeCompare(`${b.date}|${b.time}`));
 
-    let html = '<div class="court-dashboard-container"><div class="probability-matrix"><table class="court-table probability-table"><thead><tr><th>日期 / 時段</th>';
-    LOTTERY_COURTS.forEach((court) => {
-        html += `<th>${courtShortLabel(court)}</th>`;
-    });
-    html += '</tr></thead><tbody>';
-
-    Array.from(grouped.values())
-        .sort((a, b) => `${a.date}|${a.time}`.localeCompare(`${b.date}|${b.time}`))
-        .forEach((row) => {
-            let slotLoseProbability = 1;
-            row.courts.forEach((pool) => {
-                const recommendedTickets = pool.recommended_tickets || 0;
-                const slotWinProbability = recommendedTickets > 0 ? ((pool.recommended_win_probability || 0) / 100) : 0;
-                slotLoseProbability *= (1 - slotWinProbability);
-            });
-            const slotSuccessRate = Math.round((1 - slotLoseProbability) * 1000) / 10;
-            html += `<tr><td><strong>${escapeHtml(row.date)} (${escapeHtml(row.weekday)})</strong><br>${escapeHtml(row.time)}<br><small>時段中籤率 ${slotSuccessRate}%</small></td>`;
-            LOTTERY_COURTS.forEach((court) => {
-                const pool = row.courts.get(court);
-                if (!pool) {
-                    html += '<td class="court-empty">-</td>';
-                    return;
-                }
-                const recommendedTickets = pool.recommended_tickets || 0;
-                const predictive = recommendedTickets > 0 ? `${pool.recommended_win_probability}%` : '0%';
-                const fallbackNote = pool.fallback_source && pool.fallback_source !== 'exact'
-                    ? '<div class="strategy-fallback-note">無歷史・模型推估</div>'
-                    : '';
-                html += `
-                    <td class="${recommendedTickets > 0 ? 'strategy-cell--active' : 'strategy-cell--idle'}">
-                        <div class="strategy-pool-cell">
-                            ${renderStrategyMetricChip('競爭', `約 ${pool.posterior_mean_base_tickets}`, 'base')}
-                            ${renderStrategyRecommendedEditor(pool, tabKey)}
-                            ${renderStrategyMetricChip('中籤', predictive, 'predictive')}
-                            ${confidenceBadge(pool.confidence)}
-                            ${fallbackNote}
-                        </div>
-                    </td>
-                `;
-            });
-            html += '</tr>';
-        });
-
-    html += '</tbody></table></div></div>';
-    return html;
+    return `<div class="court-dashboard-container"><table class="plan-table">
+        <thead><tr><th>時段</th><th>有場機率</th>${courts.map((court) => `<th>${courtShortLabel(court)}</th>`).join('')}</tr></thead>
+        <tbody>${rows.map((row, index) => {
+            const lose = [...row.courts.values()].reduce((p, pool) => p * (1 - (pool.recommended_tickets > 0 ? (pool.recommended_win_probability || 0) / 100 : 0)), 1);
+            const chance = Math.round((1 - lose) * 100);
+            const newDay = !index || rows[index - 1].date !== row.date;
+            return `<tr class="${newDay ? 'is-new-day' : ''}">
+                <th scope="row"><b>${shortDateLabel(row.date)}</b><small>${escapeHtml(slotHalfLabel(row.time) || '')} ${escapeHtml(row.time)}</small></th>
+                <td class="plan-chance"><b class="${chance ? '' : 'is-zero'}">${chance}%</b><i style="--v:${chance}%"></i></td>
+                ${courts.map((court) => {
+                    const pool = row.courts.get(court);
+                    if (!pool) return '<td class="is-idle">—</td>';
+                    const tickets = pool.recommended_tickets || 0;
+                    const guess = pool.fallback_source && pool.fallback_source !== 'exact';
+                    const title = `估計有 ${pool.posterior_mean_base_tickets} 張籤在搶，可信度${CONFIDENCE_LABELS[pool.confidence] || '低'}${guess ? '（這個時段沒有紀錄，用相似時段推估）' : ''}`;
+                    return `<td class="${tickets ? 'is-on' : 'is-idle'}" title="${title}">
+                        ${renderStrategyRecommendedEditor(pool, tabKey)}
+                        <small>${tickets ? `中 ${Math.round(pool.recommended_win_probability)}%・` : ''}約 ${Math.round(pool.posterior_mean_base_tickets)} 張在搶${pool.confidence === 'low' ? '<span class="plan-low" title="資料少，參考就好">?</span>' : ''}</small>
+                    </td>`;
+                }).join('')}
+            </tr>`;
+        }).join('')}</tbody></table></div>`;
 }
 
 function renderStrategyTable(plan, summaryLabel, tabKey = activeStrategyTab) {
     if (!plan || !Array.isArray(plan.candidate_pools) || plan.candidate_pools.length === 0) {
-        return '<p style="text-align:center; color:#999; padding: 20px;">資料不足，無法產生策略建議。</p>';
+        return '<p class="panel-placeholder">資料不足，還算不出建議。改看「長期」，或放寬場地和星期。</p>';
     }
-
-    const allocationSummary = getStrategyManualAllocationSummary(plan.candidate_pools);
-    const usageClass = allocationSummary.isOverBudget
-        ? 'strategy-manual-usage strategy-manual-usage--over'
-        : 'strategy-manual-usage';
-    let html = `<div class="strategy-note">${escapeHtml(summaryLabel)}</div>`;
-    html += `
-        <div class="${usageClass}">
-            目前手動調整後總共用了 <strong>${allocationSummary.totalTickets}</strong> 張籤
-            ／ 上限 <strong>${allocationSummary.budget}</strong> 張
-            ${allocationSummary.isOverBudget ? '／ 已超過上限，請調整「投」的張數' : ''}
+    const { totalTickets, budget, isOverBudget } = getStrategyManualAllocationSummary(plan.candidate_pools);
+    return `
+        <div class="plan-usage${isOverBudget ? ' is-over' : ''}">
+            <b>${totalTickets} / ${budget} 張</b><span class="plan-usage__bar"><i style="width:${Math.min(100, budget ? totalTickets / budget * 100 : 0)}%"></i></span>
+            <small>${isOverBudget ? `超過 ${totalTickets - budget} 張，請減少一些` : escapeHtml(summaryLabel)}</small>
         </div>
-    `;
-    html += renderStrategyPoolMatrix(plan.candidate_pools, getStrategyDraftKey(tabKey));
-    return html;
+        ${renderStrategyPoolMatrix(plan.candidate_pools, getStrategyDraftKey(tabKey))}`;
 }
 
 function renderAccountPlanEditorTable(monthId, rows) {
-    let html = '<div class="court-dashboard-container"><div class="probability-matrix"><table class="court-table lottery-table"><thead><tr><th>日期</th>' + configSlots().map((slot) => `<th>${escapeHtml(slot.label)}</th>`).join('') + '</tr></thead><tbody>';
-    rows.forEach((row) => {
-        const renderCell = (slotKey, slot) => `
-            <td class="court-edit-cell">
-                <div class="lottery-edit-grid">
-                    ${LOTTERY_COURTS.map((court) => `
-                        <div class="lottery-edit-row">
-                            <label>${escapeHtml(courtShortLabel(court))}</label>
-                            <select onchange="updateAccountPlanCell('${monthId}', '${row.date}', '${slotKey}', '${court}', this.value)">
-                                ${TICKET_OPTIONS.map((value) => `<option value="${value}" ${slot[court] === value ? 'selected' : ''}>${value}</option>`).join('')}
-                            </select>
-                        </div>
-                    `).join('')}
-                </div>
-            </td>
-        `;
-        html += `<tr><td><strong>${escapeHtml(row.date)}</strong></td>${configSlotKeys().map((key) => renderCell(key, normalizeLotterySlot(row[key] || {}))).join('')}</tr>`;
-    });
-    html += '</tbody></table></div></div>';
-    return html;
+    return `<div class="court-dashboard-container"><table class="plan-table plan-table--edit">
+        <thead><tr><th>日期</th>${configSlots().map((slot) => `<th>${escapeHtml(slot.label)}</th>`).join('')}</tr></thead>
+        <tbody>${rows.map((row) => `<tr class="is-new-day"><th scope="row"><b>${shortDateLabel(row.date)}</b></th>${configSlotKeys().map((key) => {
+            const slot = normalizeLotterySlot(row[key] || {});
+            return `<td><div class="plan-courts">${LOTTERY_COURTS.map((court) => `
+                <label class="${slot[court] ? 'is-on' : ''}"><span>${escapeHtml(courtShortLabel(court))}</span>
+                <select onchange="updateAccountPlanCell('${monthId}', '${row.date}', '${key}', '${court}', this.value)">${TICKET_OPTIONS.map((value) => `<option value="${value}" ${slot[court] === value ? 'selected' : ''}>${value}</option>`).join('')}</select></label>`).join('')}</div></td>`;
+        }).join('')}</tr>`).join('')}</tbody></table></div>`;
 }
+
+let accountPlanEditorOpen = false;
 
 function renderIndependentAccountPlanSection() {
     const container = document.getElementById('strategy-account-plan');
@@ -1407,95 +1406,45 @@ function renderIndependentAccountPlanSection() {
     const monthId = getSelectedAccountPlanMonth();
     const selectedWeekdays = getSelectedAccountPlanWeekdays();
     const rows = getStoredAccountPlanRows(monthId);
-    const visibleRows = buildAccountPlanRowsWithWeekdays(monthId, rows, selectedWeekdays);
     const assignmentPlan = getAccountAssignmentPlan(monthId, rows);
-    const totalTickets = rows.reduce((sum, row) => {
-        const normalized = normalizeLotteryRow(row);
-        return sum + configSlotKeys().reduce((slotSum, key) => slotSum
-            + LOTTERY_COURTS.reduce((acc, court) => acc + (normalized[key]?.[court] || 0), 0), 0);
-    }, 0);
-    const weekdayOptions = LOTTERY_WEEKDAY_NAMES.map((name, index) => `
-        <label class="court-weekday-option${selectedWeekdays.includes(index) ? ' is-checked' : ''}">
-            <input type="checkbox" data-account-plan-weekday="${index}" ${selectedWeekdays.includes(index) ? 'checked' : ''} onchange="toggleAccountPlanWeekday('${index}')"> ${name}
-        </label>
-    `).join('');
+    const totalTickets = countPlanTickets(rows);
+    const month = Number(monthId.slice(5));
+    const ticketHtml = (account) => account.assignments.map((item, index) => {
+        const court = escapeHtml(item.court.toLowerCase().replace(/\s+/g, '-'));
+        const half = slotHalfLabel(item.time);
+        return `<div draggable="true" tabindex="0" data-account="${escapeHtml(account.account)}" data-ticket-index="${index}" aria-label="${escapeHtml(`${account.account}: ${item.date} ${item.time} ${item.court}`)}" class="account-assignment-item account-assignment-item--${court}">
+            ${half ? `<span class="account-assignment-half account-assignment-half--${slotOrderIndex(item.time)}">${escapeHtml(half)}</span>` : ''}
+            <div class="account-assignment-main"><span class="account-assignment-date">${shortDateLabel(item.date)}</span><span class="account-assignment-time">${escapeHtml(item.time)}</span></div>
+            <span class="account-assignment-court account-assignment-court--${court}">${escapeHtml(courtShortLabel(item.court))}</span>
+        </div>`;
+    }).join('');
 
-    let html = `
-        <div class="strategy-panel-header">
-            <div>
-                <h4 class="strategy-panel-title"><span class="step-dot">2</span>帳號投籤分配</h4>
-            </div>
-            <div class="strategy-weight-controls">
-                <button class="court-btn" type="button" onclick="importStrategyToAccountPlan()">一鍵帶入策略分析結果</button>
-                <button class="court-btn" type="button" onclick="resetAccountAssignments('${monthId}')" title="丟掉手動拖曳的調整，依「同場地 → 日期順序」重新分配">重新自動分配</button>
-                <button class="court-btn" type="button" onclick="clearAccountPlanRows('${monthId}')">全部清空</button>
-            </div>
-        </div>
-        <div class="strategy-filter-row">
-            <div class="court-weekday-filter" id="account-plan-weekday-filter">
-                <span class="court-weekday-filter__label">星期</span>
-                ${weekdayOptions}
-            </div>
-            <div class="strategy-month-controls">
-                <label>
-                    <span>指定月份</span>
-                    <input type="month" id="account-plan-month-picker" value="${escapeHtml(monthId)}" onchange="updateAccountPlanMonth(this.value)" placeholder="YYYY-MM" inputmode="numeric">
-                </label>
+    container.innerHTML = `
+        <div class="page-tools">
+            <div class="plan-headline"><input type="month" id="account-plan-month-picker" value="${escapeHtml(monthId)}" aria-label="月份" onchange="updateAccountPlanMonth(this.value)" placeholder="YYYY-MM" inputmode="numeric"><span>共 <b>${totalTickets}</b> 張籤</span></div>
+            <div class="page-tools__end">
+                <button class="court-btn" type="button" onclick="importStrategyToAccountPlan()"><i class="fas fa-magic"></i> 帶入策略</button>
+                ${totalTickets ? `<button class="court-btn" type="button" onclick="resetAccountAssignments('${monthId}')" title="丟掉手動拖曳的調整，依「同場地 → 日期」重新分配">重新自動分配</button>
+                <button class="court-btn" type="button" onclick="clearAccountPlanRows('${monthId}')">清空</button>` : ''}
             </div>
         </div>
-        <div class="strategy-note">獨立投籤草稿 ｜ 目標月份：${escapeHtml(monthId)} ｜ 目前總籤數：<strong>${totalTickets}</strong></div>
-        ${renderAccountPlanEditorTable(monthId, visibleRows)}
-        <p class="strategy-note">每個帳號最多 ${ACCOUNT_CAPACITY} 張。同帳號內拖到另一張籤可調整順序，拖到空白處可移到最後。跨帳號拖到空白處可移轉，拖到另一張籤上可交換；也可點選籤再點選目的地（鍵盤 Enter／空白鍵選取，Esc 取消）。調整會自動儲存並同步到伺服器（給「送出投籤小幫手」使用）。修改上方籤數或帶入新的策略後會重新分配。<br>自動分配規則：同一個帳號盡量只投同一個場地，依日期順序排列（同一天的前半／後半會在一起）；同一個時段的多張籤會分到不同帳號。</p>
-    `;
-
-    html += '<div class="court-dashboard-container"><div class="probability-matrix"><table class="court-table probability-table account-plan-table"><thead><tr><th>帳號</th><th>已用</th><th>投籤位置</th></tr></thead><tbody>';
-    assignmentPlan.accounts.forEach((account) => {
-        const assignments = account.assignments.length > 0
-            ? `<div class="account-assignment-list">${account.assignments.map((item, index) => `
-                <div draggable="true" tabindex="0" data-account="${account.account}" data-ticket-index="${index}" aria-label="${escapeHtml(`${account.account}: ${item.date} ${item.time} ${item.court}`)}" class="account-assignment-item account-assignment-item--${escapeHtml(item.court.toLowerCase().replace(/\s+/g, '-'))}">
-                    ${slotHalfLabel(item.time) ? `<span class="account-assignment-half account-assignment-half--${slotOrderIndex(item.time)}">${escapeHtml(slotHalfLabel(item.time))}</span>` : ''}
-                    <div class="account-assignment-main">
-                        <span class="account-assignment-date">${escapeHtml(item.date)} (${escapeHtml(item.weekday)})</span>
-                        <span class="account-assignment-time">${escapeHtml(item.time)}</span>
-                    </div>
-                    <span class="account-assignment-court account-assignment-court--${escapeHtml(item.court.toLowerCase().replace(/\s+/g, '-'))}">${escapeHtml(courtShortLabel(item.court))}</span>
-                </div>
-            `).join('')}</div>`
-            : '<span class="missing-data-text">未分配</span>';
-        html += `
-            <tr>
-                <td class="account-plan-table__account"><span class="account-plan-account-name">${escapeHtml(account.account)}</span></td>
-                <td class="account-plan-table__usage"><span class="account-plan-usage-pill">${account.ticketsUsed} / ${ACCOUNT_CAPACITY}</span></td>
-                <td class="account-plan-table__assignments" data-drop-account="${account.account}">${assignments}</td>
-            </tr>
-        `;
-    });
-    html += '</tbody></table></div></div>';
-
-    if (assignmentPlan.unassigned.length > 0) {
-        html += '<div class="court-dashboard-container"><div class="strategy-note">未分配籤數</div><div class="probability-matrix"><table class="court-table probability-table"><thead><tr><th>位置</th><th>未分配</th></tr></thead><tbody>';
-        assignmentPlan.unassigned.forEach((item) => {
-            html += `<tr><td>${escapeHtml(`${item.date} (${item.weekday}) ${item.time} ${courtShortLabel(item.court)}`)}</td><td><strong>${item.unassignedCount}</strong></td></tr>`;
-        });
-        html += '</tbody></table></div></div>';
-    }
-
-    html += `
-        <div class="submission-helper" id="submission-helper">
-            <div class="strategy-panel-header">
-                <div>
-                    <h4 class="strategy-panel-title">送出投籤小幫手</h4>
-                    <p class="strategy-note">台大場地系統登入有 reCAPTCHA，無法由伺服器代登。請依序用每個帳號登入，進入抽籤頁面後點書籤小工具，它會幫你勾好上面分配的時段，最後由你確認並按送出。</p>
-                </div>
-                <div class="strategy-weight-controls">
-                    <button class="court-btn" type="button" onclick="loadSubmissionHelper('${escapeHtml(monthId)}')">產生小工具</button>
-                </div>
+        <details class="plan-editor" ${accountPlanEditorOpen || !totalTickets ? 'open' : ''}>
+            <summary onclick="accountPlanEditorOpen = !this.parentElement.open">調整每個時段的張數</summary>
+            <div class="court-weekday-filter" id="account-plan-weekday-filter"><span class="court-weekday-filter__label">星期</span>
+                ${LOTTERY_WEEKDAY_NAMES.map((name, index) => `<label class="court-weekday-option${selectedWeekdays.includes(index) ? ' is-checked' : ''}"><input type="checkbox" data-account-plan-weekday="${index}" ${selectedWeekdays.includes(index) ? 'checked' : ''} onchange="toggleAccountPlanWeekday('${index}')"> ${name}</label>`).join('')}
             </div>
-            <div id="submission-helper-body"></div>
-        </div>
-    `;
-
-    container.innerHTML = html;
+            ${renderAccountPlanEditorTable(monthId, buildAccountPlanRowsWithWeekdays(monthId, rows, selectedWeekdays))}
+        </details>
+        ${totalTickets ? `
+            <p class="strategy-note">拖曳籤可以換帳號或交換；手機先點籤、再點要放的地方。同一個帳號會盡量投同一個場。</p>
+            ${assignmentPlan.unassigned.length ? `<div class="plan-warning"><b>有籤放不進帳號</b>${assignmentPlan.unassigned.map((item) => `<span>${shortDateLabel(item.date)} ${escapeHtml(slotHalfLabel(item.time) || item.time)} ${escapeHtml(courtShortLabel(item.court))} × ${item.unassignedCount}</span>`).join('')}</div>` : ''}
+            <div class="account-plan-table plan-accounts">${assignmentPlan.accounts.map((account) => `
+                <section class="plan-account">
+                    <header><strong class="account-plan-account-name">${escapeHtml(account.account)}</strong><span class="account-plan-usage-pill">${account.ticketsUsed} / ${ACCOUNT_CAPACITY}</span></header>
+                    <div class="plan-account__drop" data-drop-account="${escapeHtml(account.account)}">${account.assignments.length ? `<div class="account-assignment-list">${ticketHtml(account)}</div>` : '<span class="muted">還沒有籤，可以拖過來</span>'}</div>
+                </section>`).join('')}</div>
+            <div class="step-next"><button type="button" class="court-btn court-btn--primary" onclick="goLotteryStep('submit')">下一步：送出 <i class="fas fa-arrow-right"></i></button></div>`
+        : `<p class="panel-placeholder">${month} 月還沒有分配。按「帶入策略」，或在上面填張數。</p>`}`;
     applyTextInputFallback('account-plan-month-picker', 'month');
     syncCustomCheckboxState(container);
     bindAccountAssignmentDrag(container, monthId);
@@ -1549,13 +1498,17 @@ async function loadSubmissionHelper(monthId) {
         await apiJson(`/api/account_plan/${encodeURIComponent(monthId)}`, { method: 'POST', body: { accounts } });
         accountPlanSyncState.lastSignature[monthId] = JSON.stringify(accounts);
         const data = await apiJson(`/api/ntu/submission_plan/${encodeURIComponent(monthId)}`);
+        if (!(data.accounts || []).some((account) => account.tickets.length)) {
+            body.innerHTML = '<div class="empty-state"><i class="fas fa-ticket-alt"></i><strong>還沒有分配籤</strong><p>先在「分到帳號」把籤分好，這裡就會出現每個帳號要勾的時段。</p><button type="button" class="court-btn" onclick="goLotteryStep(\'accounts\')">去分配</button></div>';
+            return;
+        }
         const cards = (data.accounts || []).map((account, index) => `
             <div class="submission-card">
                 <div class="submission-card__head">
                     <span class="submission-card__step">${index + 1}</span>
                     <div>
                         <strong>${escapeHtml(account.label)}</strong>
-                        <small>${escapeHtml(account.username || '尚未設定帳號（系統設定 → 台大場租帳號）')}</small>
+                        <small>${escapeHtml(account.username || '還沒填帳號（設定 → 台大場租帳號）')}</small>
                     </div>
                     <span class="account-plan-usage-pill">${account.tickets.length} 張</span>
                 </div>
@@ -1563,8 +1516,8 @@ async function loadSubmissionHelper(monthId) {
                     <ol class="submission-card__steps">
                         <li><a href="${escapeHtml(data.login_url)}" target="_blank" rel="noopener">開啟台大場地系統登入</a>${account.username ? `，帳號 <code>${escapeHtml(account.username)}</code> <button type="button" class="link-btn" onclick="copyText('${escapeHtml(account.username)}')">複製</button>` : ''}</li>
                         <li>進入排球場的「抽籤申請」頁面（切到對應週次）</li>
-                        <li>點書籤列上的小工具：<a class="bookmarklet" href="${escapeHtml(account.helper_script)}" onclick="event.preventDefault(); showToast('請把這個按鈕拖到瀏覽器書籤列，再到台大場地系統頁面上點它', 'info')">勾選 ${escapeHtml(account.label)} 的 ${account.tickets.length} 張籤</a></li>
-                        <li>確認勾選結果後，按網站上的送出，再登出換下一個帳號</li>
+                        <li>把右邊這顆拖到書籤列，在那個頁面點它：<a class="bookmarklet" href="${escapeHtml(account.helper_script)}" onclick="event.preventDefault(); showToast('不是在這裡點喔！把它拖到瀏覽器的書籤列，再到台大場地系統的頁面上點', 'info', 6000)">勾選 ${escapeHtml(account.label)} 的 ${account.tickets.length} 張籤</a></li>
+                        <li>看一下勾得對不對，按網站上的「送出」，再登出換下一個帳號</li>
                     </ol>
                     <details><summary>籤位明細</summary><ul class="submission-card__tickets">${account.tickets.map((t) => `<li><strong class="submission-half">${escapeHtml(slotHalfLabel(t.time))}</strong> ${escapeHtml(courtShortLabel(t.court))}　${escapeHtml(t.date)}　<span class="strategy-note">${escapeHtml(t.time)}</span></li>`).join('')}</ul></details>
                 ` : '<p class="muted">這個帳號沒有分配到籤。</p>'}
@@ -1722,7 +1675,8 @@ async function downloadStrategyTableAsPng() {
     const target = document.getElementById(`strategy-${getStrategyDraftKey(activeStrategyTab)}-panel`);
     if (!target) return;
 
-    const captureNode = target.querySelector('.court-dashboard-container') || target;
+    const captureNode = target.querySelector('.court-dashboard-container');
+    if (!captureNode) return showToast('還沒有算出策略。', 'error');
     if (typeof html2canvas !== 'function') {
         showToast('截圖功能尚未載入完成。', 'error');
         return;

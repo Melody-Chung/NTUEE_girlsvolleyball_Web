@@ -143,7 +143,7 @@ function uiInitOverlays() {
     });
     // small pop-up panels (<details class="ui-pop">) close when clicking elsewhere
     document.addEventListener('click', (event) => {
-        document.querySelectorAll('details.ui-pop[open], details.mb-auto[open]').forEach((el) => { if (!el.contains(event.target)) el.open = false; });
+        document.querySelectorAll('details.ui-pop[open], details.mb-auto[open]').forEach((el) => { if (!event.composedPath().includes(el)) el.open = false; });
     });
 }
 

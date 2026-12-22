@@ -55,6 +55,25 @@ vm.runInContext(`
     assert.equal(plan.accounts[0].ticketsUsed, 0);
     assert.equal(getAccountAssignmentPlan('2026-11', rows).accounts[0].ticketsUsed, 1);
 
+    // Any plan that fits the accounts' total room is placed completely, never the same pool twice.
+    let seed = 7;
+    const random = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n; };
+    for (let round = 0; round < 300; round++) {
+        const trial = buildZeroLotteryRows(month);
+        let left = 50;
+        while (left > 0) {
+            const slot = trial[random(10)][random(2) ? 'slot1' : 'slot2'];
+            const court = LOTTERY_COURTS[random(4)];
+            if (slot[court] < 5) { slot[court] += 1; left -= 1; }
+        }
+        const packed = buildAccountAssignmentsFromRows(trial);
+        assert.equal(packed.unassigned.length, 0);
+        packed.accounts.forEach((account) => {
+            assert.equal(account.assignments.length, 10);
+            assert.equal(new Set(account.assignments.map((t) => t.date + t.time + t.court)).size, 10);
+        });
+    }
+
     // Two full accounts can exchange tickets without changing total bids.
     const fullRows = buildZeroLotteryRows(month);
     for (let i = 0; i < 20; i++) fullRows[i].slot1['Court 4'] = 1;
