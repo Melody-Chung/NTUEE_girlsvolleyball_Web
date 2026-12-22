@@ -2740,3 +2740,5 @@ body:not(.role-guest) #posts-compose:empty { display: block; min-height: 66px; b
     .sidebar-toggle-wrapper { height: 46px; }
     .content-wrapper:has(#matches:not([style*="none"]) .match-live) { padding-top: 8px; }
 }
+.skeleton + .skeleton { margin-top: 14px; }
+.app-container:has(#settings:not([style*="none"]) #settings-savebar.is-dirty) ~ .toast-host, body:has(#settings:not([style*="none"]) #settings-savebar.is-dirty) .toast-host { bottom: calc(100px + var(--tabbar-h)); }

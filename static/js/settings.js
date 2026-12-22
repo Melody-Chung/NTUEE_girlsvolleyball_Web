@@ -55,7 +55,7 @@ async function loadSettingsPage(force = false) {
         showSettingsContacts();
         return;
     }
-    root.innerHTML = '<p class="panel-placeholder">設定載入中...</p>';
+    root.innerHTML = '<div class="skeleton skeleton--card"></div>';
     try {
         const data = await apiJson('/api/settings');
         applySettingsPayload(data);

@@ -154,7 +154,7 @@ function openTeamPage() {
 async function loadTeamPage() {
     const box = document.getElementById('team-root');
     if (!box) return;
-    if (!teamState.loaded) box.innerHTML = '<p class="panel-placeholder">隊員載入中…</p>';
+    if (!teamState.loaded) box.innerHTML = '<div class="skeleton skeleton--card"></div><div class="skeleton skeleton--card"></div>';
     try {
         await loadTeamDirectory();
         renderTeamPage();
@@ -256,7 +256,7 @@ async function loadProfilePage() {
     if (!box) return;
     const form = box.querySelector('form');
     if (form?.dataset.edited && form.dataset.user === getCurrentUsername()) return; // came back to unsaved words
-    box.innerHTML = '<p class="panel-placeholder">載入中…</p>';
+    box.innerHTML = '<div class="skeleton skeleton--card"></div>';
     try {
         const me = await apiJson('/api/profile');
         renderProfilePage(me);
