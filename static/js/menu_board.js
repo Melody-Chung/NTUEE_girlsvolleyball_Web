@@ -27,6 +27,29 @@ function getNextPracticeInfo() {
     return { date: '', weekday: '' };
 }
 
+function takePracticeMenu(data) {
+    menuState.practiceMenu = {
+        first_half: Array.isArray(data.first_half) ? data.first_half : [],
+        second_half: Array.isArray(data.second_half) ? data.second_half : [],
+        weekdays: Array.isArray(data.weekdays) ? data.weekdays : [],
+        updated_at: data.updated_at || '',
+    };
+    menuBoardState.rev = data.rev || 0; // which version this page is showing
+    const undo = document.getElementById('mb-undo');
+    if (undo) undo.hidden = true; // it would bring back a menu from before the other person's change
+}
+
+// Coming back to this tab: show what the others changed meanwhile.
+document.addEventListener('visibilitychange', async () => {
+    const page = document.getElementById('training-menu');
+    if (document.hidden || menuBoardState.rev === undefined || !page?.offsetParent || menuBoardState.saving) return;
+    if (page.querySelector('.mb-add input:focus') || document.querySelector('.mb-item.is-drag-origin')) return;
+    const data = await apiJson('/api/practice_menu').catch(() => null);
+    if (!data || menuBoardState.saving || data.rev === menuBoardState.rev) return;
+    takePracticeMenu(data);
+    renderPracticeMenuBoard();
+});
+
 async function loadPracticeMenu() {
     menuBoardState.failed = '';
     try {
@@ -34,12 +57,7 @@ async function loadPracticeMenu() {
             apiJson('/api/practice_menu'),
             apiJson('/api/practice_calendar/upcoming').catch(() => []),
         ]);
-        menuState.practiceMenu = {
-            first_half: Array.isArray(data.first_half) ? data.first_half : [],
-            second_half: Array.isArray(data.second_half) ? data.second_half : [],
-            weekdays: Array.isArray(data.weekdays) ? data.weekdays : [],
-            updated_at: data.updated_at || '',
-        };
+        takePracticeMenu(data);
         menuBoardState.upcoming = upcoming;
         const next = getNextPracticeInfo();
         if (next.date && typeof loadCourtMonthRows === 'function') {
@@ -66,11 +84,18 @@ function savePracticeMenu() {
         try {
             do {
                 menuBoardState.dirty = false;
-                const result = await apiJson('/api/practice_menu', { method: 'POST', body: menuState.practiceMenu });
+                const result = await apiJson('/api/practice_menu', { method: 'POST', body: { ...menuState.practiceMenu, rev: menuBoardState.rev } });
+                menuBoardState.rev = result.practice_menu.rev;
                 menuState.practiceMenu.updated_at = result.practice_menu?.updated_at || menuState.practiceMenu.updated_at;
             } while (menuBoardState.dirty);
             setMenuSaveStatus('saved');
         } catch (error) {
+            if (error.status === 409 && error.payload?.practice_menu) {
+                takePracticeMenu(error.payload.practice_menu);
+                renderPracticeMenuBoard();
+                showToast('剛剛有人也改了菜單，已換成最新的，你剛才那一步請再做一次。', 'info', 7000);
+                return false;
+            }
             setMenuSaveStatus('error');
             showToast(`菜單沒有存到：${error.message}`, 'error', 6000);
         } finally {

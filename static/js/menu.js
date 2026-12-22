@@ -287,7 +287,7 @@ async function autoGeneratePracticeMenu() {
     }));
 
     renderPracticeMenuBoard();
-    await savePracticeMenu();
+    if ((await savePracticeMenu()) === false) return; // someone else changed the menu: theirs is shown now
     showMenuUndo('已自動排好', () => {
         menuState.practiceMenu = backup;
         commitMenuChange();

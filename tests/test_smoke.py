@@ -279,6 +279,21 @@ class SmokeTest(unittest.TestCase):
         self.assertNotIn("Content-Encoding", me.headers)
         self.assertEqual(me.headers["Cache-Control"], "no-store")
 
+    def test_zz_menu_is_not_overwritten_by_an_old_page(self):
+        c = self.client
+        c.post("/api/login", json={"username": "cap", "password": "Captain123"}, headers=self.csrf())
+        before = c.get("/api/practice_menu").json
+
+        def save(name, rev):
+            return c.post("/api/practice_menu", json={**before, "first_half": [{"name": name}], "rev": rev}, headers=self.csrf())
+
+        first = save("先改的", before["rev"])
+        self.assertEqual(first.status_code, 200)
+        late = save("舊頁面", before["rev"])
+        self.assertEqual((late.status_code, late.json["practice_menu"]["first_half"][0]["name"]), (409, "先改的"))
+        self.assertEqual(c.get("/api/practice_menu").json["first_half"][0]["name"], "先改的")
+        c.post("/api/practice_menu", json={**before, "rev": first.json["practice_menu"]["rev"]}, headers=self.csrf())
+
     def test_zz_menu_import_keeps_the_library_when_it_fails(self):
         import io
         import logging

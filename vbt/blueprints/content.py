@@ -3,6 +3,7 @@ training menu and practice plan."""
 from __future__ import annotations
 
 import json
+import threading
 from datetime import datetime
 from urllib.parse import parse_qs, urlparse
 from uuid import uuid4
@@ -913,6 +914,9 @@ def update_or_delete_menu_item(item_id):
     return jsonify({"status": "success", "item": row})
 
 
+_menu_lock = threading.Lock()
+
+
 @bp.route("/api/practice_menu", methods=["GET", "POST"])
 def practice_menu():
     if not current_user():
@@ -928,14 +932,22 @@ def practice_menu():
         value.setdefault("second_half", [])
         value.setdefault("weekdays", [])
         value.setdefault("updated_at", "")
+        value.setdefault("rev", 0)
         return jsonify(value)
 
     data = request.json or {}
-    payload = {
-        "first_half": data.get("first_half", []),
-        "second_half": data.get("second_half", []),
-        "weekdays": data.get("weekdays", []),
-        "updated_at": datetime.now().strftime("%Y-%m-%d"),
-    }
-    db.set_json("practice_menu", payload)
+    with _menu_lock:
+        now = db.get_json("practice_menu", {}) or {}
+        rev = now.get("rev", 0)
+        # the page this comes from was showing an older menu: saving it would wipe the other person's change
+        if "rev" in data and data["rev"] != rev:
+            return jsonify({"error": "菜單剛剛有人改過。", "practice_menu": {**now, "rev": rev}}), 409
+        payload = {
+            "first_half": data.get("first_half", []),
+            "second_half": data.get("second_half", []),
+            "weekdays": data.get("weekdays", []),
+            "updated_at": datetime.now().strftime("%Y-%m-%d"),
+            "rev": rev + 1,
+        }
+        db.set_json("practice_menu", payload)
     return jsonify({"status": "success", "practice_menu": payload})
