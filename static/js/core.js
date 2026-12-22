@@ -73,6 +73,8 @@ async function checkLotteryReminder() {
 }
 
 function getActionButton(trigger) {
+    // given the button itself: don't rely on focus, Safari doesn't focus a button that is clicked
+    if (trigger instanceof Element) return trigger.closest('button') || trigger.querySelector('button[type="submit"]');
     if (trigger && trigger.currentTarget && trigger.currentTarget.tagName === 'BUTTON') return trigger.currentTarget;
     if (trigger && trigger.target && trigger.target.tagName === 'BUTTON') return trigger.target;
     if (document.activeElement && document.activeElement.tagName === 'BUTTON') return document.activeElement;
