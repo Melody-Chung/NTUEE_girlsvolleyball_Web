@@ -542,7 +542,7 @@ function renderAttendanceRoster(roster) {
             <h4 class="mh-card-title">出席 <small>只有隊長看得到</small></h4>
             <span class="pp-roster__sum">${slotSummary} 人${lowest}</span>
         </div>
-        <div class="mh-chart" id="mh-chart">${mhHeadcountSvg(roster, steps, peak)}<div class="mh-chart__tip" id="mh-chart-tip" hidden></div></div>
+        <div class="mh-chart" id="mh-chart">${mhHeadcountSvg(roster, steps, peak, box.clientWidth)}<div class="mh-chart__tip" id="mh-chart-tip" hidden></div></div>
         ${mhPeopleTimeline(roster)}
         <details class="pp-roster__more">
             <summary>表格・說明</summary>
@@ -554,9 +554,10 @@ function renderAttendanceRoster(roster) {
 
 const MH_CHART_H = 150; // short: the chart sits inside the pinned 練球文
 
-function mhHeadcountSvg(roster, steps, peak) {
-    const W = 720; const H = MH_CHART_H;
-    const pad = { l: 34, r: 12, t: 26, b: 26 };
+function mhHeadcountSvg(roster, steps, peak, width) {
+    // drawn as wide as it is shown, so the numbers keep their size on a phone
+    const W = Math.min(720, Math.max(280, Math.round(width) || 720)); const H = MH_CHART_H;
+    const pad = { l: 34, r: 18, t: 26, b: 26 };
     const { start_min: start, end_min: end } = roster.window;
     const x = (t) => pad.l + ((t - start) / (end - start)) * (W - pad.l - pad.r);
     const y = (v) => H - pad.b - (v / peak) * (H - pad.t - pad.b);

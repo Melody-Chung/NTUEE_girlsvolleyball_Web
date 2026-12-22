@@ -2757,3 +2757,9 @@ body:not(.role-guest) #posts-compose:empty { display: block; min-height: 66px; b
     .sidebar-toggle-wrapper { left: max(6px, env(safe-area-inset-left, 0px)); }
 }
 @media (orientation: landscape) and (max-height: 520px) and (max-width: 900px) { .top-bar { padding-left: calc(66px + max(6px, env(safe-area-inset-left, 0px))); } }
+.scoreboard__team { align-self: end; }
+@media (hover: none) and (pointer: coarse) {
+    .mb-lib-item__add { gap: 6px; }
+    .mb-lib-item__add button { min-height: 34px; padding-left: 12px; padding-right: 12px; }
+    #home summary:not([class]) { padding-block: 10px; }
+}
