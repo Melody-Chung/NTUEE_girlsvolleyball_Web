@@ -250,6 +250,26 @@ class SmokeTest(unittest.TestCase):
         c.post("/api/logout", headers=csrf())
         self.assertEqual(c.get(f"/api/posts/{practice_id}").status_code, 404)  # members-only
 
+    def test_static_files_are_compressed_and_cached(self):
+        import gzip
+        c = self.app.test_client()
+        plain = c.get("/static/theme.css?v=1")
+        packed = c.get("/static/theme.css?v=1", headers={"Accept-Encoding": "gzip"})
+        again = c.get("/static/theme.css?v=1", headers={"Accept-Encoding": "gzip"})
+        self.assertNotIn("Content-Encoding", plain.headers)
+        self.assertEqual(packed.headers["Content-Encoding"], "gzip")
+        self.assertEqual(gzip.decompress(packed.data), plain.data)
+        self.assertEqual(again.data, packed.data)
+        self.assertIn("immutable", packed.headers["Cache-Control"])
+        self.assertEqual(c.get("/static/theme.css?v=1", headers={
+            "Accept-Encoding": "gzip", "If-None-Match": packed.headers["ETag"]}).status_code, 304)
+        # without a version in the address the file must be checked every time
+        self.assertNotIn("immutable", c.get("/static/theme.css").headers.get("Cache-Control", ""))
+        # private answers are never compressed or cached
+        me = c.get("/api/me", headers={"Accept-Encoding": "gzip"})
+        self.assertNotIn("Content-Encoding", me.headers)
+        self.assertEqual(me.headers["Cache-Control"], "no-store")
+
     def test_model_recovers_competition(self):
         """Simulated pools with a known number of competing tickets."""
         import random

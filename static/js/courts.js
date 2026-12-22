@@ -790,11 +790,7 @@ async function downloadCourtTableAsPng(monthId = getActiveCourtMonthId()) {
     const target = document.querySelector(`.court-list[data-court-month="${monthId}"]`);
     if (!target) return showToast('這個月還沒有場地可以下載。', 'error');
 
-    if (typeof html2canvas !== 'function') {
-        showToast('下載為 PNG 需要載入 html2canvas。', 'error');
-        return;
-    }
-
+    showToast('圖片準備中…', 'info', 1500);
     try {
         const canvas = await captureFixedSizePngCanvas(target, { width: 760, cloneClassName: 'is-export' });
 
@@ -804,7 +800,7 @@ async function downloadCourtTableAsPng(monthId = getActiveCourtMonthId()) {
         link.click();
     } catch (error) {
         console.error('Failed to export court table as PNG', error);
-        showToast('匯出 PNG 失敗，請再試一次。', 'error');
+        showToast('圖片沒做成，請檢查網路再試一次', 'error');
     }
 }
 
@@ -830,10 +826,22 @@ async function withPlainColors(draw) {
     }
 }
 
+// Drawing a picture of the page needs a library most visits never use: fetch it the first time.
+let html2canvasLoading = null;
+function loadHtml2canvas() {
+    if (typeof html2canvas === 'function') return Promise.resolve();
+    html2canvasLoading ??= new Promise((resolve, reject) => {
+        const script = document.createElement('script');
+        script.src = 'https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js';
+        script.onload = resolve;
+        script.onerror = () => { html2canvasLoading = null; script.remove(); reject(new Error('html2canvas did not load')); };
+        document.head.appendChild(script);
+    });
+    return html2canvasLoading;
+}
+
 async function captureFixedSizePngCanvas(target, options = {}) {
-    if (!target || typeof html2canvas !== 'function') {
-        throw new Error('html2canvas is not available');
-    }
+    await loadHtml2canvas();
 
     const exportWidth = Math.max(320, Number(options.width) || 1000);
     const backgroundColor = Object.prototype.hasOwnProperty.call(options, 'backgroundColor')
@@ -886,11 +894,7 @@ async function downloadPracticeMenuBoardAsPng() {
     const target = document.querySelector('[data-practice-menu-export="true"]');
     if (!target) return;
 
-    if (typeof html2canvas !== 'function') {
-        showToast('截圖功能尚未載入完成。', 'error');
-        return;
-    }
-
+    showToast('圖片準備中…', 'info', 1500);
     const nextPractice = getNextPracticeInfo(menuState.practiceMenu.weekdays || []);
     const filenameDate = normalizeCourtDateValue(nextPractice.date) || menuState.practiceMenu.updated_at || 'practice-menu';
 
@@ -906,7 +910,7 @@ async function downloadPracticeMenuBoardAsPng() {
         link.click();
     } catch (error) {
         console.error('Failed to export practice menu as PNG', error);
-        showToast('匯出 PNG 失敗，請再試一次。', 'error');
+        showToast('圖片沒做成，請檢查網路再試一次', 'error');
     }
 }
 

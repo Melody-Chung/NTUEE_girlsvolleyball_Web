@@ -18,7 +18,7 @@
     --bg-color: var(--canvas);
     --card-bg: var(--surface);
     --text-main: var(--ink);
-    --text-muted: #6b7385;
+    --text-muted: #5f6778;
     --sidebar-start: #18233a;
     --sidebar-end: #111a2c;
     --top-bar-bg: rgba(255, 255, 255, 0.86);
@@ -178,13 +178,13 @@ html[data-theme-mode="dark"] .avatar.circle-orange { background: var(--accent-co
 .court-btn i, .primary-btn i, .primary-btn-sm i { font-size: 0.85em; opacity: 0.85; }
 /* primary */
 .court-btn--primary, .primary-btn, .primary-btn-sm, .menu-builder-auto-tools__generate-btn {
-    background: var(--accent-color) !important; color: #fff !important;
-    border: 1px solid var(--accent-color) !important;
+    background: var(--accent-fill) !important; color: #fff !important;
+    border: 1px solid var(--accent-fill) !important;
     box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08), 0 4px 12px color-mix(in srgb, var(--accent-color) 25%, transparent) !important;
 }
 .court-btn--primary:hover, .primary-btn:hover, .primary-btn-sm:hover, .menu-builder-auto-tools__generate-btn:hover {
-    background: color-mix(in srgb, var(--accent-color) 88%, #000) !important; color: #fff !important;
-    border-color: color-mix(in srgb, var(--accent-color) 88%, #000) !important;
+    background: color-mix(in srgb, var(--accent-color) 76%, #000) !important; color: #fff !important;
+    border-color: color-mix(in srgb, var(--accent-color) 76%, #000) !important;
 }
 .court-btn--ghost { background: transparent !important; border-color: transparent !important; }
 .court-btn--ghost:hover { background: color-mix(in srgb, var(--ink) 6%, transparent) !important; }
@@ -2579,3 +2579,25 @@ html .avatar.circle-orange, html[data-theme-mode="dark"] .avatar.circle-orange {
 .lottery-slot-display { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
 .lottery-slot-line { display: inline-flex; width: auto; gap: 8px; padding: 5px 11px; border: 0; border-radius: 9px; background: var(--surface-2); }
 .lottery-slot-line strong::before { content: '×'; margin-right: 2px; font-weight: 400; color: var(--text-muted); }
+
+/* --- 看得清楚：文字和底色的對比至少 4.5 ------------------------------------------------------- */
+:root {
+    --accent-fill: color-mix(in srgb, var(--accent-color) 87%, #000);  /* behind white text */
+    --accent-ink: color-mix(in srgb, var(--accent-color) 78%, #000);   /* the accent as text */
+    --good: #13743d;
+    --bad: #bf2f2f;
+}
+html[data-theme-mode="dark"] { --accent-ink: color-mix(in srgb, var(--accent-color) 78%, #fff); --good: #4ade80; --bad: #f87171; }
+.settings-tab.active, .role-badge, .role-badge.captain, .fb-pin, .tag--accent { color: var(--accent-ink) !important; }
+.court-legend-dash, .court-empty { color: var(--text-muted); }
+.ui-dialog__danger { --bad: #c93636; }
+html[data-theme-mode="dark"] .pc-match, html[data-theme-mode="dark"] .fb-week.is-break { color: #101722; }
+.pp-half__time { color: var(--ink-2); }
+/* fingers need room */
+@media (max-width: 640px) {
+    .fb-comment__meta .link-btn, .fb-comments__more, .fb-post__more { padding-top: 6px; padding-bottom: 6px; min-height: 32px; }
+    .lu-tools .pc-seg__btn { min-height: 34px; }
+}
+.match-row__mark--live { background: var(--accent-fill); }
+.court-weekday-option { color: var(--ink-2); }
+html[data-theme-mode="dark"] .mh-people-tl__bar { color: #101722; }

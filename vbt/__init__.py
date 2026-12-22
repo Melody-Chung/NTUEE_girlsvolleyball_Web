@@ -7,7 +7,7 @@ from datetime import date, timedelta
 from flask import Flask, jsonify, render_template
 from werkzeug.middleware.proxy_fix import ProxyFix
 
-from . import config, db, security
+from . import config, db, security, static_speed
 
 
 def asset_version(app) -> int:
@@ -31,6 +31,7 @@ def create_app() -> Flask:
     # Trust one reverse proxy (nginx / the school's gateway) for client IP + https.
     app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
     security.configure_app(app)
+    static_speed.init_app(app)
 
     db.init_schema()
     from .blueprints import auth, content, integrations, lineups, lottery, matches, media, members, posts, practice, settings, team, game

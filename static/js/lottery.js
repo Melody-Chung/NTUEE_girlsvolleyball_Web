@@ -1683,15 +1683,12 @@ async function downloadStrategyTableAsPng() {
 
     const captureNode = target.querySelector('.court-dashboard-container');
     if (!captureNode) return showToast('還沒有算出策略。', 'error');
-    if (typeof html2canvas !== 'function') {
-        showToast('截圖功能尚未載入完成。', 'error');
-        return;
-    }
-
+    showToast('圖片準備中…', 'info', 1500);
     const canvas = await captureFixedSizePngCanvas(captureNode, {
         width: 1000,
         backgroundColor: '#ffffff',
-    });
+    }).catch(() => null);
+    if (!canvas) return showToast('圖片沒做成，請檢查網路再試一次', 'error');
 
     const link = document.createElement('a');
     link.download = `strategy-${latestLotteryDashboardData?.strategy?.target_month || ''}-${getStrategyDraftKey(activeStrategyTab)}.png`;
