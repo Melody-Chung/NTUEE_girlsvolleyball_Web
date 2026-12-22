@@ -151,7 +151,9 @@ function setCourtOnlyBooked(on) {
 }
 
 function shortDateLabel(dateValue) {
-    const d = new Date(`${dateValue}T00:00:00`);
+    const iso = normalizeCourtDateValue(dateValue); // some rows say "2026-12-24 (四)"
+    if (!iso) return String(dateValue || '');
+    const d = new Date(`${iso}T00:00:00`);
     return `${d.getMonth() + 1}/${d.getDate()}（${COURT_WEEKDAY_NAMES[d.getDay()]}）`;
 }
 

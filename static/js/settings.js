@@ -205,17 +205,17 @@ function renderVenueSettings() {
     const lottery = settingsState.config.lottery;
     const venueRows = venue.venues.map((item, index) => `
         <tr>
-            <td><input type="text" value="${escapeHtml(item.sn)}" onchange="updateVenueRow(${index}, 'sn', this.value)" inputmode="numeric"></td>
-            <td><input type="text" value="${escapeHtml(item.name)}" onchange="updateVenueRow(${index}, 'name', this.value)"></td>
-            <td class="center"><input type="checkbox" ${venue.lottery_courts.includes(item.name) ? 'checked' : ''} onchange="toggleLotteryCourt('${escapeHtml(item.name)}', this.checked)"></td>
+            <td><input type="text" value="${escapeHtml(item.sn)}" onchange="updateVenueRow(${index}, 'sn', this.value)" inputmode="numeric" aria-label="場地代碼"></td>
+            <td><input type="text" value="${escapeHtml(item.name)}" onchange="updateVenueRow(${index}, 'name', this.value)" aria-label="場地名稱"></td>
+            <td class="center"><input type="checkbox" ${venue.lottery_courts.includes(item.name) ? 'checked' : ''} onchange="toggleLotteryCourt('${escapeHtml(item.name)}', this.checked)" aria-label="${escapeHtml(item.name)} 可以投籤"></td>
             <td><button type="button" class="icon-btn icon-btn--plain" title="刪除" aria-label="刪除" onclick="removeVenueRow(${index})"><i class="fas fa-times"></i></button></td>
         </tr>
     `).join('');
     const slotRows = venue.slots.map((slot, index) => `
         <tr>
-            <td>${escapeHtml(slot.key)}</td>
-            <td><input type="number" min="0" max="23" value="${slot.start_hour}" onchange="updateSlotRow(${index}, 'start_hour', this.value)"></td>
-            <td><input type="number" min="1" max="24" value="${slot.end_hour}" onchange="updateSlotRow(${index}, 'end_hour', this.value)"></td>
+            <td>${['前半', '後半'][index] || `第 ${index + 1} 段`}</td>
+            <td><input type="number" aria-label="開始幾點" min="0" max="23" value="${slot.start_hour}" onchange="updateSlotRow(${index}, 'start_hour', this.value)"></td>
+            <td><input type="number" aria-label="結束幾點" min="1" max="24" value="${slot.end_hour}" onchange="updateSlotRow(${index}, 'end_hour', this.value)"></td>
             <td><button type="button" class="icon-btn icon-btn--plain" title="刪除" aria-label="刪除" onclick="removeSlotRow(${index})"><i class="fas fa-times"></i></button></td>
         </tr>
     `).join('');
@@ -235,7 +235,7 @@ function renderVenueSettings() {
             <button type="button" class="link-btn" onclick="addVenueRow()">＋ 新增場地</button>
         `, '勾選「投籤場地」的場地才會出現在投籤表與機率分析中。'),
         card('練球時段', `
-            <table class="settings-table"><thead><tr><th>代號</th><th>開始（時）</th><th>結束（時）</th><th></th></tr></thead><tbody>${slotRows}</tbody></table>
+            <table class="settings-table"><thead><tr><th>時段</th><th>開始（時）</th><th>結束（時）</th><th></th></tr></thead><tbody>${slotRows}</tbody></table>
             <button type="button" class="link-btn" onclick="addSlotRow()">＋ 新增時段</button>
             <div class="settings-field"><span class="settings-field__label">練球星期</span><div class="chip-row">${weekdays}</div>
             <small class="settings-field__hint">這是每週固定的練球日：首頁「練球日曆」還沒排的月份會照這個；要逐日調整（不練、改時間）請到練球日曆。機率模型也用這個算「本學期」與「長期」。</small></div>
@@ -487,7 +487,7 @@ function renderAutomationSettings() {
             </div>
             <p class="settings-note">${renderScheduleLine(schedule.auto_pull)}　時區 ${escapeHtml(schedule.timezone || '')}</p>
             <div class="settings-actions">
-                <input type="month" id="settings-pull-month" value="${escapeHtml(getMonthData(1).id)}">
+                <input type="month" id="settings-pull-month" aria-label="拉哪個月" value="${escapeHtml(getMonthData(1).id)}">
                 <button type="button" class="court-btn" onclick="runSettingsJob('pull', this)">立即拉取</button>
             </div>
         `, '場地表是公開資料，不需要登入任何帳號。'),
@@ -515,7 +515,7 @@ function renderAutomationSettings() {
             </ul>
             <p class="settings-note">${schedule.practice_post?.next_run ? `下一篇：<strong>${escapeHtml(schedule.practice_post.next_run.slice(0, 10))}</strong> 發` : '排好的練球都已經發了練球文'}。練球文在首頁置頂，也會出現在「資料 → 貼文」，隊長之後可以再編輯。</p>
             <div class="settings-actions">
-                <input type="date" id="settings-practice-date" value="${escapeHtml(todayIso())}">
+                <input type="date" id="settings-practice-date" aria-label="哪一天的練球文" value="${escapeHtml(todayIso())}">
                 <button type="button" class="court-btn" onclick="runPracticePostNow(this)">立即產生這天的練球文</button>
             </div>
         `),
@@ -763,7 +763,7 @@ function renderFacebookSettings() {
                 '可用變數：{month}、{year}、{schedule}（場地清單）、{team}、{site_url}')}
             ${field('網站網址（放進貼文）', textInput('facebook.site_url', { placeholder: 'https://...' }))}
             <div class="settings-actions">
-                <input type="month" id="settings-fb-month" value="${escapeHtml(getMonthData(1).id)}">
+                <input type="month" id="settings-fb-month" aria-label="發哪個月的場地單" value="${escapeHtml(getMonthData(1).id)}">
                 <button type="button" class="court-btn" onclick="previewFacebookPost(this)">產生貼文預覽</button>
             </div>
             <div id="fb-post-preview"></div>

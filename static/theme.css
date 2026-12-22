@@ -2660,3 +2660,17 @@ dialog:focus { outline: none; }
 
 .avatar:has(#display-avatar:empty) { background: color-mix(in srgb, var(--ink) 14%, var(--surface)) !important; }
 body:not(.role-guest) #posts-compose:empty { display: block; min-height: 66px; box-sizing: border-box; }
+
+.touch-only { display: none; }
+@media (pointer: coarse) { .touch-only { display: block; } }
+.note-box { margin: 0 0 16px; padding: 12px 14px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--line); color: var(--ink-2); font-size: 0.9rem; line-height: 1.6; }
+.note-box i { margin-right: 4px; color: var(--text-muted); }
+.submission-card__steps a:not(.bookmarklet) { color: var(--interactive-color); font-weight: 600; }
+.plan-courts label > span { white-space: nowrap; }
+@media (max-width: 640px) {
+    .plan-table--edit th, .plan-table--edit td { padding-left: 6px !important; padding-right: 6px !important; }
+    .plan-editor > :not(summary) { margin: 0 8px 10px !important; }
+}
+
+.plan-editor > .court-dashboard-container { width: auto !important; max-width: none; }
+@media (max-width: 640px) { .plan-editor .court-weekday-filter { gap: 5px; } .plan-editor .court-weekday-option { padding: 0 9px !important; } }

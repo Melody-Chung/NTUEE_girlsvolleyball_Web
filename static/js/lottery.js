@@ -1430,13 +1430,14 @@ function renderIndependentAccountPlanSection() {
         <div class="page-tools">
             <div class="plan-headline"><input type="month" id="account-plan-month-picker" value="${escapeHtml(monthId)}" aria-label="月份" onchange="updateAccountPlanMonth(this.value)" placeholder="YYYY-MM" inputmode="numeric"><span>共 <b>${totalTickets}</b> 張籤</span></div>
             <div class="page-tools__end">
-                <button class="court-btn" type="button" onclick="importStrategyToAccountPlan()"><i class="fas fa-magic"></i> 帶入策略</button>
-                ${totalTickets ? `<button class="court-btn" type="button" onclick="resetAccountAssignments('${monthId}')" title="丟掉手動拖曳的調整，依「同場地 → 日期」重新分配">重新自動分配</button>
+                ${totalTickets ? `<button class="court-btn" type="button" onclick="importStrategyToAccountPlan()"><i class="fas fa-magic"></i> 帶入策略</button>
+                <button class="court-btn" type="button" onclick="resetAccountAssignments('${monthId}')" title="丟掉手動拖曳的調整，依「同場地 → 日期」重新分配">重新自動分配</button>
                 <button class="court-btn" type="button" onclick="clearAccountPlanRows('${monthId}')">清空</button>` : ''}
             </div>
         </div>
-        <details class="plan-editor" ${accountPlanEditorOpen || !totalTickets ? 'open' : ''}>
-            <summary onclick="accountPlanEditorOpen = !this.parentElement.open">調整每個時段的張數</summary>
+        ${totalTickets ? '' : `<div class="empty-state"><i class="fas fa-ticket-alt" aria-hidden="true"></i><strong>${month} 月的籤還沒分配</strong><p>把「算策略」的結果分給每個帳號，一個帳號最多 ${ACCOUNT_CAPACITY} 張。</p><button type="button" class="court-btn court-btn--primary" onclick="importStrategyToAccountPlan()"><i class="fas fa-magic"></i> 帶入策略</button></div>`}
+        <details class="plan-editor" ${accountPlanEditorOpen ? 'open' : ''}>
+            <summary onclick="accountPlanEditorOpen = !this.parentElement.open">${totalTickets ? '調整每個時段的張數' : '或自己填每個時段的張數'}</summary>
             <div class="court-weekday-filter" id="account-plan-weekday-filter"><span class="court-weekday-filter__label">星期</span>
                 ${LOTTERY_WEEKDAY_NAMES.map((name, index) => `<label class="court-weekday-option${selectedWeekdays.includes(index) ? ' is-checked' : ''}"><input type="checkbox" data-account-plan-weekday="${index}" ${selectedWeekdays.includes(index) ? 'checked' : ''} onchange="toggleAccountPlanWeekday('${index}')"> ${name}</label>`).join('')}
             </div>
@@ -1451,7 +1452,7 @@ function renderIndependentAccountPlanSection() {
                     <div class="plan-account__drop" data-drop-account="${escapeHtml(account.account)}">${account.assignments.length ? `<div class="account-assignment-list">${ticketHtml(account)}</div>` : '<span class="muted">還沒有籤，可以拖過來</span>'}</div>
                 </section>`).join('')}</div>
             <div class="step-next"><button type="button" class="court-btn court-btn--primary" onclick="goLotteryStep('submit')">下一步：送出 <i class="fas fa-arrow-right"></i></button></div>`
-        : `<p class="panel-placeholder">${month} 月還沒有分配。按「帶入策略」，或在上面填張數。</p>`}`;
+        : ''}`;
     applyTextInputFallback('account-plan-month-picker', 'month');
     syncCustomCheckboxState(container);
     bindAccountAssignmentDrag(container, monthId);
@@ -1509,7 +1510,9 @@ async function loadSubmissionHelper(monthId) {
             body.innerHTML = '<div class="empty-state"><i class="fas fa-ticket-alt"></i><strong>還沒有分配籤</strong><p>先在「分到帳號」把籤分好，這裡就會出現每個帳號要勾的時段。</p><button type="button" class="court-btn" onclick="goLotteryStep(\'accounts\')">去分配</button></div>';
             return;
         }
-        const cards = (data.accounts || []).map((account, index) => `
+        const used = data.accounts.filter((account) => account.tickets.length);
+        const idle = data.accounts.filter((account) => !account.tickets.length).map((account) => account.label);
+        const cards = used.map((account, index) => `
             <div class="submission-card">
                 <div class="submission-card__head">
                     <span class="submission-card__step">${index + 1}</span>
@@ -1519,7 +1522,6 @@ async function loadSubmissionHelper(monthId) {
                     </div>
                     <span class="account-plan-usage-pill">${account.tickets.length} 張</span>
                 </div>
-                ${account.tickets.length ? `
                     <ol class="submission-card__steps">
                         <li><a href="${escapeHtml(data.login_url)}" target="_blank" rel="noopener">開啟台大場地系統登入</a>${account.username ? `，帳號 <code>${escapeHtml(account.username)}</code> <button type="button" class="link-btn" onclick="copyText('${escapeHtml(account.username)}')">複製</button>` : ''}</li>
                         <li>進入排球場的「抽籤申請」頁面（切到對應週次）</li>
@@ -1527,10 +1529,9 @@ async function loadSubmissionHelper(monthId) {
                         <li>看一下勾得對不對，按網站上的「送出」，再登出換下一個帳號</li>
                     </ol>
                     <details><summary>籤位明細</summary><ul class="submission-card__tickets">${account.tickets.map((t) => `<li><strong class="submission-half">${escapeHtml(slotHalfLabel(t.time))}</strong> ${escapeHtml(courtShortLabel(t.court))}　${escapeHtml(t.date)}　<span class="strategy-note">${escapeHtml(t.time)}</span></li>`).join('')}</ul></details>
-                ` : '<p class="muted">這個帳號沒有分配到籤。</p>'}
             </div>
         `).join('');
-        body.innerHTML = `<div class="submission-grid">${cards}</div>`;
+        body.innerHTML = `<div class="submission-grid">${cards}</div>${idle.length ? `<p class="strategy-note">${escapeHtml(idle.join('、'))} 沒有分到籤，不用登入。</p>` : ''}`;
     } catch (error) {
         body.innerHTML = `<p class="panel-placeholder panel-placeholder--error">${escapeHtml(error.message || '產生失敗')}</p>`;
     }
