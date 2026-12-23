@@ -1505,7 +1505,8 @@ function vbAI(s, p, dt) {
             ai.key = s.touchSeq;
             const fx = VB_FX[s.fx] || VB_FX[''];
             const attack = s.lastTeam !== p.side && s.lastKind === 'spike';
-            const miss = attack ? Math.random() > Math.min(0.97, lv.dig * fx.dig) : Math.random() < lv.shank;
+            const offHands = s.lastTeam === p.side && s.lastKind === 'block'; // dropped behind the block: usually saved, not always
+            const miss = attack ? Math.random() > Math.min(0.97, lv.dig * fx.dig) : Math.random() < (offHands ? (1 - lv.dig) * 0.5 : lv.shank);
             ai.err = miss ? (Math.random() < 0.5 ? -1 : 1) * vbRand(55, 95) : vbRand(-lv.noise, lv.noise);
             ai.wantSpike = Math.random() < (team.length > 1 ? lv.attack : lv.solo || lv.attack);
             ai.block = Math.random() < lv.block * (team.length > 1 ? 1 : 0.75); // alone, a block leaves the court empty
@@ -1516,7 +1517,11 @@ function vbAI(s, p, dt) {
             ai.t = 0;
         }
         ai.t -= dt;
-        if (ai.mode === 'block' && !p.onGround) ai.t = 1; // up for a block: stay up there until landing
+        if (ai.mode === 'block') {
+            const behind = vbSideOf(b.x) === p.side && (b.x - p.x) * dir < 0; // it got past, or dropped off the hands
+            if (!p.onGround && !behind) { ai.t = 1; ai.upBlock = true; } // up for a block: stay with it
+            else if (ai.upBlock) { ai.t = Math.min(ai.t, lv.react); ai.upBlock = false; } // then turn round for the ball at once
+        }
         if (ai.t <= 0) {
             ai.t = lv.react * vbRand(0.7, 1.3);
             const mine = vbSideOf(b.x) === p.side;
