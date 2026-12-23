@@ -466,7 +466,8 @@ function vbStart() {
             players.push(vbPlayer({ id: `cpu${side}${i}`, ctrl: 'cpu', user: '', name: `電腦${players.filter((p) => p.ctrl === 'cpu').length + 1}`, side }, i));
         }
     });
-    vb.s = vbNewGame({ mode: L.mode, target: L.target, level: L.level, players });
+    // Events keep counting from the last game: starting at 1 again, they'd look already played (no sound, no effects).
+    vb.s = vbNewGame({ mode: L.mode, target: L.target, level: L.level, players, eventId: vb.lastEvent });
     vb.boardNote = '';
     cancelAnimationFrame(vb.demoRaf);
     vb.paused = false;
@@ -492,7 +493,7 @@ function vbNewGame(cfg) {
         mode: cfg.mode, target: cfg.target, level: cfg.level, t: 0, phase: 'serve', phaseT: 0,
         players: cfg.players, ball: { x: 0, y: 0, vx: 0, vy: 0, spin: 0 }, score: [0, 0], touches: [0, 0],
         lastTeam: -1, lastToucher: null, lastKind: '', rally: [], touchSeq: 0, servingTeam: 0, serverIdx: [0, 0],
-        pops: [], popId: 0, events: [], eventId: 0, msg: null, shake: 0, winner: -1,
+        pops: [], popId: 0, events: [], eventId: cfg.eventId || 0, msg: null, shake: 0, winner: -1,
         energy: [0, 0], fx: '', quickFor: null, flash: 0, ballG: 1, chain: { side: -1, n: 0 }, fire: [false, false],
         found: [], serveJump: false,
         coop: cfg.mode === 'coop' ? { time: VB_COOP_SECONDS, score: 0, streak: 0, orders: [], nextOrder: 0, orderId: 0, done: 0, stars: 0 } : null,
@@ -1740,6 +1741,7 @@ function vbSound(kind) {
     try {
         vb.audio = vb.audio || new (window.AudioContext || window.webkitAudioContext)();
         const ctx = vb.audio;
+        if (ctx.state !== 'running') ctx.resume(); // phones stop it after a call or when the app was in the background
         const now = ctx.currentTime;
         const tone = (freq, at, len, type = 'sine', vol = 0.15, to = null) => {
             const o = ctx.createOscillator();
