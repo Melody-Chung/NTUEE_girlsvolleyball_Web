@@ -243,7 +243,7 @@ function vbRenderLobby() {
                     <div class="vbx-row"><span>電腦強度</span>${pills('level', lobby.level, Object.entries(VB_LEVELS).map(([k, v]) => [k, v.label]))}</div>
                     <div class="vbx-keys">${touch ? '<div class="vbx-keys__touch">開始後會佔滿整個螢幕，按鈕在球場旁邊。手機轉橫的，球場會更大。</div>' : `
                         <div><b>1P</b><kbd>A</kbd><kbd>D</kbd> 移動 <kbd>W</kbd> 上手 <kbd>S</kbd> 下手 <kbd class="wide">Space</kbd> 跳 <kbd class="wide">左 Shift</kbd> 扣</div>
-                        <div><b>2P</b><kbd>←</kbd><kbd>→</kbd> 移動 <kbd>↑</kbd> 上手 <kbd>↓</kbd> 下手 <kbd class="wide">Enter</kbd> 跳 <kbd class="wide">右 Shift</kbd> 扣</div>`}
+                        <div><b>2P</b><kbd>←</kbd><kbd>→</kbd> 移動 <kbd>↑</kbd> 上手 <kbd>↓</kbd> 下手 <kbd class="wide">Enter</kbd> 跳 <kbd>\\</kbd> 扣</div>`}
                     </div>
                 </section>
                 <section class="vbx-panel">
@@ -1780,9 +1780,9 @@ function vbSound(kind) {
 const VB_KEYMAP = {
     // 1P: A/D move, W 上手, S 下手, Space jump, Left Shift 扣
     KeyA: ['kb1', 'l'], KeyD: ['kb1', 'r'], KeyW: ['kb1', 'u'], KeyS: ['kb1', 'b'], Space: ['kb1', 'j'], ShiftLeft: ['kb1', 'h'],
-    // 2P: ←/→ move, ↑ 上手, ↓ 下手, Enter jump, Right Shift 扣
+    // 2P: ←/→ move, ↑ 上手, ↓ 下手, Enter jump, \ 扣
     ArrowLeft: ['kb2', 'l'], ArrowRight: ['kb2', 'r'], ArrowUp: ['kb2', 'u'], ArrowDown: ['kb2', 'b'],
-    Enter: ['kb2', 'j'], NumpadEnter: ['kb2', 'j'], ShiftRight: ['kb2', 'h'], Numpad0: ['kb2', 'h'], Slash: ['kb2', 'h'],
+    Enter: ['kb2', 'j'], NumpadEnter: ['kb2', 'j'], Backslash: ['kb2', 'h'], Numpad0: ['kb2', 'h'], Slash: ['kb2', 'h'],
 };
 const VB_COUNTER = { j: 'jc', h: 'hc', b: 'bc', u: 'uc' };
 
